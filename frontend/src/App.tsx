@@ -307,6 +307,12 @@ export default function App() {
                   <button class="overflow-item" onClick={async () => {
                     setMenuOpen(false)
                     const id = currentChatId()!
+                    setWorking(false)
+                    await interruptChat(id)
+                  }}>⏹ Interrupt (Ctrl+C)</button>
+                  <button class="overflow-item" onClick={async () => {
+                    setMenuOpen(false)
+                    const id = currentChatId()!
                     await resumeChat(id)
                     await refreshSessions()
                   }}>↻ Resume tmux</button>

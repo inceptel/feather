@@ -280,9 +280,6 @@ export function Composer(props: {
           <button class="btn btn-icon btn-ghost composer-expand-btn" aria-label="Expand composer" title={expanded() ? 'Collapse' : 'Expand'} onClick={() => setExpanded(!expanded())}>
             {expanded() ? '⤡' : '⤢'}
           </button>
-          <Show when={props.isWorking}>
-            <button class="btn btn-danger btn-icon" aria-label="Stop agent" title="Interrupt agent (Ctrl+C)" onClick={props.onStop}>⏹</button>
-          </Show>
           <button class="btn btn-primary" style={{ 'min-height': '42px', padding: '0 14px' }} disabled={sending()} onClick={submit}>
             {sending() ? '…' : 'Send'}
           </button>
