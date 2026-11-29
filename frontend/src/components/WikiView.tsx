@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
 import { consolidateMemory, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
-import { renderMarkdown } from '../lib/markdown'
+import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 
 export function WikiView(props: { initialPage?: string }) {
   const [pages, setPages] = createSignal<Array<{ page: string; title: string; updatedAt: string }>>([])
@@ -14,6 +14,12 @@ export function WikiView(props: { initialPage?: string }) {
   const [showHistory, setShowHistory] = createSignal(false)
   const [memBusy, setMemBusy] = createSignal(false)
   const [memMsg, setMemMsg] = createSignal('')
+  let bodyRef: HTMLDivElement | undefined
+
+  createEffect(() => {
+    content(); editing()
+    queueMicrotask(() => { if (bodyRef) enhanceMarkdownDom(bodyRef) })
+  })
 
   async function runMemory() {
     if (memBusy()) return
@@ -123,7 +129,7 @@ export function WikiView(props: { initialPage?: string }) {
             <textarea class="composer-textarea" style={{ 'min-height': '60vh', 'font-family': 'var(--mono)', 'font-size': '13px' }}
               value={draft()} onInput={e => setDraft(e.currentTarget.value)} />
           }>
-            <div class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
+            <div ref={bodyRef} class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
           </Show>
         </div>
       </div>

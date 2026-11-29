@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
 import { extractAttachments } from '../lib/attachments'
-import { ansiToHtml, renderMarkdown } from '../lib/markdown'
+import { ansiToHtml, enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 import { fileUrl } from '../lib/path'
 import { TOOL_ICONS, extractCommand, extractFilePath, extractUnifiedDiff, extractWriteContent, toolSummary } from '../lib/tools'
 
@@ -112,6 +112,7 @@ export function MessageView(props: {
   working?: boolean
 }) {
   const [lightbox, setLightbox] = createSignal<string | null>(null)
+  const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   const [copiedId, setCopiedId] = createSignal<string | null>(null)
   const [nearBottom, setNearBottom] = createSignal(true)
   const [unseen, setUnseen] = createSignal(0)
@@ -154,24 +155,12 @@ export function MessageView(props: {
     if (close) setUnseen(0)
   }
 
-  function injectCodeCopyButtons() {
-    if (!scrollRef) return
-    for (const pre of scrollRef.querySelectorAll('.markdown pre')) {
-      if (pre.querySelector('.code-copy-btn')) continue
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'code-copy-btn'
-      btn.textContent = 'Copy'
-      pre.appendChild(btn)
-    }
-  }
-
   createEffect(() => {
     const sid = props.sessionId
     const count = props.messages.length
     const streamLen = (props.liveStreamText || '').length
     queueMicrotask(() => {
-      injectCodeCopyButtons()
+      if (scrollRef) enhanceMarkdownDom(scrollRef, setExpandedTable)
       if (sid !== lastSession) {
         lastSession = sid
         lastCount = count
@@ -206,8 +195,14 @@ export function MessageView(props: {
     }
     const link = target.closest('a') as HTMLAnchorElement | null
     if (link) {
+      const localPath = link.getAttribute('data-local-file')
+      if (localPath) {
+        e.preventDefault()
+        props.onOpenFile(localPath)
+        return
+      }
       const href = link.getAttribute('href') || ''
-      if (href.startsWith('/') && !href.startsWith('//')) {
+      if (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/v3/api/') && !href.startsWith('/api/')) {
         e.preventDefault()
         props.onOpenFile(href)
       }
@@ -298,6 +293,16 @@ export function MessageView(props: {
           ↓ {unseen() > 0 ? `${unseen()} new` : ''}
         </button>
       </Show>
+
+      <Show when={expandedTable()}>{(html) => (
+        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
+          <div class="md-table-modal-bar">
+            <span>Table</span>
+            <button class="btn btn-ghost" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setExpandedTable(null)}>×</button>
+          </div>
+          <div class="md-table-modal-body" onClick={handleClick} innerHTML={html()} />
+        </div>
+      )}</Show>
 
       <Show when={lightbox()}>{(src) => (
         <div class="modal-backdrop" onClick={() => setLightbox(null)}>

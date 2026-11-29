@@ -67,3 +67,42 @@ export function ansiToHtml(raw: string): string {
   const html = Anser.ansiToHtml(Anser.escapeForHtml(String(raw || '')))
   return DOMPurify.sanitize(html, { ADD_ATTR: ['style'], FORBID_TAGS: ['style'] })
 }
+
+export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml: string) => void): void {
+  for (const pre of root.querySelectorAll('.markdown pre')) {
+    if (pre.querySelector('.code-copy-btn')) continue
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'code-copy-btn'
+    btn.textContent = 'Copy'
+    pre.appendChild(btn)
+  }
+  for (const table of root.querySelectorAll<HTMLTableElement>('.markdown table:not([data-feather-table])')) {
+    table.dataset.featherTable = 'true'
+    const rows = Array.from(table.rows)
+    const colCount = Math.max(0, ...rows.map(r => r.cells.length))
+    for (let col = 0; col < colCount; col++) {
+      const cells = rows.map(r => r.cells[col]).filter(Boolean)
+      const values = cells.map(c => (c.textContent || '').trim()).filter(Boolean)
+      const compact = values.every(v => v.length <= 18 && !/\s{2,}|\n/.test(v))
+      for (const cell of cells) cell.classList.add(compact ? 'md-col-compact' : 'md-col-wide')
+    }
+    const frame = document.createElement('div')
+    frame.className = 'md-table-frame'
+    table.parentNode?.insertBefore(frame, table)
+    frame.appendChild(table)
+    if (onExpandTable) {
+      const expand = document.createElement('button')
+      expand.type = 'button'
+      expand.className = 'md-table-expand'
+      expand.setAttribute('aria-label', 'Expand table')
+      expand.title = 'Expand table'
+      expand.textContent = '↗'
+      expand.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        onExpandTable(DOMPurify.sanitize(table.outerHTML, { ADD_ATTR: ['class', 'target', 'rel', 'data-local-file'], FORBID_TAGS: ['style'] }))
+      })
+      frame.appendChild(expand)
+    }
+  }
+}
