@@ -143,7 +143,7 @@ export function createChatService({
         : waitForPaneSettledImpl(tmuxName(id)),
     ).then(ok => ok !== false).catch(() => false)
     readyPromises.set(id, gate)
-    gate.then(ok => { if (ok && readyPromises.get(id) === gate) readyPromises.delete(id) })
+    gate.then(() => { if (readyPromises.get(id) === gate) readyPromises.delete(id) }) // a failed start must not block every later send
     return gate
   }
 

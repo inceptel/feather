@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import claude from '../server/harnesses/claude.js'
 import codex from '../server/harnesses/codex.js'
 import omp from '../server/harnesses/omp.js'
-import agy from '../server/harnesses/agy.js'
+import agy, { agyTranscriptPath, agyTrustDialogShown, ensureAgyTrust, waitForAgyReady } from '../server/harnesses/agy.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 test('claude parseLine strips command tags, preserves sidecar envelopes for UI collapse, emits turnEnd', () => {
   const user = claude.parseLine(JSON.stringify({
@@ -78,4 +81,62 @@ test('agy parseLine hides instructions + FEATHER_READY and emits turnEnd', () =>
   }))
   assert.equal(real.turnEnd, true)
   assert.equal(real.content[0].text, 'Here is the answer.')
+})
+
+// BUG #2: agy answers the `-i` instructions (FEATHER_READY) while its TUI still shows the folder trust
+// dialog, so the first user message was pasted into the dialog and lost.
+const TRUST_SCREEN = 'Accessing workspace:\n\nDo you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n'
+
+function agyFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-agy-ready-'))
+  const config = { harness: { agyBrainDir: path.join(root, 'cli', 'brain'), agySessionsDir: path.join(root, 'sessions') } }
+  return { root, config }
+}
+
+test('ensureAgyTrust adds the chat folder to agy trustedWorkspaces once and keeps other settings', () => {
+  const { root, config } = agyFixture()
+  try {
+    const cfg = path.join(root, 'cli', 'settings.json')
+    fs.mkdirSync(path.dirname(cfg), { recursive: true })
+    fs.writeFileSync(cfg, JSON.stringify({ model: 'X', trustedWorkspaces: ['/a'] }))
+    ensureAgyTrust('/b/new-chat', config)
+    ensureAgyTrust('/b/new-chat', config)
+    assert.deepEqual(JSON.parse(fs.readFileSync(cfg, 'utf8')), { model: 'X', trustedWorkspaces: ['/a', '/b/new-chat'] })
+    fs.rmSync(cfg)
+    ensureAgyTrust('/c', config)
+    assert.deepEqual(JSON.parse(fs.readFileSync(cfg, 'utf8')).trustedWorkspaces, ['/c'], 'creates settings.json when missing')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('waitForAgyReady is not ready while the trust dialog covers the TUI, and accepts the dialog', async () => {
+  const { root, config } = agyFixture()
+  try {
+    const id = '44444444-4444-4444-8444-444444444444'
+    const uuid = '55555555-5555-4555-8555-555555555555'
+    fs.mkdirSync(path.join(config.harness.agySessionsDir, id), { recursive: true })
+    fs.writeFileSync(path.join(config.harness.agySessionsDir, id, 'cli.log'), `I1129 x] Created conversation ${uuid}\n`)
+    const fpath = agyTranscriptPath(config.harness.agyBrainDir, uuid)
+    fs.mkdirSync(path.dirname(fpath), { recursive: true })
+    fs.writeFileSync(fpath, JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'FEATHER_READY' }) + '\n')
+
+    assert.equal(agyTrustDialogShown(TRUST_SCREEN), true)
+    assert.equal(agyTrustDialogShown('> Auto mode'), false)
+
+    // Dialog never goes away: FEATHER_READY in the transcript must NOT open the gate.
+    let accepts = 0
+    const blocked = await waitForAgyReady({
+      id, entry: {}, config, timeoutMs: 120, pollMs: 5, settleMs: 0,
+      isActiveImpl: () => true, captureImpl: () => TRUST_SCREEN, acceptTrustImpl: () => { accepts++ }, pauseImpl: ms => new Promise(r => setTimeout(r, ms)),
+    })
+    assert.equal(blocked, false)
+    assert.ok(accepts >= 1, 'trust dialog should be confirmed with Enter')
+
+    // Dialog closes after Enter: the gate opens.
+    let screen = TRUST_SCREEN
+    const ok = await waitForAgyReady({
+      id, entry: {}, config, timeoutMs: 2000, pollMs: 5, settleMs: 0,
+      isActiveImpl: () => true, captureImpl: () => screen, acceptTrustImpl: () => { screen = '> ' }, pauseImpl: ms => new Promise(r => setTimeout(r, ms)),
+    })
+    assert.equal(ok, true)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

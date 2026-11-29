@@ -9,6 +9,19 @@ function canonicalUserText(msg: ChatMessage): string {
     .trim()
 }
 
+// A snapshot must not drop a message the user sent while it was loading (not yet in the transcript).
+export function mergeSnapshotWithPending(snapshot: ChatMessage[], pending: ChatMessage[], maxAgeMs = 60_000): ChatMessage[] {
+  let out = snapshot
+  for (const p of pending) {
+    const text = canonicalUserText(p)
+    const at = Date.parse(p.timestamp || '') || Date.now()
+    const landed = snapshot.some(m => m.role === 'user' && canonicalUserText(m) === text
+      && Math.abs((Date.parse(m.timestamp || '') || at) - at) <= maxAgeMs)
+    if (!landed) out = [...out, p]
+  }
+  return out
+}
+
 export function reconcileIncomingMessage(prev: ChatMessage[], incoming: ChatMessage, maxAgeMs = 60_000): ChatMessage[] {
   if (incoming.uuid && prev.some(m => m.uuid === incoming.uuid)) return prev
 

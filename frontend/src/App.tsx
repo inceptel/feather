@@ -7,6 +7,7 @@ import {
 import { apiUrl } from './lib/path'
 import { checkStaleBuildVersion, hashForRoute, routeFromHash, updateFavicon } from './lib/shellHelpers'
 import { createChatSession } from './lib/useChatSession'
+import { createTypeAhead, isEditableFocused } from './lib/typeAhead'
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader } from './components/ChatHeader'
 import { MessageView } from './components/MessageView'
@@ -45,6 +46,7 @@ export default function App() {
 
   let dragDepth = 0
   let searchAbort: AbortController | null = null
+  const typeAhead = createTypeAhead()
   let composerApi: { focus: () => void; typeChar: (ch: string) => void; addFiles: (files: FileList | File[]) => void; isExpanded: () => boolean; collapse: () => void } | null = null
 
   const currentChatId = createMemo(() => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null)
@@ -124,10 +126,10 @@ export default function App() {
         }
         return
       }
+      // A new chat is starting: keep the keys and give them to its draft (see handleNewChat).
+      if (creating()) { if (typeAhead.capture(e, isEditableFocused())) e.preventDefault(); return }
       if (route().kind !== 'chat' || currentTab() !== 'chat') return
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return
-      const active = document.activeElement as HTMLElement | null
-      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable || active.closest('.terminal-host'))) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || isEditableFocused()) return
       e.preventDefault()
       composerApi?.typeChar(e.key)
     }
@@ -178,12 +180,15 @@ export default function App() {
   }
 
   async function handleNewChat(agent?: string) {
+    typeAhead.reset()
     setCreating(true)
     try {
       const created = await createChat({ agent, requestId: crypto.randomUUID() })
-      await refreshSessions()
+      typeAhead.flushTo(created.id)
       navigate({ kind: 'chat', id: created.id, tab: 'chat' })
-    } finally { setCreating(false) }
+      requestAnimationFrame(() => composerApi?.focus())
+    } finally { setCreating(false); typeAhead.reset() }
+    void refreshSessions()
   }
 
   async function handleAddQuickLink() {

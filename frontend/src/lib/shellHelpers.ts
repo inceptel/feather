@@ -1,12 +1,19 @@
 import { fetchHealth } from '../api'
 import type { RouteView } from '../components/Sidebar'
 
+// The folder is part of the hash, so the hashchange round-trip and a reload keep it.
+const FILES_DIR_PREFIX = 'files?dir='
+function safeDecode(s: string): string {
+  try { return decodeURIComponent(s) } catch (e) { console.warn('[route] bad folder in hash:', e); return '' }
+}
+
 export function routeFromHash(rawHash: string): RouteView {
   const hash = rawHash.replace(/^#/, '')
   if (hash === 'wiki') return { kind: 'wiki' }
   if (hash === 'costs') return { kind: 'costs' }
   if (hash === 'scheduler' || hash === 'autopilot') return { kind: 'scheduler' }
   if (hash === 'files') return { kind: 'files' }
+  if (hash.startsWith(FILES_DIR_PREFIX)) return { kind: 'files', dir: safeDecode(hash.slice(FILES_DIR_PREFIX.length)) || undefined }
   if (hash === 'shell' || hash === 'terminal') return { kind: 'shell' }
   if (hash && hash.length >= 8) return { kind: 'chat', id: hash, tab: 'chat' }
   return { kind: 'inbox' }
@@ -15,6 +22,7 @@ export function routeFromHash(rawHash: string): RouteView {
 export function hashForRoute(r: RouteView): string {
   if (r.kind === 'chat') return `#${r.id}`
   if (r.kind === 'inbox') return ''
+  if (r.kind === 'files' && r.dir) return `#${FILES_DIR_PREFIX}${encodeURIComponent(r.dir)}`
   return `#${r.kind}`
 }
 

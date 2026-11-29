@@ -1,6 +1,6 @@
-import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js'
+import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 'solid-js'
 import { fetchMessages, sendMessage, type ChatMessage } from '../api'
-import { reconcileIncomingMessage } from './delivery'
+import { mergeSnapshotWithPending, reconcileIncomingMessage } from './delivery'
 import { subscribeSessionStream, type StreamStatus } from './chatStream'
 import { toolIntentTransition } from './toolIntentStatus'
 
@@ -21,6 +21,7 @@ export function createChatSession(opts: {
 
   let selectionGen = 0
   let liveArrivals = 0
+  const optimisticOwner = new Map<string, string>() // optimistic bubble uuid -> chat id
 
   // Subscribe to SSE BEFORE loading snapshot so zero live events are dropped during load.
   createEffect(() => {
@@ -94,10 +95,11 @@ export function createChatSession(opts: {
         if (myGen !== selectionGen) return
         snapshotCursor = res.cursor
         sub.setCursor(res.cursor)
-        setMessages(acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m))
+        const pending = untrack(messages).filter(m => optimisticOwner.get(m.uuid || '') === id)
+        setMessages(mergeSnapshotWithPending(acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m), pending))
         setHasMore(more)
         setNextBefore(before)
-        setWorking(Boolean(res.working))
+        setWorking(Boolean(res.working) || pending.length > 0)
         setActiveIntent(res.activeToolIntent || null)
         snapshotReady = true
         for (const ev of buffered) {
@@ -117,12 +119,14 @@ export function createChatSession(opts: {
     if (!targetId) return
     const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     if (opts.currentChatId() === targetId) {
+      optimisticOwner.set(tempId, targetId)
       setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
       setWorking(true)
     }
     try {
       await sendMessage(targetId, text, messageId)
     } catch (err) {
+      optimisticOwner.delete(tempId)
       if (opts.currentChatId() === targetId) {
         setMessages(prev => prev.filter(m => m.uuid !== tempId))
         setWorking(false)

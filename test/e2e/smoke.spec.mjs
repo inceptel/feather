@@ -146,6 +146,23 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.keyboard.press('Escape')
     assert.equal(await page.locator('.modal-box').count(), 0, 'rename modal did not close on Escape')
 
+    // Regression (BUG #1): keys typed right after "+ Chat", before the composer mounts, land in the new draft
+    await page.locator('.sidebar .nav-btn', { hasText: 'Inbox' }).click()
+    await page.route('**/api/chats', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await new Promise(r => setTimeout(r, 600))
+      await route.fulfill({ json: { id: sid, cwd: projectsDir, agent: 'agy', title: 'E2E Demo Chat', status: 'ready' } })
+    })
+    await page.getByRole('button', { name: '+ Chat', exact: true }).click()
+    await page.keyboard.type('STARTUP_DRAFT_12345', { delay: 30 })
+    await page.waitForSelector('.composer-input', { timeout: 5000 })
+    await page.waitForFunction(() => document.activeElement?.classList.contains('composer-input'))
+    assert.equal(await page.locator('.composer-input').inputValue(), 'STARTUP_DRAFT_12345', 'keys typed while the chat was starting were lost')
+    await page.keyboard.type('_MORE')
+    assert.equal(await page.locator('.composer-input').inputValue(), 'STARTUP_DRAFT_12345_MORE')
+    await page.locator('.composer-input').fill('')
+    await page.unroute('**/api/chats')
+
     // Standalone Terminal route in Sidebar
     await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()
     await page.waitForSelector('.terminal-host', { timeout: 10000 })
@@ -176,6 +193,31 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     })
     assert.equal(mobileMetrics.overflow, false, 'mobile has horizontal overflow')
     assert.ok(mobileMetrics.taHeight > 0 && mobileMetrics.taHeight <= 56, `mobile composer should be single-line, got height=${mobileMetrics.taHeight}`)
+
+    // BUG #6: Folder opens the chat folder and keeps it (also after a reload).
+    const demoDir = path.join(projectsDir, 'demo')
+    fs.mkdirSync(path.join(demoDir, 'only-in-demo'), { recursive: true })
+    await mpage.locator('.pill', { hasText: 'Folder' }).click()
+    await mpage.waitForSelector('.breadcrumbs')
+    await mpage.locator('.chat-row-title', { hasText: 'only-in-demo' }).waitFor()
+    assert.equal(decodeURIComponent(new URL(mpage.url()).hash), `#files?dir=${demoDir}`)
+    await mpage.waitForTimeout(300)
+    assert.equal(await mpage.locator('.breadcrumbs .crumb').last().innerText(), 'demo', 'Folder must stay in the chat folder')
+    await mpage.reload({ waitUntil: 'domcontentloaded' })
+    await mpage.locator('.chat-row-title', { hasText: 'only-in-demo' }).waitFor()
+
+    // BUG #5: every button on Files and Costs is a 44x44 touch target on mobile.
+    const smallTargets = () => mpage.evaluate(() => [...document.querySelectorAll('.app-main button, main button, .scroll-body button')]
+      .map(b => ({ label: (b.textContent || '').trim().slice(0, 20), r: b.getBoundingClientRect() }))
+      .filter(x => x.r.width > 0 && (x.r.width < 43.5 || x.r.height < 43.5))
+      .map(x => `${x.label} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`))
+    assert.ok((await mpage.locator('.scroll-body button').count()) > 3)
+    assert.deepEqual(await smallTargets(), [], 'Files view has touch targets under 44px')
+    await mpage.goto(`${base}/#costs`, { waitUntil: 'domcontentloaded' })
+    await mpage.locator('.pill', { hasText: '24h' }).waitFor()
+    assert.deepEqual(await smallTargets(), [], 'Costs view has touch targets under 44px')
+    await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
     // Open mobile sidebar and verify Terminal nav item is present
     await mpage.locator('button[aria-label="Menu"]').click()

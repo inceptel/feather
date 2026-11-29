@@ -12,6 +12,7 @@ import {
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { downloadBlob, extractPastedImages, getInputHistory, pushInputHistory } from '../lib/composerUtils'
+import { draftKey } from '../lib/typeAhead'
 import { VoiceMotionBar } from './VoiceMotionBar'
 
 interface Props {
@@ -87,8 +88,8 @@ export function Composer(props: Props) {
 
   function updateText(val: string, sid = props.sessionId) {
     if (sid === props.sessionId) { setText(val); resizeTextarea() }
-    if (val) localStorage.setItem(`feather3-draft-${sid}`, val)
-    else localStorage.removeItem(`feather3-draft-${sid}`)
+    if (val) localStorage.setItem(draftKey(sid), val)
+    else localStorage.removeItem(draftKey(sid))
   }
 
   async function loadOutboxForSession(sid: string) {
@@ -118,7 +119,7 @@ export function Composer(props: Props) {
   }
 
   createEffect(on(() => props.sessionId, (sid) => {
-    setText(localStorage.getItem(`feather3-draft-${sid}`) || '')
+    setText(localStorage.getItem(draftKey(sid)) || '')
     setHistIdx(-1)
     setHistoryOpen(false)
     clearPreviews(untrack(files))
@@ -181,7 +182,7 @@ export function Composer(props: Props) {
           await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [])
           await deleteMediaRecord(record.id).catch(() => {})
         } else {
-          const curDraft = props.sessionId === originId ? text() : (localStorage.getItem(`feather3-draft-${originId}`) || '')
+          const curDraft = props.sessionId === originId ? text() : (localStorage.getItem(draftKey(originId)) || '')
           updateText(curDraft ? `${curDraft} ${transcript}` : transcript, originId)
           if (props.sessionId === originId) setStatus('')
           await deleteMediaRecord(record.id).catch(() => {})
@@ -226,12 +227,12 @@ export function Composer(props: Props) {
       if (props.sessionId === targetId) {
         if (text() === textBeforeSend || text().trim() === val) {
           setText('')
-          localStorage.removeItem(`feather3-draft-${targetId}`)
+          localStorage.removeItem(draftKey(targetId))
         }
         setHistIdx(-1); setFiles([]); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
-        taRef?.blur()
+        if (!text()) taRef?.blur() // keep focus when the user is already typing the next message
       } else {
-        localStorage.removeItem(`feather3-draft-${targetId}`)
+        localStorage.removeItem(draftKey(targetId))
       }
     } catch (err: any) {
       for (const item of pending) if (!item.uploadedPath) void patchMediaRecord(item.id, { status: 'failed', error: err?.message }).catch(() => {})

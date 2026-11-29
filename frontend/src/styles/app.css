@@ -85,7 +85,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* Pills & badges */
 .pill-tabs { display: flex; gap: 4px; padding: 6px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
 .pill {
-  min-height: 40px; padding: 4px 12px; border-radius: 999px; border: 1px solid transparent;
+  min-height: var(--touch); min-width: var(--touch); justify-content: center; padding: 4px 12px; border-radius: 999px; border: 1px solid transparent;
   background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600;
   cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
 }
@@ -312,7 +312,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .nested-peer-chip:hover { border-color: var(--accent); color: var(--text); }
 .search-clear-btn { position: absolute; right: 16px; background: none; border: none; color: var(--text-muted); font-size: 18px; cursor: pointer; padding: 0 6px; min-height: 32px; }
 .breadcrumbs { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; }
-.crumb { background: none; border: none; color: var(--info); cursor: pointer; padding: 2px 3px; border-radius: 4px; }
+.crumb { background: none; border: none; color: var(--info); cursor: pointer; padding: 2px 3px; border-radius: 4px; min-width: var(--touch); min-height: var(--touch); display: inline-flex; align-items: center; justify-content: center; }
 .crumb:hover { background: var(--bg-elevated); }
 .code-preview { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-x: auto; }
 .code-preview.wrap { white-space: pre-wrap; word-break: break-word; }

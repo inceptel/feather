@@ -7,6 +7,8 @@ import { linkTarget } from '../frontend/src/lib/linkTarget.ts'
 import { MediaHttpError, isRetryableVoiceMemo, isTransientMediaError, retryMediaOperation } from '../frontend/src/lib/mediaRetry.ts'
 import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
 import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/lib/tools.ts'
+import { mergeSnapshotWithPending } from '../frontend/src/lib/delivery.ts'
+import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
   assert.equal(agentNotice('Hello there'), null)
@@ -82,4 +84,31 @@ test('tools.ts is __proto__-safe and handles view_image, codemode exec, weather,
     { uuid: '2', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }] },
   ])
   assert.deepEqual(st2, { status: '', working: false })
+})
+
+test('typeAhead keeps keys typed while a new chat starts and flushes them into its draft', () => {
+  const mem = new Map<string, string>()
+  const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
+  const ta = createTypeAhead()
+  for (const key of ['H', 'i', 'x', 'Backspace', ' ', '!']) assert.equal(ta.capture({ key }, false), true)
+  assert.equal(ta.capture({ key: 'Enter' }, false), false, 'Enter must not be taken (no auto-send)')
+  assert.equal(ta.capture({ key: 'k', metaKey: true }, false), false, 'shortcuts pass through')
+  assert.equal(ta.capture({ key: 'z' }, true), false, 'keys typed into a focused input stay there')
+  assert.equal(ta.flushTo('sid-1', store), 'Hi !')
+  assert.equal(mem.get(draftKey('sid-1')), 'Hi !')
+  assert.equal(ta.flushTo('sid-1', store), '', 'buffer is empty after a flush')
+  mem.set(draftKey('sid-2'), 'old ')
+  ta.capture({ key: 'n' }, false)
+  ta.flushTo('sid-2', store)
+  assert.equal(mem.get(draftKey('sid-2')), 'old n', 'typed keys append to an existing draft')
+})
+
+test('mergeSnapshotWithPending keeps a bubble sent while the snapshot loaded, without duplicating a landed one', () => {
+  const now = new Date().toISOString()
+  const opt = { uuid: 'opt-1', role: 'user' as const, timestamp: now, content: [{ type: 'text', text: 'hello agy' }], delivery: 'sent' as const }
+  assert.deepEqual(mergeSnapshotWithPending([], [opt]).map(m => m.uuid), ['opt-1'], 'empty snapshot must not erase the sent message')
+  const landed = { uuid: 'agy:2', role: 'user' as const, timestamp: now, content: [{ type: 'text', text: 'hello agy' }] }
+  assert.deepEqual(mergeSnapshotWithPending([landed], [opt]).map(m => m.uuid), ['agy:2'])
+  const other = { uuid: 'agy:1', role: 'user' as const, timestamp: now, content: [{ type: 'text', text: 'older' }] }
+  assert.deepEqual(mergeSnapshotWithPending([other], [opt]).map(m => m.uuid), ['agy:1', 'opt-1'])
 })

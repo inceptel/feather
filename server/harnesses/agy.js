@@ -1,10 +1,35 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { launchInTmux, pause, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
+import { launchInTmux, pause, shellQuote, tmuxCapture, tmuxIsActive, tmuxName, tmuxPaneTarget, tmuxRun, waitForPaneSettled } from '../tmux.js'
 import { sanitizeModel } from './common.js'
 
 const INSTRUCTIONS_MARKER = '[Feather session instructions]'
 const READY_REPLY = 'FEATHER_READY'
+const TRUST_DIALOG_RE = /Do you trust the contents of this project\?/
+
+// agy shows a blocking "Do you trust the contents of this project?" dialog for each new folder.
+// The `-i` instructions still run behind it, so FEATHER_READY alone does not mean the TUI takes input:
+// a message pasted then is eaten by the dialog. Feather made (or was given) this folder, so trust it.
+export function ensureAgyTrust(cwd, config) {
+  if (!cwd) return
+  const cfg = path.join(path.dirname(config.harness.agyBrainDir), 'settings.json')
+  let settings = {}
+  try { settings = JSON.parse(fs.readFileSync(cfg, 'utf8')) }
+  catch (e) { if (e.code !== 'ENOENT') { console.warn(`[agy] could not read ${cfg}: ${e.message}`); return } }
+  const trusted = Array.isArray(settings.trustedWorkspaces) ? settings.trustedWorkspaces : []
+  if (trusted.includes(cwd)) return
+  const tmp = `${cfg}.tmp-${process.pid}`
+  try {
+    fs.mkdirSync(path.dirname(cfg), { recursive: true })
+    fs.writeFileSync(tmp, JSON.stringify({ ...settings, trustedWorkspaces: [...trusted, cwd] }, null, 2), { mode: 0o600 })
+    fs.renameSync(tmp, cfg)
+  } catch (e) {
+    try { fs.unlinkSync(tmp) } catch (e2) { if (e2.code !== 'ENOENT') console.warn(`[agy] could not remove ${tmp}: ${e2.message}`) }
+    console.warn(`[agy] could not persist trust for ${cwd}: ${e.message}`)
+  }
+}
+
+export const agyTrustDialogShown = (screen) => TRUST_DIALOG_RE.test(String(screen || ''))
 
 export function agyTranscriptPath(brainDir, uuid) {
   return path.join(brainDir, uuid, '.system_generated', 'logs', 'transcript_full.jsonl')
@@ -76,6 +101,7 @@ function launchAgy({ id, entry, cwd, model, systemPrompt, bridgeEnv, config, onA
     '--dangerously-skip-permissions',
     instructionsFile ? `-i "$(cat ${shellQuote(instructionsFile)})"` : '',
   ].filter(Boolean).join(' ')
+  ensureAgyTrust(cwd || config.home, config)
   launchInTmux(id, `${bridgeEnv} ${args}`.trim(), cwd || config.home, { home: config.home })
   if (!agyUuid) adoptAgyConversation({ id, logFile, config, onAdopted, shouldContinue })
 }
@@ -94,7 +120,13 @@ export function isAgyReadyInTranscript(fpath) {
   return false
 }
 
-async function waitForAgyReady({ id, entry, config, timeoutMs = 45_000 }) {
+const acceptTrustDialog = (id) => tmuxRun(['send-keys', '-t', tmuxPaneTarget(id), 'Enter'])
+
+// Ready = FEATHER_READY is in the transcript AND the pane is not behind the trust dialog.
+export async function waitForAgyReady({
+  id, entry, config, timeoutMs = 45_000, pollMs = 250, settleMs = 600,
+  isActiveImpl = tmuxIsActive, captureImpl = tmuxCapture, acceptTrustImpl = acceptTrustDialog, pauseImpl = pause,
+}) {
   const existingUuid = entry?.externalId || entry?.agyUuid || ''
   if (existingUuid) {
     await waitForPaneSettled(tmuxName(id))
@@ -103,8 +135,15 @@ async function waitForAgyReady({ id, entry, config, timeoutMs = 45_000 }) {
   const logFile = path.join(config.harness.agySessionsDir, id, 'cli.log')
   const deadline = Date.now() + timeoutMs
   let fpath = null
+  let trustAcceptedAt = 0
   while (Date.now() < deadline) {
-    if (!tmuxIsActive(id)) return false
+    if (!isActiveImpl(id)) return false
+    if (agyTrustDialogShown(captureImpl(id))) {
+      // Fallback when settings.json could not be written: confirm the preselected "Yes, I trust this folder".
+      if (Date.now() - trustAcceptedAt > 2000) { acceptTrustImpl(id); trustAcceptedAt = Date.now() }
+      await pauseImpl(pollMs)
+      continue
+    }
     if (!fpath) {
       try {
         const uuid = agyConversationFromLog(fs.readFileSync(logFile, 'utf8'))
@@ -112,10 +151,11 @@ async function waitForAgyReady({ id, entry, config, timeoutMs = 45_000 }) {
       } catch {}
     }
     if (fpath && isAgyReadyInTranscript(fpath)) {
-      await pause(600) // give TUI a beat to redraw input box after FEATHER_READY
+      await pauseImpl(settleMs) // give TUI a beat to redraw input box after FEATHER_READY
+      if (agyTrustDialogShown(captureImpl(id))) continue
       return true
     }
-    await pause(250)
+    await pauseImpl(pollMs)
   }
   return false
 }
