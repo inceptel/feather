@@ -14,9 +14,16 @@ export function tmuxName(sessionId) {
   return `feather-${String(sessionId).slice(0, 8)}`
 }
 
-// Exact-match tmux target so `-t` never matches a longer session name by prefix
+// Exact-match tmux targets: session commands take `=name`; pane commands require `=name:` in tmux 3.4+
 export function tmuxTarget(sessionId) {
   return `=${tmuxName(sessionId)}`
+}
+
+export function tmuxPaneTarget(sessionId) {
+  const s = String(sessionId)
+  if (s.startsWith('=feather-')) return s.endsWith(':') ? s : `${s}:`
+  if (s.startsWith('feather-')) return `=${s}:`
+  return `=${tmuxName(sessionId)}:`
 }
 
 export function tmuxRun(args, opts = {}) {
@@ -42,8 +49,7 @@ export function activeTmuxSessions() {
 
 export function tmuxCapture(target) {
   try {
-    const t = String(target).startsWith('=') ? target : `=${target}`
-    const screen = tmuxRun(['capture-pane', '-p', '-t', t])
+    const screen = tmuxRun(['capture-pane', '-p', '-t', tmuxPaneTarget(target)])
     return screen.trim() ? screen : null
   } catch { return null }
 }
@@ -78,13 +84,14 @@ export async function waitForPaneSettled(target, { timeoutMs = 12_000, minMs = 1
 export function launchInTmux(sessionId, command, cwd, { home = os.homedir(), dismissStartup = false } = {}) {
   const name = tmuxName(sessionId)
   const target = `=${name}`
+  const pane = `=${name}:`
   try { tmuxRun(['kill-session', '-t', target]) } catch {}
   const shellCmd = `bash --rcfile ~/.bashrc -ic ${shellQuote(command)}`
   tmuxRun(['new-session', '-d', '-s', name, '-c', cwd || home, '-e', `HOME=${home}`, shellCmd])
   tmuxRun(['set-option', '-t', target, 'prefix', 'M-a'])
   if (dismissStartup) {
     for (const delay of [3000, 6000]) {
-      const timer = setTimeout(() => { try { tmuxRun(['send-keys', '-t', target, 'Enter']) } catch {} }, delay)
+      const timer = setTimeout(() => { try { tmuxRun(['send-keys', '-t', pane, 'Enter']) } catch {} }, delay)
       timer.unref?.()
     }
   }
@@ -96,7 +103,7 @@ export function tmuxPaste(target, text, bufferName) {
   fs.writeFileSync(tmp, text, { mode: 0o600 })
   try {
     tmuxRun(['load-buffer', '-b', bufferName, tmp])
-    tmuxRun(['paste-buffer', '-p', '-d', '-b', bufferName, '-t', target])
+    tmuxRun(['paste-buffer', '-p', '-d', '-b', bufferName, '-t', tmuxPaneTarget(target)])
   } finally {
     try { fs.unlinkSync(tmp) } catch {}
   }
@@ -104,7 +111,7 @@ export function tmuxPaste(target, text, bufferName) {
 
 export async function deliverToTmux(sessionId, text, { maySend = null } = {}) {
   if (maySend && !maySend()) return { observed: false, submitted: false, cancelled: true }
-  const target = tmuxTarget(sessionId)
+  const target = tmuxPaneTarget(sessionId)
   const buffer = `feather-${sessionId.slice(0, 8)}`
   const before = tmuxCapture(target)
   if (maySend && !maySend()) return { observed: false, submitted: false, cancelled: true }
@@ -128,11 +135,11 @@ export async function deliverToTmux(sessionId, text, { maySend = null } = {}) {
 export function sendTerminalKeys(sessionId, keys) {
   const safe = keys.filter(k => ALLOWED_KEYS.has(k))
   if (!safe.length) throw new Error('no valid terminal keys')
-  tmuxRun(['send-keys', '-t', tmuxTarget(sessionId), ...safe])
+  tmuxRun(['send-keys', '-t', tmuxPaneTarget(sessionId), ...safe])
 }
 
 export function interruptTmux(sessionId) {
-  tmuxRun(['send-keys', '-t', tmuxTarget(sessionId), 'C-c'])
+  tmuxRun(['send-keys', '-t', tmuxPaneTarget(sessionId), 'C-c'])
 }
 
 export function killTmux(sessionId) {

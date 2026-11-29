@@ -8,6 +8,7 @@ import { createJsonState, isRecord } from '../server/state.js'
 import { createAutopilot } from '../server/core/autopilot.js'
 import { createScheduler } from '../server/core/scheduler.js'
 import { createFeatherServer } from '../server/index.js'
+import { deliverToTmux, killTmux, sendTerminalKeys, tmuxCapture, tmuxIsActive, tmuxRun } from '../server/tmux.js'
 
 test('origin guard blocks DNS rebinding Host, Origin: null, and cross-origin while allowing loopback, publicOrigin, and CLI', () => {
   const guard = createOriginGuard({ publicOrigin: 'https://allan.feather-cloud.dev' })
@@ -137,5 +138,22 @@ test('deleteChat archives without unlinking JSONL and rejects path-traversal id'
   } finally {
     instance.close()
     fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deliverToTmux, tmuxCapture, and sendTerminalKeys work with exact =feather-*: pane targets', async () => {
+  const sid = `tmx${Date.now().toString(36).slice(-5)}0000`
+  const name = `feather-${sid.slice(0, 8)}`
+  tmuxRun(['new-session', '-d', '-s', name, 'cat'])
+  try {
+    assert.equal(tmuxIsActive(sid), true)
+    const res = await deliverToTmux(sid, 'hello-exact-pane')
+    assert.equal(res.submitted, true)
+    const screen = tmuxCapture(sid) || ''
+    assert.match(screen, /hello-exact-pane/)
+    sendTerminalKeys(sid, ['Enter'])
+  } finally {
+    killTmux(sid)
+    assert.equal(tmuxIsActive(sid), false)
   }
 })
