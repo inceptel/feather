@@ -23,6 +23,7 @@ export interface SessionItem {
   cwd: string
   updatedAt: string
   isActive: boolean
+  hasTmux?: boolean
   hasFrontPage: boolean
   autopilot: AutopilotState | null
   match?: { snippet: Array<{ text: string; match: boolean }>; count: number } | null
@@ -182,6 +183,8 @@ export const fetchQuickLinks = () => req<QuickLink[]>('/api/quick-links')
 export const saveQuickLinks = (links: QuickLink[]) => post('/api/quick-links', links)
 export const fetchPins = () => req<Record<string, PinMeta>>('/api/chat-pins')
 export const setPin = (id: string, pinned: boolean, openPage = false) => post<Record<string, PinMeta>>(`/api/chat-pins/${id}`, { pinned, openPage })
+export const fetchStarred = () => req<Record<string, string[]>>('/api/starred')
+export const saveStarred = (data: Record<string, string[]>) => post('/api/starred', data)
 
 export async function uploadFile(file: File | Blob, name: string, uploadId: string): Promise<{ path: string; url: string }> {
   const res = await fetch(apiUrl('/api/upload'), {

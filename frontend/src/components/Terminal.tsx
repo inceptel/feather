@@ -1,36 +1,87 @@
-import { onCleanup, onMount } from 'solid-js'
+import { createEffect, onCleanup, onMount } from 'solid-js'
+import { FitAddon, Terminal as GhosttyTerm, init } from 'ghostty-web'
 import { sendKeys } from '../api'
 import { wsUrl } from '../lib/path'
 
-export function Terminal(props: { sessionId: string }) {
+let wasmReady: Promise<void> | null = null
+function ensureInit() {
+  if (!wasmReady) wasmReady = init()
+  return wasmReady
+}
+
+export function Terminal(props: { sessionId: string; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let ws: WebSocket | null = null
-  let term: any = null
+  let term: GhosttyTerm | null = null
+  let fitAddon: FitAddon | null = null
+  let ro: ResizeObserver | null = null
+  let gen = 0
 
-  onMount(async () => {
-    const ghostty = await import('ghostty-web')
-    await ghostty.init()
-    if (!host) return
-    term = new ghostty.Terminal({ fontSize: 13, theme: { background: '#000000', foreground: '#e8edf5' } })
+  function disconnect() {
+    ro?.disconnect(); ro = null
+    ws?.close(); ws = null
+    term?.dispose(); term = null
+    fitAddon = null
+  }
+
+  async function connect(sid: string) {
+    const myGen = ++gen
+    disconnect()
+    await ensureInit()
+    if (myGen !== gen || !host) return
+
+    term = new GhosttyTerm({
+      fontSize: 13,
+      fontFamily: "'SF Mono', Menlo, Consolas, ui-monospace, monospace",
+      cursorBlink: true,
+      scrollback: 5000,
+      theme: { background: '#000000', foreground: '#e8edf5', cursor: '#4aba6a' },
+    })
+    fitAddon = new FitAddon()
+    term.loadAddon(fitAddon)
     term.open(host)
+    try { fitAddon.fit() } catch {}
+    term.focus()
 
-    const fit = () => {
-      if (!host || !term) return
-      const cols = Math.max(40, Math.floor(host.clientWidth / 8))
-      const rows = Math.max(12, Math.floor(host.clientHeight / 17))
-      term.resize(cols, rows)
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
+    const sendResize = () => {
+      if (!fitAddon || ws?.readyState !== WebSocket.OPEN) return
+      try {
+        fitAddon.fit()
+        const dims = fitAddon.proposeDimensions()
+        if (dims && dims.cols > 0 && dims.rows > 0) {
+          ws.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }))
+        }
+      } catch {}
     }
 
-    ws = new WebSocket(wsUrl(`/api/terminal?session=${encodeURIComponent(props.sessionId)}`))
-    ws.onopen = fit
-    ws.onmessage = e => term?.write(typeof e.data === 'string' ? e.data : '')
-    ws.onclose = () => term?.write('\r\n\x1b[90m[terminal disconnected]\x1b[0m\r\n')
-    term.onData((data: string) => { if (ws?.readyState === WebSocket.OPEN) ws.send(data) })
+    ws = new WebSocket(wsUrl(`/api/terminal?session=${encodeURIComponent(sid)}`))
+    ws.onopen = () => { sendResize(); term?.focus() }
+    ws.onmessage = e => { if (typeof e.data === 'string') term?.write(e.data) }
+    ws.onclose = (ev) => {
+      if (myGen !== gen) return
+      term?.write(`\r\n\x1b[90m[terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}]\x1b[0m\r\n`)
+      if (ev.reason === 'session not active') props.onDisconnected?.()
+    }
 
-    const ro = new ResizeObserver(fit)
+    term.onData(data => { if (ws?.readyState === WebSocket.OPEN) ws.send(data) })
+    term.onResize(({ cols, rows }) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
+    })
+
+    ro = new ResizeObserver(() => sendResize())
     ro.observe(host)
-    onCleanup(() => { ro.disconnect(); ws?.close(); term?.dispose?.() })
+  }
+
+  createEffect(() => {
+    const sid = props.sessionId
+    if (sid) void connect(sid)
+    else disconnect()
+  })
+
+  onMount(() => {
+    const onResize = () => { try { fitAddon?.fit() } catch {} }
+    window.addEventListener('resize', onResize)
+    onCleanup(() => { gen++; window.removeEventListener('resize', onResize); disconnect() })
   })
 
   const quick = [
@@ -44,10 +95,17 @@ export function Terminal(props: { sessionId: string }) {
 
   return (
     <div class="terminal-wrap">
-      <div class="terminal-host" ref={host} />
+      <div
+        class="terminal-host"
+        ref={host}
+        onClick={() => term?.focus()}
+        onKeyDown={e => e.stopPropagation()}
+        onKeyPress={e => e.stopPropagation()}
+        onKeyUp={e => e.stopPropagation()}
+      />
       <div class="terminal-keys">
         {quick.map(q => (
-          <button class="btn" onClick={() => void sendKeys(props.sessionId, [q.key])}>{q.label}</button>
+          <button class="btn" onClick={() => { void sendKeys(props.sessionId, [q.key]).catch(() => {}); term?.focus() }}>{q.label}</button>
         ))}
       </div>
     </div>

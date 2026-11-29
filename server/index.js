@@ -123,7 +123,10 @@ export function createFeatherServer(env = process.env) {
 
   const wrap = (fn) => async (req, res) => {
     try { res.json(await fn(req, res)) }
-    catch (err) { res.status(err.status || 500).json({ error: err.message }) }
+    catch (err) {
+      const code = Number.isInteger(err?.status) && err.status >= 100 && err.status < 600 ? err.status : 500
+      res.status(code).json({ error: err?.message || 'Internal server error' })
+    }
   }
 
   // Health & discovery

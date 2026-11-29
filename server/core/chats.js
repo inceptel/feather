@@ -258,7 +258,8 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
       if (isLegacyWorker && !idFilter) continue
       const createdMs = active.get(c.id.slice(0, 8)) || 0
       const activityMs = Math.max(facts.activityMs, createdMs)
-      const isActive = active.has(c.id.slice(0, 8)) && (now - activityMs) < ACTIVE_MS
+      const hasTmux = active.has(c.id.slice(0, 8))
+      const isActive = hasTmux && (now - activityMs) < ACTIVE_MS
       const mergedEntry = entry || { cwd: facts.cwd }
       results.push({
         id: c.id,
@@ -267,6 +268,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
         cwd: entry?.cwd || facts.cwd || '',
         updatedAt: new Date(Math.max(c.mtimeMs, Date.parse(entry?.updatedAt || '') || 0)).toISOString(),
         isActive,
+        hasTmux,
         hasFrontPage: linksService.hasFrontPage(mergedEntry),
         autopilot: entry?.autopilot || null,
         match: matches.get(c.id) || null,
@@ -288,6 +290,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
         cwd: entry.cwd || '',
         updatedAt: entry.updatedAt || entry.createdAt || new Date().toISOString(),
         isActive,
+        hasTmux: isActive,
         hasFrontPage: linksService.hasFrontPage(entry),
         autopilot: entry.autopilot || null,
         match: null,

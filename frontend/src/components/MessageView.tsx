@@ -1,12 +1,22 @@
-import { For, Show, createMemo, createSignal } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
+import { extractAttachments } from '../lib/attachments'
 import { ansiToHtml, renderMarkdown } from '../lib/markdown'
+import { fileUrl } from '../lib/path'
 import { TOOL_ICONS, extractCommand, extractFilePath, extractUnifiedDiff, extractWriteContent, toolSummary } from '../lib/tools'
 
 function formatClock(iso?: string): string {
   if (!iso) return ''
   try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
   catch { return '' }
+}
+
+function plainMessageText(msg: ChatMessage): string {
+  return (msg.content || [])
+    .filter(b => b.type === 'text' && b.text)
+    .map(b => extractAttachments(b.text!).cleanText)
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 function ToolBlock(props: { block: ContentBlock; result?: ContentBlock }) {
@@ -67,99 +77,233 @@ function ToolBlock(props: { block: ContentBlock; result?: ContentBlock }) {
   )
 }
 
+function TextWithAttachments(props: { text: string; onLightbox: (src: string) => void; onOpenFile: (path: string) => void }) {
+  const parsed = createMemo(() => extractAttachments(props.text))
+  return (
+    <>
+      <Show when={parsed().images.length > 0 || parsed().files.length > 0}>
+        <div class="msg-attachments">
+          <For each={parsed().images}>{(imgPath) => (
+            <img class="msg-img" src={fileUrl(imgPath)} alt={imgPath.split('/').pop() || 'image'} loading="lazy"
+              onClick={() => props.onLightbox(fileUrl(imgPath))} />
+          )}</For>
+          <For each={parsed().files}>{(f) => (
+            <button class="chip" style={{ cursor: 'pointer' }} onClick={() => props.onOpenFile(f.path)}>
+              📎 {f.name}
+            </button>
+          )}</For>
+        </div>
+      </Show>
+      <Show when={parsed().cleanText}>
+        <div class="markdown" innerHTML={renderMarkdown(parsed().cleanText)} />
+      </Show>
+    </>
+  )
+}
+
 export function MessageView(props: {
+  sessionId: string
   messages: ChatMessage[]
   hasMore: boolean
   loadingMore: boolean
   onLoadMore: () => void
   onOpenFile: (path: string) => void
   liveStreamText?: string
+  working?: boolean
+  starred: Set<string>
+  onToggleStar: (uuid: string) => void
 }) {
   const [lightbox, setLightbox] = createSignal<string | null>(null)
+  const [copiedId, setCopiedId] = createSignal<string | null>(null)
+  const [nearBottom, setNearBottom] = createSignal(true)
+  const [unseen, setUnseen] = createSignal(0)
+  let scrollRef: HTMLDivElement | undefined
+  let lastSession = ''
+  let lastCount = 0
 
   const resultsById = createMemo(() => {
     const map = new Map<string, ContentBlock>()
-    for (const m of props.messages) {
-      for (const b of m.content || []) {
+    for (const msg of props.messages) {
+      for (const b of msg.content || []) {
         if (b.type === 'tool_result' && b.tool_use_id) map.set(b.tool_use_id, b)
       }
     }
     return map
   })
 
-  function onMarkdownClick(e: MouseEvent) {
-    const target = e.target as HTMLElement
-    const img = target.closest('img') as HTMLImageElement | null
-    if (img?.src) { setLightbox(img.src); return }
-    const a = target.closest('a') as HTMLAnchorElement | null
-    if (!a) return
-    const local = a.getAttribute('data-local-file')
-    if (local) { e.preventDefault(); props.onOpenFile(local); return }
-    if (a.href && /^https?:\/\//i.test(a.href)) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
-  }
-
   const visibleMessages = createMemo(() =>
     props.messages.filter(m =>
       (m.content || []).some(b =>
         (b.type === 'text' && b.text?.trim()) ||
         (b.type === 'thinking' && b.thinking?.trim()) ||
-        b.type === 'tool_use'
-      )
-    )
+        b.type === 'tool_use',
+      ),
+    ),
   )
 
-  return (
-    <div class="chat-column" onClick={onMarkdownClick}>
-      <Show when={props.hasMore}>
-        <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore} onClick={props.onLoadMore}>
-          {props.loadingMore ? 'Loading…' : 'Load earlier messages'}
-        </button>
-      </Show>
+  function scrollToBottom(smooth = false) {
+    if (!scrollRef) return
+    scrollRef.scrollTo({ top: scrollRef.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    setNearBottom(true)
+    setUnseen(0)
+  }
 
-      <For each={visibleMessages()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>Send a message to start the conversation.</div>}>{(msg) => (
-        <div class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
-          <For each={msg.content || []}>{(block) => (
-            <>
-              <Show when={block.type === 'text' && block.text}>
-                <div class="markdown" innerHTML={renderMarkdown(block.text!)} />
-              </Show>
-              <Show when={block.type === 'thinking' && block.thinking}>
-                <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                  <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
-                  <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
-                    <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
-                  </div>
-                </details>
-              </Show>
-              <Show when={block.type === 'tool_use'}>
-                <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} />
-              </Show>
-            </>
-          )}</For>
-          <Show when={msg.timestamp || msg.delivery}>
-            <div class="msg-meta">
-              {formatClock(msg.timestamp)}
-              <Show when={msg.role === 'user' && msg.delivery}>
-                <span
-                  title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
-                  style={{
-                    'margin-left': '5px',
-                    color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)',
-                    'font-weight': '700',
-                  }}
-                >
-                  {msg.delivery === 'delivered' ? '✓✓' : '✓'}
+  function handleScroll() {
+    if (!scrollRef) return
+    const dist = scrollRef.scrollHeight - scrollRef.scrollTop - scrollRef.clientHeight
+    const close = dist < 140
+    setNearBottom(close)
+    if (close) setUnseen(0)
+  }
+
+  function injectCodeCopyButtons() {
+    if (!scrollRef) return
+    for (const pre of scrollRef.querySelectorAll('.markdown pre')) {
+      if (pre.querySelector('.code-copy-btn')) continue
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'code-copy-btn'
+      btn.textContent = 'Copy'
+      pre.appendChild(btn)
+    }
+  }
+
+  createEffect(() => {
+    const sid = props.sessionId
+    const count = props.messages.length
+    const streamLen = (props.liveStreamText || '').length
+    queueMicrotask(() => {
+      injectCodeCopyButtons()
+      if (sid !== lastSession) {
+        lastSession = sid
+        lastCount = count
+        scrollToBottom(false)
+        return
+      }
+      const delta = count - lastCount
+      lastCount = count
+      if (nearBottom()) {
+        scrollToBottom(false)
+      } else if (delta > 0 || streamLen > 0) {
+        if (delta > 0) setUnseen(u => u + delta)
+      }
+    })
+  })
+
+  function handleClick(e: MouseEvent) {
+    const target = e.target as HTMLElement | null
+    if (!target) return
+    const copyBtn = target.closest('.code-copy-btn') as HTMLButtonElement | null
+    if (copyBtn) {
+      const code = copyBtn.parentElement?.querySelector('code')?.textContent || ''
+      void navigator.clipboard?.writeText(code).then(() => {
+        copyBtn.textContent = 'Copied!'
+        setTimeout(() => { copyBtn.textContent = 'Copy' }, 1400)
+      }).catch(() => {})
+      return
+    }
+    if (target.tagName === 'IMG' && target.closest('.markdown')) {
+      setLightbox((target as HTMLImageElement).src)
+      return
+    }
+    const link = target.closest('a') as HTMLAnchorElement | null
+    if (link) {
+      const href = link.getAttribute('href') || ''
+      if (href.startsWith('/') && !href.startsWith('//')) {
+        e.preventDefault()
+        props.onOpenFile(href)
+      }
+    }
+  }
+
+  async function copyMessage(msg: ChatMessage) {
+    const text = plainMessageText(msg)
+    if (!text) return
+    try {
+      await navigator.clipboard?.writeText(text)
+      setCopiedId(msg.uuid)
+      setTimeout(() => { if (copiedId() === msg.uuid) setCopiedId(null) }, 1400)
+    } catch {}
+  }
+
+  return (
+    <div class="msg-wrap">
+      <div class="scroll-body" ref={scrollRef} onScroll={handleScroll}>
+        <div class="chat-column" onClick={handleClick}>
+          <Show when={props.hasMore}>
+            <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore} onClick={props.onLoadMore}>
+              {props.loadingMore ? 'Loading…' : 'Load earlier messages'}
+            </button>
+          </Show>
+
+          <For each={visibleMessages()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>Send a message to start the conversation.</div>}>{(msg) => (
+            <div class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
+              <For each={msg.content || []}>{(block) => (
+                <>
+                  <Show when={block.type === 'text' && block.text}>
+                    <TextWithAttachments text={block.text!} onLightbox={setLightbox} onOpenFile={props.onOpenFile} />
+                  </Show>
+                  <Show when={block.type === 'thinking' && block.thinking}>
+                    <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
+                      <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
+                      <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
+                        <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
+                      </div>
+                    </details>
+                  </Show>
+                  <Show when={block.type === 'tool_use'}>
+                    <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} />
+                  </Show>
+                </>
+              )}</For>
+
+              <div class="msg-meta">
+                <Show when={msg.timestamp}><span>{formatClock(msg.timestamp)}</span></Show>
+                <Show when={msg.role === 'user' && msg.delivery}>
+                  <span
+                    title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
+                    style={{ color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
+                  >
+                    {msg.delivery === 'delivered' ? '✓✓' : '✓'}
+                  </span>
+                </Show>
+                <span class="msg-actions">
+                  <Show when={plainMessageText(msg)}>
+                    <button class="msg-act-btn" title="Copy message" onClick={() => void copyMessage(msg)}>
+                      {copiedId() === msg.uuid ? 'Copied' : 'Copy'}
+                    </button>
+                  </Show>
+                  <button
+                    class={`msg-act-btn ${props.starred.has(msg.uuid) ? 'starred' : ''}`}
+                    title={props.starred.has(msg.uuid) ? 'Unstar' : 'Star message'}
+                    onClick={() => props.onToggleStar(msg.uuid)}
+                  >
+                    {props.starred.has(msg.uuid) ? '★' : '☆'}
+                  </button>
                 </span>
-              </Show>
+              </div>
+            </div>
+          )}</For>
+
+          <Show when={props.liveStreamText}>
+            <div class="msg-assistant">
+              <div class="markdown" innerHTML={renderMarkdown(props.liveStreamText!)} />
+            </div>
+          </Show>
+
+          <Show when={props.working && !props.liveStreamText}>
+            <div class="working-pill" aria-label="Agent working">
+              <span class="working-dot" /><span class="working-dot" /><span class="working-dot" />
+              <span>Working…</span>
             </div>
           </Show>
         </div>
-      )}</For>
+      </div>
 
-      <Show when={props.liveStreamText}>
-        <div class="msg-assistant">
-          <div class="markdown" innerHTML={renderMarkdown(props.liveStreamText!)} />
-        </div>
+      <Show when={!nearBottom()}>
+        <button class="jump-bottom-btn" aria-label="Jump to bottom" onClick={() => scrollToBottom(true)}>
+          ↓ {unseen() > 0 ? `${unseen()} new` : ''}
+        </button>
       </Show>
 
       <Show when={lightbox()}>{(src) => (
