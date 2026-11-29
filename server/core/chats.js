@@ -132,7 +132,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     adapter.resume({ id, entry, cwd: cwdOverride || entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted })
   }
 
-  async function createChat({ agent, model = '', name = '', cwd = '', prompt = '', requestId = null, sidecar = null, openingPrompt = null } = {}) {
+  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, openingPrompt = null } = {}) {
     const chosenAgent = agent || config.defaultAgent
     if (!isSupportedAgent(chosenAgent)) throw httpError(400, `unsupported agent: ${chosenAgent}`)
 
@@ -141,8 +141,8 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
       if (existing) return { id: existing[0], ...existing[1], status: 'ready' }
     }
 
-    const id = randomUUID()
-    const title = String(name || '').trim().slice(0, 120) || 'New chat'
+    const id = requestedId || randomUUID()
+    const title = String(name || rawTitle || '').trim().slice(0, 120) || 'New chat'
     const folder = cwd ? path.resolve(cwd) : allocateChatFolder(config.projectsDir, title)
     fs.mkdirSync(folder, { recursive: true })
     const now = new Date().toISOString()

@@ -142,10 +142,10 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, def
     return null
   }
 
-  function postMessage({ groupId, fromPrefix, from, to, text }) {
+  function postMessage({ groupId, group: groupAlias, fromPrefix, from, to, text }) {
     if (typeof to !== 'string' || !to || typeof text !== 'string' || !text) throw httpError(400, 'to and text are required')
     if (text.length > MAX_MSG_CHARS) throw httpError(413, `sidecar message exceeds ${MAX_MSG_CHARS} chars`)
-    const group = resolveGroupForSender(groupId, fromPrefix, to)
+    const group = resolveGroupForSender(groupId || groupAlias, fromPrefix, to)
     if (!group || group.status !== 'active') throw httpError(404, 'no active sidecar group found (pass --group if in multiple)')
     const inferred = fromPrefix ? group.members.find(m => m.sessionId.slice(0, 8) === fromPrefix)?.role : null
     const fromRole = from || inferred || 'driver'
