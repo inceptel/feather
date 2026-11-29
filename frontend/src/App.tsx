@@ -346,6 +346,9 @@ export default function App() {
             <button class={`pill ${currentTab() === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>Sidecar</button>
             <button class={`pill ${currentTab() === 'diff' ? 'active' : ''}`} onClick={() => setChatTab('diff')}>Diff</button>
             <button class={`pill ${currentTab() === 'terminal' ? 'active' : ''}`} onClick={() => setChatTab('terminal')}>Terminal</button>
+            <Show when={currentSession()?.cwd}>
+              <button class="pill" onClick={() => setRoute({ kind: 'files', dir: currentSession()!.cwd })}>Folder</button>
+            </Show>
           </div>
         </Show>
 
@@ -353,7 +356,9 @@ export default function App() {
           <InboxView refreshTick={inboxTick()} onUnreadChange={setInboxUnread} onOpenChat={id => setRoute({ kind: 'chat', id, tab: 'chat' })} />
         </Show>
         <Show when={route().kind === 'wiki'}><WikiView /></Show>
-        <Show when={route().kind === 'files'}><FilesView onOpenFile={setPreviewPath} /></Show>
+        <Show when={route().kind === 'files'}>
+          <FilesView initialDir={(route() as Extract<RouteView, { kind: 'files' }>).dir} onOpenFile={setPreviewPath} />
+        </Show>
         <Show when={route().kind === 'scheduler'}><SchedulerView confirm={askConfirm} /></Show>
         <Show when={route().kind === 'costs'}><CostsView onOpenChat={id => setRoute({ kind: 'chat', id, tab: 'chat' })} /></Show>
 

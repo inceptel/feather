@@ -41,8 +41,8 @@ function ToolBlock(props: { block: ContentBlock; result?: ContentBlock }) {
   return (
     <details class="tool-card">
       <summary>
-        <span style={{ color: statusColor(), 'font-weight': '700' }}>{statusMark()}</span>
-        <span style={{ 'font-weight': '600' }}>{icon()} {pres().name}</span>
+        <span style={{ color: statusColor(), 'font-weight': '700', 'flex-shrink': '0' }}>{statusMark()}</span>
+        <span style={{ 'font-weight': '600', 'white-space': 'nowrap', 'flex-shrink': '0' }}>{icon()} {pres().name}</span>
         <span style={{ color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pres().summary}</span>
       </summary>
       <div class="tool-body">
