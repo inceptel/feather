@@ -41,7 +41,7 @@ start_server() {
   fi
   (
     cd "$REPO_DIR"
-    nohup env \
+    setsid env \
       HOST=127.0.0.1 \
       PORT="$QA_PORT" \
       FEATHER_STATE_DIR="$QA_ROOT/state" \
