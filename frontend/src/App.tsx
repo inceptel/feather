@@ -1,7 +1,7 @@
 import { Show, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, Suspense } from 'solid-js'
 import {
   createChat, deleteChat, fetchAgents, fetchInbox, fetchMessages, fetchPins, fetchQuickLinks,
-  fetchSessions, fetchStarred, interruptChat, renameChat, resumeChat, saveQuickLinks, saveStarred,
+  fetchSessions, interruptChat, renameChat, resumeChat, saveQuickLinks,
   sendMessage, setAutopilot, setPin,
   type AgentInfo, type ChatMessage, type PinMeta, type QuickLink, type SessionItem,
 } from './api'
@@ -27,7 +27,6 @@ export default function App() {
   const [agents, setAgents] = createSignal<AgentInfo[]>([])
   const [sessions, setSessions] = createSignal<SessionItem[]>([])
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
-  const [starred, setStarred] = createSignal<Record<string, string[]>>({})
   const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>([])
   const [inboxUnread, setInboxUnread] = createSignal(0)
   const [inboxTick, setInboxTick] = createSignal(0)
@@ -52,7 +51,6 @@ export default function App() {
   const currentChatId = createMemo(() => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null)
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
   const currentSession = () => sessions().find(s => s.id === currentChatId()) || null
-  const currentStarred = createMemo(() => new Set(starred()[currentChatId() || ''] || []))
 
   function askConfirm(title: string, message?: string): Promise<boolean> {
     return new Promise(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
@@ -69,16 +67,14 @@ export default function App() {
   }
 
   onMount(async () => {
-    const [ag, pl, st, ql, ib] = await Promise.all([
+    const [ag, pl, ql, ib] = await Promise.all([
       fetchAgents().catch(() => ({ agents: [], defaultAgent: 'claude' })),
       fetchPins().catch(() => ({})),
-      fetchStarred().catch(() => ({})),
       fetchQuickLinks().catch(() => []),
       fetchInbox().catch(() => ({ cards: [], unread: 0 })),
     ])
     setAgents(ag.agents)
     setPins(pl)
-    setStarred(st)
     setQuickLinks(ql)
     setInboxUnread(ib.unread)
     await refreshSessions('')
@@ -166,20 +162,6 @@ export default function App() {
       setWorking(false)
       throw err
     }
-  }
-
-  async function handleToggleStar(uuid: string) {
-    const id = currentChatId()
-    if (!id) return
-    const next = { ...starred() }
-    const list = [...(next[id] || [])]
-    const idx = list.indexOf(uuid)
-    if (idx >= 0) list.splice(idx, 1)
-    else list.push(uuid)
-    if (list.length) next[id] = list
-    else delete next[id]
-    setStarred(next)
-    await saveStarred(next).catch(() => {})
   }
 
   async function handleLoadMore() {
@@ -368,8 +350,6 @@ export default function App() {
                 onOpenFile={setPreviewPath}
                 liveStreamText={liveStream()}
                 working={working()}
-                starred={currentStarred()}
-                onToggleStar={handleToggleStar}
               />
               <Composer
                 sessionId={id()}

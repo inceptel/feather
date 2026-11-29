@@ -110,8 +110,6 @@ export function MessageView(props: {
   onOpenFile: (path: string) => void
   liveStreamText?: string
   working?: boolean
-  starred: Set<string>
-  onToggleStar: (uuid: string) => void
 }) {
   const [lightbox, setLightbox] = createSignal<string | null>(null)
   const [copiedId, setCopiedId] = createSignal<string | null>(null)
@@ -257,31 +255,26 @@ export function MessageView(props: {
                 </>
               )}</For>
 
-              <div class="msg-meta">
-                <Show when={msg.timestamp}><span>{formatClock(msg.timestamp)}</span></Show>
-                <Show when={msg.role === 'user' && msg.delivery}>
-                  <span
-                    title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
-                    style={{ color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
-                  >
-                    {msg.delivery === 'delivered' ? '✓✓' : '✓'}
-                  </span>
-                </Show>
-                <span class="msg-actions">
-                  <Show when={plainMessageText(msg)}>
-                    <button class="msg-act-btn" title="Copy message" onClick={() => void copyMessage(msg)}>
-                      {copiedId() === msg.uuid ? 'Copied' : 'Copy'}
-                    </button>
+              <Show when={msg.role === 'user' || plainMessageText(msg)}>
+                <div class="msg-meta">
+                  <Show when={msg.timestamp}><span>{formatClock(msg.timestamp)}</span></Show>
+                  <Show when={msg.role === 'user' && msg.delivery}>
+                    <span
+                      title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
+                      style={{ color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
+                    >
+                      {msg.delivery === 'delivered' ? '✓✓' : '✓'}
+                    </span>
                   </Show>
-                  <button
-                    class={`msg-act-btn ${props.starred.has(msg.uuid) ? 'starred' : ''}`}
-                    title={props.starred.has(msg.uuid) ? 'Unstar' : 'Star message'}
-                    onClick={() => props.onToggleStar(msg.uuid)}
-                  >
-                    {props.starred.has(msg.uuid) ? '★' : '☆'}
-                  </button>
-                </span>
-              </div>
+                  <Show when={plainMessageText(msg)}>
+                    <span class="msg-actions">
+                      <button class="msg-act-btn" title="Copy message" onClick={() => void copyMessage(msg)}>
+                        {copiedId() === msg.uuid ? 'Copied' : 'Copy'}
+                      </button>
+                    </span>
+                  </Show>
+                </div>
+              </Show>
             </div>
           )}</For>
 
