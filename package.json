@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server/index.js",
     "build": "npm --prefix frontend run build",
-    "test": "node --test test/*.test.js test/*.test.ts"
+    "test": "node --test test/*.test.js test/*.test.ts",
+    "test:e2e": "node --test test/e2e/*.spec.mjs"
   },
   "dependencies": {
     "compression": "^1.8.1",

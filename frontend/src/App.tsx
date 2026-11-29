@@ -1,15 +1,14 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from 'solid-js'
 import {
-  createChat, deleteChat, fetchAgents, fetchHealth, fetchInbox, fetchMessages, fetchPins,
-  fetchQuickLinks, fetchSessions, interruptChat, renameChat, resumeChat, saveQuickLinks,
-  sendMessage, setAutopilot, setPin, unarchiveChat,
-  type AgentInfo, type ChatMessage, type PinMeta, type QuickLink, type SessionItem,
+  createChat, deleteChat, fetchAgents, fetchInbox, fetchPins, fetchQuickLinks, fetchSessions,
+  interruptChat, renameChat, resumeChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
+  type AgentInfo, type PinMeta, type QuickLink, type SessionItem,
 } from './api'
 import { apiUrl } from './lib/path'
-import { reconcileIncomingMessage } from './lib/delivery'
-import { subscribeSessionStream, type StreamStatus } from './lib/chatStream'
-import { toolIntentTransition } from './lib/toolIntentStatus'
+import { checkStaleBuildVersion, hashForRoute, routeFromHash, updateFavicon } from './lib/shellHelpers'
+import { createChatSession } from './lib/useChatSession'
 import { Sidebar, type RouteView } from './components/Sidebar'
+import { ChatHeader } from './components/ChatHeader'
 import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
@@ -25,29 +24,6 @@ declare const __BUILD_VERSION__: string | undefined
 declare const __BUILD_TIME__: string | undefined
 
 const Terminal = lazy(() => import('./components/Terminal').then(m => ({ default: m.Terminal })))
-
-function routeFromHash(rawHash: string): RouteView {
-  const hash = rawHash.replace(/^#/, '')
-  if (hash === 'wiki') return { kind: 'wiki' }
-  if (hash === 'costs') return { kind: 'costs' }
-  if (hash === 'scheduler' || hash === 'autopilot') return { kind: 'scheduler' }
-  if (hash === 'files') return { kind: 'files' }
-  if (hash === 'shell' || hash === 'terminal') return { kind: 'shell' }
-  if (hash && hash.length >= 8) return { kind: 'chat', id: hash, tab: 'chat' }
-  return { kind: 'inbox' }
-}
-
-function hashForRoute(r: RouteView): string {
-  if (r.kind === 'chat') return `#${r.id}`
-  if (r.kind === 'inbox') return ''
-  return `#${r.kind}`
-}
-
-function updateFavicon(color: string) {
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link) }
-  link.href = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="${encodeURIComponent(color)}"/></svg>`
-}
 
 export default function App() {
   const [route, setRouteSignal] = createSignal<RouteView>({ kind: 'inbox' })
@@ -67,19 +43,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
 
-  // Open chat state
-  const [messages, setMessages] = createSignal<ChatMessage[]>([])
-  const [hasMore, setHasMore] = createSignal(false)
-  const [nextBefore, setNextBefore] = createSignal(0)
-  const [loadingMore, setLoadingMore] = createSignal(false)
-  const [liveStream, setLiveStream] = createSignal('')
-  const [working, setWorking] = createSignal(false)
-  const [activeIntent, setActiveIntent] = createSignal<string | null>(null)
-  const [streamStatus, setStreamStatus] = createSignal<StreamStatus>('connected')
-
   let dragDepth = 0
-  let selectionGen = 0
-  let liveArrivals = 0
   let searchAbort: AbortController | null = null
   let composerApi: { focus: () => void; typeChar: (ch: string) => void; addFiles: (files: FileList | File[]) => void; isExpanded: () => boolean; collapse: () => void } | null = null
 
@@ -93,12 +57,10 @@ export default function App() {
     if (window.location.hash !== desired) window.location.hash = desired || '#'
   }
 
-  function askConfirm(title: string, message?: string): Promise<boolean> {
-    return new Promise(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
-  }
-  function askPrompt(title: string, placeholder = '', initialValue = ''): Promise<string | null> {
-    return new Promise(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
-  }
+  const askConfirm = (title: string, message?: string) =>
+    new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
+  const askPrompt = (title: string, placeholder = '', initialValue = '') =>
+    new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
   async function refreshSessions(q = searchQuery(), includeArch = showArchived()) {
     searchAbort?.abort()
@@ -112,23 +74,21 @@ export default function App() {
     }
   }
 
-  async function checkBuildVersion() {
-    const buildVer = typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : ''
-    if (!buildVer) return
-    try {
-      const h = await fetchHealth()
-      if (h.version && h.version !== buildVer && sessionStorage.getItem('feather3-reloaded-ver') !== h.version) {
-        sessionStorage.setItem('feather3-reloaded-ver', h.version)
-        window.location.reload()
-      }
-    } catch (err) { console.warn('[health] version check failed:', err) }
-  }
+  const chat = createChatSession({
+    currentChatId,
+    onFrontUpdated: () => setFrontTick(t => t + 1),
+    onSessionsChanged: () => void refreshSessions(),
+    onResetMenu: () => setMenuOpen(false),
+  })
+
+  const checkBuildVersion = () =>
+    checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
 
   // Dynamic active/idle favicon
   createEffect(() => {
     const s = currentSession()
     if (!s) updateFavicon('#3b4252')
-    else if (working() || s.isActive) updateFavicon('#4aba6a')
+    else if (chat.working() || s.isActive) updateFavicon('#4aba6a')
     else updateFavicon('#6e7681')
   })
 
@@ -151,21 +111,15 @@ export default function App() {
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
     const onHash = () => setRouteSignal(routeFromHash(window.location.hash))
-    const onVis = () => {
-      if (!document.hidden) {
-        void refreshSessions()
-        void checkBuildVersion()
-      }
-    }
+    const onVis = () => { if (!document.hidden) { void refreshSessions(); void checkBuildVersion() } }
     const onGlobalKey = (e: KeyboardEvent) => {
       if (modalSpec() || preview()) return
       if (e.key === 'Escape') {
         if (composerApi?.isExpanded()) { composerApi.collapse(); return }
         const cid = currentChatId()
-        if (cid && working()) {
+        if (cid && chat.working()) {
           e.preventDefault()
-          setWorking(false)
-          setActiveIntent(null)
+          chat.clearWorking()
           void interruptChat(cid).catch(err => console.warn('[interrupt]', err))
         }
         return
@@ -178,12 +132,8 @@ export default function App() {
       composerApi?.typeChar(e.key)
     }
 
-    // Mobile edge-swipe to open/close sidebar
     let touchStart: { x: number; y: number } | null = null
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) { touchStart = null; return }
-      touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-    }
+    const onTouchStart = (e: TouchEvent) => { touchStart = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
     const onTouchEnd = (e: TouchEvent) => {
       if (!touchStart || !e.changedTouches.length) return
       const dx = e.changedTouches[0].clientX - touchStart.x
@@ -220,94 +170,6 @@ export default function App() {
     })
   })
 
-  // Subscribe to SSE BEFORE loading snapshot so zero live events are ever dropped during load.
-  createEffect(() => {
-    const id = currentChatId()
-    const myGen = ++selectionGen
-    liveArrivals = 0
-    setMenuOpen(false)
-    if (!id) { setMessages([]); setLiveStream(''); setWorking(false); setActiveIntent(null); setStreamStatus('connected'); return }
-
-    setLiveStream('')
-    setStreamStatus('connected')
-    let snapshotReady = false
-    let snapshotCursor = 0
-    const buffered: Array<{ kind: 'msg'; msg: ChatMessage; cursor: number } | { kind: 'turn_end'; cursor: number }> = []
-
-    function applyLiveMessage(msg: ChatMessage, cursor: number) {
-      if (snapshotReady && cursor > 0 && cursor <= snapshotCursor) return
-      setLiveStream('')
-      liveArrivals++
-      setMessages(prev => reconcileIncomingMessage(prev, msg))
-      const next = toolIntentTransition({ status: activeIntent() || '', working: working() }, msg)
-      setWorking(next.working)
-      setActiveIntent(next.status || null)
-    }
-
-    function applyTurnEnd(cursor: number) {
-      if (snapshotReady && cursor > 0 && cursor <= snapshotCursor) return
-      setWorking(false)
-      setActiveIntent(null)
-    }
-
-    const sub = subscribeSessionStream(id, null, {
-      onMessage(msg, cursor) {
-        if (myGen !== selectionGen) return
-        if (!snapshotReady) { buffered.push({ kind: 'msg', msg, cursor }); return }
-        applyLiveMessage(msg, cursor)
-      },
-      onTurnEnd(cursor) {
-        if (myGen !== selectionGen) return
-        if (!snapshotReady) { buffered.push({ kind: 'turn_end', cursor }); return }
-        applyTurnEnd(cursor)
-      },
-      onAgentEvent(ev) {
-        if (myGen !== selectionGen) return
-        if (ev.type === 'assistant_snapshot' && typeof ev.text === 'string') { setLiveStream(ev.text); setWorking(true) }
-        else if (ev.type === 'assistant_end' || ev.type === 'agent_end') { setLiveStream(''); setWorking(false); setActiveIntent(null) }
-      },
-      onFrontUpdated: () => { if (myGen === selectionGen) setFrontTick(t => t + 1) },
-      onAutopilot: () => { if (myGen === selectionGen) void refreshSessions() },
-      onStatus: st => { if (myGen === selectionGen) setStreamStatus(st) },
-      onReconnected: () => { if (myGen === selectionGen) void refreshSessions() },
-    })
-
-    // Load snapshot + auto-anchor past tool-only tails (up to 4 pages / 480 msgs)
-    void (async () => {
-      try {
-        let res = await fetchMessages(id, 120, 0)
-        let acc = res.messages
-        let before = res.nextBefore
-        let more = res.hasMore
-        const hasRealUser = (list: ChatMessage[]) => list.some(m => m.role === 'user' && (m.content || []).some(b => b.type === 'text' && b.text?.trim()))
-        for (let pages = 0; pages < 3 && more && !hasRealUser(acc); pages++) {
-          const older = await fetchMessages(id, 120, before)
-          acc = [...older.messages, ...acc]
-          before = older.nextBefore
-          more = older.hasMore
-        }
-        if (myGen !== selectionGen) return
-        snapshotCursor = res.cursor
-        sub.setCursor(res.cursor)
-        setMessages(acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m))
-        setHasMore(more)
-        setNextBefore(before)
-        setWorking(Boolean(res.working))
-        setActiveIntent(res.activeToolIntent || null)
-        snapshotReady = true
-        for (const ev of buffered) {
-          if (ev.kind === 'msg') applyLiveMessage(ev.msg, ev.cursor)
-          else applyTurnEnd(ev.cursor)
-        }
-        buffered.length = 0
-      } catch (err) {
-        console.warn('[chat] snapshot load failed:', err)
-      }
-    })()
-
-    onCleanup(() => sub.close())
-  })
-
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   function onSearch(q: string) {
     setSearchQuery(q)
@@ -322,44 +184,6 @@ export default function App() {
       await refreshSessions()
       navigate({ kind: 'chat', id: created.id, tab: 'chat' })
     } finally { setCreating(false) }
-  }
-
-  async function handleSend(targetId: string, text: string, messageId: string) {
-    if (!targetId) return
-    const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-    if (currentChatId() === targetId) {
-      setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
-      setWorking(true)
-    }
-    try {
-      await sendMessage(targetId, text, messageId)
-    } catch (err) {
-      if (currentChatId() === targetId) {
-        setMessages(prev => prev.filter(m => m.uuid !== tempId))
-        setWorking(false)
-      }
-      throw err
-    }
-  }
-
-  async function handleLoadMore() {
-    const id = currentChatId()
-    const myGen = selectionGen
-    if (!id || loadingMore()) return
-    setLoadingMore(true)
-    try {
-      const res = await fetchMessages(id, 100, nextBefore() + liveArrivals)
-      if (myGen !== selectionGen || currentChatId() !== id) return
-      const older = res.messages.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m)
-      setMessages(prev => {
-        const seen = new Set(prev.map(m => m.uuid))
-        return [...older.filter(m => !seen.has(m.uuid)), ...prev]
-      })
-      setHasMore(res.hasMore)
-      setNextBefore(Math.max(0, res.nextBefore - liveArrivals))
-    } finally {
-      if (myGen === selectionGen) setLoadingMore(false)
-    }
   }
 
   async function handleAddQuickLink() {
@@ -424,69 +248,42 @@ export default function App() {
       >
         <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
-        <header class="topbar">
-          <button class="btn btn-icon menu-btn" aria-label="Menu" onClick={() => { setSidebarOpen(true); void refreshSessions() }}>☰</button>
-          <Show when={route().kind === 'chat'} fallback={
-            <div class="topbar-title">
-              <strong>Feather v3</strong>
-              <span>{route().kind === 'shell' ? 'terminal (bash)' : route().kind}{buildStamp ? ` · ${buildStamp}` : ''}</span>
-            </div>
-          }>
-            <div class="topbar-title">
-              <strong>{currentSession()?.title || currentChatId()?.slice(0, 8)}</strong>
-              <span>{currentSession()?.agent || 'chat'} · {currentSession()?.cwd || ''}</span>
-            </div>
-            <button class={`btn ${currentSession()?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={async () => {
-              const id = currentChatId()!
-              await setAutopilot(id, !currentSession()?.autopilot?.enabled)
-              await refreshSessions()
-            }}>{currentSession()?.autopilot?.enabled ? 'Stop auto' : 'Keep working'}</button>
-            <div class="overflow-wrap">
-              <button class="btn btn-icon" aria-label="Chat actions" title="More actions" onClick={() => setMenuOpen(!menuOpen())}>⋯</button>
-              <Show when={menuOpen()}>
-                <div class="overflow-backdrop" onClick={() => setMenuOpen(false)} />
-                <div class="overflow-menu" role="menu">
-                  <button class="overflow-item" onClick={async () => {
-                    setMenuOpen(false)
-                    const id = currentChatId()!
-                    setPins(await setPin(id, !pins()[id]?.pinned, !!currentSession()?.hasFrontPage))
-                  }}>{pins()[currentChatId() || '']?.pinned ? '★ Unpin chat' : '☆ Pin chat'}</button>
-                  <button class="overflow-item" onClick={async () => {
-                    setMenuOpen(false)
-                    const id = currentChatId()!
-                    const next = await askPrompt('Rename chat', 'Short title', currentSession()?.title || '')
-                    if (next?.trim()) { await renameChat(id, next.trim()); await refreshSessions() }
-                  }}>✎ Rename chat</button>
-                  <button class="overflow-item" onClick={() => {
-                    setMenuOpen(false)
-                    window.open(apiUrl(`/api/sessions/${currentChatId()}/export`), '_blank')
-                  }}>⬇ Export Markdown</button>
-                  <button class="overflow-item" onClick={async () => {
-                    setMenuOpen(false)
-                    setWorking(false); setActiveIntent(null)
-                    await interruptChat(currentChatId()!)
-                  }}>⏹ Interrupt (Ctrl+C)</button>
-                  <button class="overflow-item" onClick={async () => {
-                    setMenuOpen(false)
-                    await resumeChat(currentChatId()!)
-                    await refreshSessions()
-                  }}>↻ Resume tmux</button>
-                  <div class="overflow-sep" />
-                  <button class="overflow-item danger" onClick={async () => {
-                    setMenuOpen(false)
-                    const id = currentChatId()!
-                    if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return
-                    await deleteChat(id)
-                    await refreshSessions()
-                    navigate({ kind: 'inbox' })
-                  }}>🗑 Archive chat</button>
-                </div>
-              </Show>
-            </div>
-          </Show>
-        </header>
+        <ChatHeader
+          route={route()}
+          currentChatId={currentChatId()}
+          currentSession={currentSession()}
+          pins={pins()}
+          menuOpen={menuOpen()}
+          buildStamp={buildStamp}
+          onOpenMenu={() => { setSidebarOpen(true); void refreshSessions() }}
+          onToggleOverflow={() => setMenuOpen(!menuOpen())}
+          onCloseOverflow={() => setMenuOpen(false)}
+          onToggleAutopilot={async () => {
+            const id = currentChatId()!
+            await setAutopilot(id, !currentSession()?.autopilot?.enabled)
+            await refreshSessions()
+          }}
+          onTogglePin={async () => {
+            const id = currentChatId()!
+            setPins(await setPin(id, !pins()[id]?.pinned, !!currentSession()?.hasFrontPage))
+          }}
+          onRename={async () => {
+            const id = currentChatId()!
+            const next = await askPrompt('Rename chat', 'Short title', currentSession()?.title || '')
+            if (next?.trim()) { await renameChat(id, next.trim()); await refreshSessions() }
+          }}
+          onInterrupt={async () => { chat.clearWorking(); await interruptChat(currentChatId()!) }}
+          onResume={async () => { await resumeChat(currentChatId()!); await refreshSessions() }}
+          onArchive={async () => {
+            const id = currentChatId()!
+            if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return
+            await deleteChat(id)
+            await refreshSessions()
+            navigate({ kind: 'inbox' })
+          }}
+        />
 
-        <Show when={route().kind === 'chat' && streamStatus() === 'reconnecting'}>
+        <Show when={route().kind === 'chat' && chat.streamStatus() === 'reconnecting'}>
           <div class="reconnect-banner">Reconnecting to chat stream…</div>
         </Show>
 
@@ -512,7 +309,7 @@ export default function App() {
         <Show when={route().kind === 'files'}>
           <FilesView
             initialDir={(route() as Extract<RouteView, { kind: 'files' }>).dir}
-            messages={messages()}
+            messages={chat.messages()}
             onOpenFile={(p) => setPreview({ path: p })}
             confirm={askConfirm}
           />
@@ -540,20 +337,16 @@ export default function App() {
               <MessageView
                 sessionId={id()}
                 cwd={currentSession()?.cwd}
-                messages={messages()}
-                hasMore={hasMore()}
-                loadingMore={loadingMore()}
-                onLoadMore={handleLoadMore}
+                messages={chat.messages()}
+                hasMore={chat.hasMore()}
+                loadingMore={chat.loadingMore()}
+                onLoadMore={chat.handleLoadMore}
                 onOpenFile={(p, line) => setPreview({ path: p, line })}
-                liveStreamText={liveStream()}
-                working={working()}
-                activeToolIntent={activeIntent()}
+                liveStreamText={chat.liveStream()}
+                working={chat.working()}
+                activeToolIntent={chat.activeIntent()}
               />
-              <Composer
-                sessionId={id()}
-                onSend={handleSend}
-                onMountRef={api => { composerApi = api }}
-              />
+              <Composer sessionId={id()} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
             </Show>
             <Show when={currentTab() === 'page'}>
               <FrontPageTab sessionId={id()} refreshTick={frontTick()} onOpenFile={p => setPreview({ path: p })} confirm={askConfirm} />
@@ -581,12 +374,7 @@ export default function App() {
       </main>
 
       <Show when={preview()}>{(pr) => (
-        <FilePreviewDrawer
-          path={pr().path}
-          line={pr().line}
-          onClose={() => setPreview(null)}
-          onOpenFile={(p, line) => setPreview({ path: p, line })}
-        />
+        <FilePreviewDrawer path={pr().path} line={pr().line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
       )}</Show>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
     </div>

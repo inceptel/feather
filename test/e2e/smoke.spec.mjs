@@ -1,0 +1,192 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { createFeatherServer } from '../../server/index.js'
+
+const require = createRequire(import.meta.url)
+function loadPlaywright() {
+  for (const candidate of ['playwright', '/home/user/.local/share/feather/current/node_modules/playwright']) {
+    try { return require(candidate) } catch {}
+  }
+  throw new Error('playwright module not found; install playwright or set NODE_PATH')
+}
+
+function seedAgyConversation(homeDir, stateDir, projectsDir, sid) {
+  const agyUuid = '88888888-8888-4888-8888-888888888888'
+  const logDir = path.join(homeDir, '.gemini', 'antigravity-cli', 'brain', agyUuid, '.system_generated', 'logs')
+  fs.mkdirSync(logDir, { recursive: true })
+  fs.mkdirSync(stateDir, { recursive: true })
+  const readmePath = path.join(projectsDir, 'demo', 'README.md')
+  fs.mkdirSync(path.dirname(readmePath), { recursive: true })
+  fs.writeFileSync(readmePath, '# Demo\nHello from E2E\n')
+
+  fs.writeFileSync(path.join(stateDir, 'chats.json'), JSON.stringify({
+    [sid]: { agent: 'agy', externalId: agyUuid, cwd: path.join(projectsDir, 'demo'), title: 'E2E Demo Chat', createdAt: '2026-11-29T12:00:00Z' },
+  }, null, 2))
+
+  const lines = [
+    { step_index: 1, type: 'USER_INPUT', created_at: '2026-11-29T12:00:00Z', content: '<USER_REQUEST>\nRun checks and summarize\n</USER_REQUEST>' },
+    {
+      step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-11-29T12:00:01Z', content: '',
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: 'npm test', WaitMsBeforeAsync: 5000, toolSummary: 'Run unit test suite' } },
+        { name: 'read_file', args: { Path: readmePath, StartLine: 1, EndLine: 40 } },
+        { name: 'update_steps', args: { steps: [{ title: 'Build frontend', status: 'done' }, { title: 'Run tests', status: 'in_progress' }] } },
+      ],
+    },
+    { step_index: 3, type: 'GENERIC', created_at: '2026-11-29T12:00:02Z', content: 'Created At: 2026-11-29T12:00:02Z\nCompleted At: 2026-11-29T12:00:02Z\nCommand exited with code 0.\n\nCommand output:\n37 passing\n' },
+    { step_index: 4, type: 'GENERIC', created_at: '2026-11-29T12:00:03Z', content: 'Created At: 2026-11-29T12:00:03Z\n# Demo\nHello from E2E' },
+    { step_index: 5, type: 'GENERIC', created_at: '2026-11-29T12:00:04Z', content: 'OK' },
+    {
+      step_index: 6, type: 'PLANNER_RESPONSE', created_at: '2026-11-29T12:00:05Z', tool_calls: [],
+      content: [
+        'All checks passed (`$E = mc^2$`).',
+        '',
+        '```js',
+        'export function answer() { return 42 }',
+        '```',
+        '',
+        '| Service | Port | Owner | Health | Latency | Notes |',
+        '| --- | --- | --- | --- | --- | --- |',
+        '| feather-v3 | 4875 | v3 | ok | 12ms | Isolated E2E smoke test row |',
+      ].join('\n'),
+    },
+    { step_index: 7, type: 'USER_INPUT', created_at: '2026-11-29T12:00:06Z', content: '<USER_REQUEST>\n[feather-sidecar 11111111-1111-4111-8111-111111111111 1 codex-astra] "Looks solid."\n</USER_REQUEST>' },
+    { step_index: 8, type: 'USER_INPUT', created_at: '2026-11-29T12:00:07Z', content: '<USER_REQUEST>\n[Feather autopilot · iteration 2]\nContinue checking the build.\n</USER_REQUEST>' },
+    { step_index: 9, type: 'PLANNER_RESPONSE', created_at: '2026-11-29T12:00:08Z', tool_calls: [], content: 'Done and verified.' },
+  ]
+  fs.writeFileSync(path.join(logDir, 'transcript_full.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+  return readmePath
+}
+
+test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible notices, tables, hljs/math, rename, terminal', async () => {
+  const { chromium } = loadPlaywright()
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-e2e-'))
+  const stateDir = path.join(root, 'state')
+  const projectsDir = path.join(root, 'projects')
+  const sid = '99999999-9999-4999-8999-999999999999'
+  seedAgyConversation(root, stateDir, projectsDir, sid)
+
+  const instance = createFeatherServer({
+    ...process.env, HOST: '127.0.0.1', PORT: '0', HOME: root,
+    FEATHER_STATE_DIR: stateDir, FEATHER_WIKI_DIR: path.join(root, 'wiki'),
+    FEATHER_PROJECTS_DIR: projectsDir, FEATHER_REAP_OWNED_ONLY: '1',
+    FEATHER_STANDBY_POOL: '0', FEATHER_VOICE: '0',
+  })
+  await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
+  const { port } = instance.server.address()
+  const base = `http://127.0.0.1:${port}`
+
+  let browser
+  try {
+    browser = await chromium.launch({ headless: true })
+
+    // 1. Desktop (1280x800)
+    const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    const page = await desktop.newPage()
+    page.setDefaultTimeout(5000)
+    const desktopErrors = []
+    page.on('console', m => { if (m.type() === 'error') desktopErrors.push(m.text()) })
+    page.on('pageerror', err => desktopErrors.push(String(err)))
+
+    await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.chat-column', { timeout: 10000 })
+    await page.waitForSelector('.activity-group', { timeout: 10000 })
+
+    // Zero horizontal overflow
+    const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
+    assert.equal(desktopOverflow, false, 'desktop has horizontal overflow')
+
+    // Collapsible notices (sidecar + autopilot)
+    const notices = page.locator('.agent-notice')
+    assert.ok((await notices.count()) >= 2, 'expected >= 2 collapsed .agent-notice elements')
+    assert.equal(await notices.first().getAttribute('open'), null, 'agent-notice should start collapsed')
+    await notices.first().locator('summary').click()
+    assert.notEqual(await notices.first().getAttribute('open'), null, 'agent-notice should expand on click')
+
+    // Grouped Activity + polished AGY tool cards (no raw JSON WaitMsBeforeAsync)
+    const group = page.locator('.activity-group').first()
+    await group.locator('summary.activity-summary').click()
+    await page.waitForSelector('.tool-card', { timeout: 5000 })
+    // Expand the Bash (run_command) card and update_steps card
+    await group.locator('.tool-card summary').nth(0).click()
+    await page.waitForSelector('.tool-cmd', { timeout: 5000 })
+    const bashCmd = await page.locator('.tool-cmd').first().innerText()
+    assert.match(bashCmd, /\$\s+npm test/)
+    const exitBadge = await page.locator('.tool-exit-badge.ok').first().innerText()
+    assert.match(exitBadge, /exit 0/)
+    await group.locator('.tool-card summary').nth(1).click()
+    await group.locator('.tool-card summary').nth(2).click()
+    await page.waitForSelector('.tool-steps', { timeout: 5000 })
+    const groupText = await group.innerText()
+    assert.equal(groupText.includes('WaitMsBeforeAsync'), false, 'raw AGY JSON WaitMsBeforeAsync leaked into tool card')
+    assert.match(await page.locator('.tool-steps').first().innerText(), /Build frontend/)
+    assert.match(await page.locator('.tool-file-link').first().innerText(), /README\.md\s*·\s*L1–40/)
+
+    // Syntax highlighting (hljs) + KaTeX math
+    assert.ok((await page.locator('.hljs-keyword').count()) >= 1, 'hljs syntax tokens missing')
+    assert.ok((await page.locator('.katex').count()) >= 1, 'KaTeX math rendering missing')
+
+    // Smart Markdown table wrapper + expand modal + Escape close
+    await page.waitForSelector('.md-table-frame', { timeout: 5000 })
+    await page.locator('.md-table-expand').first().click()
+    await page.waitForSelector('.md-table-modal', { timeout: 5000 })
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('.md-table-modal').count(), 0, 'table modal did not close on Escape')
+
+    // Overflow Rename modal opens pre-filled and closes on Escape
+    await page.locator('button[aria-label="Chat actions"]').click()
+    await page.getByRole('button', { name: /Rename chat/i }).click()
+    await page.waitForSelector('.modal-box input', { timeout: 5000 })
+    const prefill = await page.locator('.modal-box input').inputValue()
+    assert.equal(prefill, 'E2E Demo Chat', 'rename modal input should be prefilled with current title')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('.modal-box').count(), 0, 'rename modal did not close on Escape')
+
+    // Standalone Terminal route in Sidebar
+    await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()
+    await page.waitForSelector('.terminal-host', { timeout: 10000 })
+    assert.equal(page.url().endsWith('#shell'), true, 'clicking Terminal should navigate to #shell')
+
+    assert.deepEqual(desktopErrors, [], `desktop console/page errors: ${desktopErrors.join('; ')}`)
+    await desktop.close()
+
+    // 2. Mobile (390x844)
+    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const mpage = await mobile.newPage()
+    mpage.setDefaultTimeout(5000)
+    const mobileErrors = []
+    mpage.on('console', m => { if (m.type() === 'error') mobileErrors.push(m.text()) })
+    mpage.on('pageerror', err => mobileErrors.push(String(err)))
+
+    await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await mpage.waitForSelector('.chat-column', { timeout: 10000 })
+    await mpage.waitForSelector('.composer-input', { timeout: 10000 })
+
+    const mobileMetrics = await mpage.evaluate(() => {
+      const ta = document.querySelector('.composer-input')
+      const taRect = ta ? ta.getBoundingClientRect() : null
+      return {
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        taHeight: taRect ? Math.round(taRect.height) : 0,
+      }
+    })
+    assert.equal(mobileMetrics.overflow, false, 'mobile has horizontal overflow')
+    assert.ok(mobileMetrics.taHeight > 0 && mobileMetrics.taHeight <= 56, `mobile composer should be single-line, got height=${mobileMetrics.taHeight}`)
+
+    // Open mobile sidebar and verify Terminal nav item is present
+    await mpage.locator('button[aria-label="Menu"]').click()
+    await mpage.waitForSelector('.sidebar.open', { timeout: 5000 })
+    assert.ok((await mpage.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).count()) >= 1)
+
+    assert.deepEqual(mobileErrors, [], `mobile console/page errors: ${mobileErrors.join('; ')}`)
+    await mobile.close()
+  } finally {
+    await browser?.close()
+    await instance.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

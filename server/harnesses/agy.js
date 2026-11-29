@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, pause, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
-import { isInternalSidecarText, sanitizeModel } from './common.js'
+import { sanitizeModel } from './common.js'
 
 const INSTRUCTIONS_MARKER = '[Feather session instructions]'
 const READY_REPLY = 'FEATHER_READY'
@@ -145,7 +145,7 @@ export default {
       const base = { uuid: `agy:${d.step_index}`, timestamp: d.created_at }
       if (d.type === 'USER_INPUT') {
         const text = agyUserText(d.content)
-        if (!text || agyIsInstructions(text) || isInternalSidecarText(text)) return null
+        if (!text || agyIsInstructions(text)) return null
         return { ...base, role: 'user', content: [{ type: 'text', text }] }
       }
       if (d.type === 'PLANNER_RESPONSE') {

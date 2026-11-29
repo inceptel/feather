@@ -1,4 +1,4 @@
-import { Show, createSignal, createEffect } from 'solid-js'
+import { Show, createSignal, createEffect, onCleanup } from 'solid-js'
 
 export interface ModalSpec {
   title: string
@@ -13,7 +13,15 @@ export interface ModalSpec {
 
 export function Modal(props: { spec: ModalSpec | null; onClose: () => void }) {
   const [val, setVal] = createSignal('')
-  createEffect(() => { if (props.spec) setVal(props.spec.initialValue || '') })
+  createEffect(() => {
+    if (!props.spec) return
+    setVal(props.spec.initialValue || '')
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); cancel() }
+    }
+    window.addEventListener('keydown', onKey)
+    onCleanup(() => window.removeEventListener('keydown', onKey))
+  })
 
   function submit() {
     const s = props.spec

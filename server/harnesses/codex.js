@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, shellQuote } from '../tmux.js'
-import { isBootstrapPrompt, isInternalSidecarText, sanitizeModel } from './common.js'
+import { isBootstrapPrompt, sanitizeModel } from './common.js'
 
 const CODEX_HEAD_BYTES = 256 * 1024
 const CODEX_META_PREFIXES = [
@@ -238,7 +238,7 @@ export default {
       if (p.type === 'message') {
         if (p.role !== 'user' && p.role !== 'assistant') return null
         const text = codexExtractText(p.content)
-        if (!text || isInternalSidecarText(text) || CODEX_META_PREFIXES.some(pre => text.startsWith(pre))) return null
+        if (!text || CODEX_META_PREFIXES.some(pre => text.startsWith(pre))) return null
         return { uuid: p.id || `${ts}:msg`, role: p.role, timestamp: ts, content: [{ type: 'text', text }] }
       }
       if (p.type === 'reasoning') {

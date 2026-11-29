@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { httpError } from '../config.js'
 import { launchInTmux, shellQuote } from '../tmux.js'
-import { isInternalSidecarText, sanitizeModel } from './common.js'
+import { sanitizeModel } from './common.js'
 
 const OMP_VISIBLE_ROLES = new Set(['user', 'assistant', 'toolResult'])
 const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto'])
@@ -157,7 +157,6 @@ export default {
       const blocks = typeof c === 'string'
         ? [{ type: 'text', text: c.trim() }]
         : c.map(b => b.type === 'toolCall' ? { type: 'tool_use', id: b.id, name: b.name, input: b.arguments, intent: b.intent } : b)
-      if (blocks.length === 1 && blocks[0]?.type === 'text' && isInternalSidecarText(blocks[0].text)) return null
       const visible = blocks.some(b =>
         (b.type === 'text' && b.text?.trim()) ||
         (b.type === 'thinking' && b.thinking?.trim()) ||

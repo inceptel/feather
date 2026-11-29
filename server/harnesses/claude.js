@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, shellQuote } from '../tmux.js'
-import { isBootstrapPrompt, isInternalSidecarText, sanitizeModel } from './common.js'
+import { isBootstrapPrompt, sanitizeModel } from './common.js'
 
 const STRIP_TAGS = ['local-command-caveat', 'command-name', 'command-message', 'command-args', 'persisted-output']
 
@@ -139,7 +139,6 @@ export default {
       } else {
         blocks = content
       }
-      if (blocks.length === 1 && blocks[0]?.type === 'text' && isInternalSidecarText(blocks[0].text)) return null
       const visible = blocks.some(b =>
         (b.type === 'text' && b.text?.trim()) ||
         (b.type === 'thinking' && b.thinking?.trim()) ||

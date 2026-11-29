@@ -1,16 +1,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createKeyedLock } from '../sendlock.js'
 import { isRecord } from '../state.js'
 import { httpError } from '../config.js'
-import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
+import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
 import { detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
 import { releaseClaimedRollout } from '../harnesses/codex.js'
 import { buildSystemPrompt } from '../prompts.js'
 import { readLatestMessages } from './stream.js'
 import { createChatDiscovery } from './chat-discovery.js'
 import { createChatPool } from './chat-pool.js'
+import { createBridgeTokenStore } from './bridge-tokens.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RECEIPT_TTL_MS = 14 * 24 * 60 * 60 * 1000
@@ -46,47 +47,16 @@ export function createChatService({
   waitForPaneSettledImpl = waitForPaneSettled,
 }) {
   const sendLock = createKeyedLock()
-  const bridgeTokens = new Map()
-  const tokensDir = path.join(config.stateDir, 'tokens')
+  const bridgeTokens = createBridgeTokenStore({ tokensDir: path.join(config.stateDir, 'tokens'), port: config.port })
   const promptsDir = path.join(config.stateDir, 'prompts')
   const discoveryTimers = new Map()
   const readyPromises = new Map()
 
-  fs.mkdirSync(tokensDir, { recursive: true, mode: 0o700 })
   fs.mkdirSync(promptsDir, { recursive: true, mode: 0o700 })
 
-  const tokenFile = (id) => path.join(tokensDir, createHash('sha256').update(String(id)).digest('hex'))
-
-  function issueBridgeEnv(id) {
-    const token = randomUUID()
-    bridgeTokens.set(id, token)
-    fs.writeFileSync(tokenFile(id), token, { mode: 0o600 })
-    const base = `http://127.0.0.1:${config.port}`
-    return [
-      `FEATHER_URL=${shellQuote(base)}`,
-      `FEATHER_BRIDGE_URL=${shellQuote(`${base}/api/internal/sessions/${id}/events`)}`,
-      `FEATHER_BRIDGE_TOKEN=${shellQuote(token)}`,
-      `FEATHER_SESSION_ID=${shellQuote(id)}`,
-    ].join(' ')
-  }
-
-  function revokeBridgeToken(id) {
-    bridgeTokens.delete(id)
-    try { fs.unlinkSync(tokenFile(id)) } catch {}
-  }
-
-  function validateBridgeToken(id, provided) {
-    if (typeof provided !== 'string' || !provided) return false
-    let expected = bridgeTokens.get(id)
-    if (!expected) {
-      try { expected = fs.readFileSync(tokenFile(id), 'utf8').trim(); if (expected) bridgeTokens.set(id, expected) }
-      catch { return false }
-    }
-    if (!expected) return false
-    const a = createHash('sha256').update(provided).digest()
-    const b = createHash('sha256').update(expected).digest()
-    return timingSafeEqual(a, b)
-  }
+  const issueBridgeEnv = (id) => bridgeTokens.issueEnv(id)
+  const revokeBridgeToken = (id) => bridgeTokens.revoke(id)
+  const validateBridgeToken = (id, provided) => bridgeTokens.validate(id, provided)
 
   function resolveAdapter(sessionId) {
     const agent = detectAgentForSession(sessionId, chatsState.read(), config)
@@ -407,10 +377,8 @@ export function createChatService({
   function unarchiveChat(sessionId) {
     chatsState.update(all => {
       if (!all[sessionId]) return all
-      const next = { ...all[sessionId] }
-      delete next.archived
-      delete next.archivedAt
-      return { ...all, [sessionId]: next }
+      const { archived: _a, archivedAt: _at, ...rest } = all[sessionId]
+      return { ...all, [sessionId]: rest }
     })
     streamHub.broadcastGlobal('sessions_changed', { id: sessionId, archived: false })
     return { ok: true, archived: false }
@@ -425,9 +393,7 @@ export function createChatService({
     createChat, spawnChatProcess, resumeChatProcess, sendToChat,
     interruptChat: (id) => interruptTmux(id),
     getMessages, rename, deleteChat, unarchiveChat, pruneReceipts, recoverActiveWatchers,
-    initStandbyPool,
-    closeStandbyPool: () => standbyPool?.close(),
-    standbyPoolSnapshot: () => standbyPool?.snapshot() || null,
+    initStandbyPool, closeStandbyPool: () => standbyPool?.close(), standbyPoolSnapshot: () => standbyPool?.snapshot() || null,
     _setReadyPromiseForTest: (id, p) => readyPromises.set(id, p),
     ...discovery,
   }

@@ -5,18 +5,19 @@ import codex from '../server/harnesses/codex.js'
 import omp from '../server/harnesses/omp.js'
 import agy from '../server/harnesses/agy.js'
 
-test('claude parseLine strips command tags, hides sidecar envelopes, emits turnEnd', () => {
+test('claude parseLine strips command tags, preserves sidecar envelopes for UI collapse, emits turnEnd', () => {
   const user = claude.parseLine(JSON.stringify({
     type: 'user', uuid: 'u1', timestamp: '2026-11-29T00:00:00Z',
     message: { role: 'user', content: '<command-name>/foo</command-name>hello world' },
   }))
   assert.equal(user.content[0].text, 'hello world')
 
-  const hidden = claude.parseLine(JSON.stringify({
+  const sidecar = claude.parseLine(JSON.stringify({
     type: 'user', uuid: 'u2', timestamp: '2026-11-29T00:00:01Z',
     message: { role: 'user', content: '[feather-sidecar g1 1 peer] "hi"' },
   }))
-  assert.equal(hidden, null)
+  assert.equal(sidecar.role, 'user')
+  assert.match(sidecar.content[0].text, /^\[feather-sidecar g1 1 peer\]/)
 
   const done = claude.parseLine(JSON.stringify({
     type: 'assistant', uuid: 'a1', timestamp: '2026-11-29T00:00:02Z',
