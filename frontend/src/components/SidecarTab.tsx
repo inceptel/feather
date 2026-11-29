@@ -103,7 +103,7 @@ export function SidecarTab(props: {
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
               <strong style={{ flex: '1' }}>Group · {g().status}</strong>
               <button class="btn btn-danger" onClick={async () => {
-                if (!(await props.confirm('Close sidecar group?', 'Spawned peers will be stopped.'))) return
+                if (!(await props.confirm('Close sidecar group?', 'Stops spawned peer tmux panes. Transcripts stay archived on disk.'))) return
                 await deleteSidecar(g().id)
                 await loadGroups()
               }}>Close group</button>
@@ -116,7 +116,10 @@ export function SidecarTab(props: {
                   </button>
                   <Show when={m.spawned}>
                     <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
-                      onClick={async () => { await removeSidecarPeer(g().id, m.role); await loadGroups() }}>×</button>
+                      onClick={async () => {
+                        if (!(await props.confirm(`Stop peer "${m.role}"?`, 'Stops its tmux pane and archives the peer session.'))) return
+                        await removeSidecarPeer(g().id, m.role); await loadGroups()
+                      }}>×</button>
                   </Show>
                 </span>
               )}</For>

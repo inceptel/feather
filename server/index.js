@@ -8,7 +8,8 @@ import pty from 'node-pty'
 import { loadConfig } from './config.js'
 import { createJsonState, isRecord } from './state.js'
 import { listAgents } from './harnesses/index.js'
-import { sendTerminalKeys, tmuxIsActive, tmuxName } from './tmux.js'
+import { sendTerminalKeys, tmuxIsActive, tmuxTarget } from './tmux.js'
+import { createOriginGuard } from './security.js'
 import { createLlmClient } from './core/llm.js'
 import { createStreamHub } from './core/stream.js'
 import { createLinksService } from './core/links.js'
@@ -36,15 +37,20 @@ export function createFeatherServer(env = process.env) {
   const searchIndex = createSearchIndex({ dbPath: config.files.searchDb })
   const wiki = createWikiService({ wikiDir: config.wikiDir })
 
-  let chats, autopilot, inbox, links
+  let chats, autopilot, inbox, links, scheduler
 
   const streamHub = createStreamHub({
     resolveAdapter: (id) => chats.resolveAdapter(id),
     resolvePath: (id) => chats.resolveTranscriptPath(id),
     onMessage: (sessionId, msg, finalText) => {
       if (msg.turnEnd) {
+        scheduler?.onSessionTurnEnd(sessionId, finalText)
         autopilot.onTurnEnd(sessionId, finalText)
-        void inbox.recordTurnEnd(sessionId, finalText).catch(err => console.warn(`[inbox] turnEnd failed: ${err.message}`))
+        const entry = chatsState.read()[sessionId]
+        const skipInbox = entry?.isSidecarPeer || entry?.autopilot?.enabled
+        if (!skipInbox) {
+          void inbox.recordTurnEnd(sessionId, finalText).catch(err => console.warn(`[inbox] turnEnd failed: ${err.message}`))
+        }
       }
     },
   })
@@ -59,6 +65,7 @@ export function createFeatherServer(env = process.env) {
 
   autopilot = createAutopilot({
     chatsState,
+    maxIterations: config.autopilotMaxIterations,
     sendToChat: (id, text, opts) => chats.sendToChat(id, text, opts),
     onStateChange: (id, ap) => {
       streamHub.broadcastSession(id, 'autopilot', ap)
@@ -83,7 +90,7 @@ export function createFeatherServer(env = process.env) {
     killPeer: (id) => chats.deleteChat(id),
   })
 
-  const scheduler = createScheduler({
+  scheduler = createScheduler({
     file: config.files.scheduler,
     runsFile: config.files.schedulerRuns,
     logsDir: path.join(config.stateDir, 'scheduler-logs'),
@@ -110,7 +117,9 @@ export function createFeatherServer(env = process.env) {
   const usage = createUsageService({ config, chatsState })
 
   // ── Express routes ────────────────────────────────────────────────────────
+  const originGuard = createOriginGuard({ publicOrigin: config.publicOrigin, publicHost: config.publicHost })
   const app = express()
+  app.use('/api', originGuard.middleware)
   app.use(compression({
     filter(req, res) {
       if (req.headers.accept === 'text/event-stream') return false
@@ -142,8 +151,12 @@ export function createFeatherServer(env = process.env) {
       idFilter: req.query.id ? String(req.query.id) : null,
     }),
   })))
-  app.post('/api/chats', wrap(req => chats.createChat(req.body || {})))
-  app.post('/api/sessions', wrap(req => chats.createChat(req.body || {})))
+  const safeCreateBody = (body) => {
+    const { id: _ignored, ...rest } = (body && typeof body === 'object' ? body : {})
+    return rest
+  }
+  app.post('/api/chats', wrap(req => chats.createChat(safeCreateBody(req.body))))
+  app.post('/api/sessions', wrap(req => chats.createChat(safeCreateBody(req.body))))
   app.get('/api/chats/:id/status', wrap(req => {
     const entry = chatsState.read()[req.params.id]
     if (!entry) throw Object.assign(new Error('chat not found'), { status: 404 })
@@ -255,6 +268,7 @@ export function createFeatherServer(env = process.env) {
   const wss = new WebSocketServer({ noServer: true })
 
   server.on('upgrade', (req, socket, head) => {
+    if (!originGuard.allowUpgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return }
     if (req.url?.startsWith('/api/terminal') || req.url?.startsWith('/api/shell')) {
       wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
     } else socket.destroy()
@@ -270,7 +284,7 @@ export function createFeatherServer(env = process.env) {
     } else {
       const sid = url.searchParams.get('session')
       if (!sid || !tmuxIsActive(sid)) { ws.close(1000, 'session not active'); return }
-      term = pty.spawn('tmux', ['attach', '-t', tmuxName(sid)], { name: 'xterm-256color', cols: 120, rows: 30, env: cleanEnv })
+      term = pty.spawn('tmux', ['attach', '-t', tmuxTarget(sid)], { name: 'xterm-256color', cols: 120, rows: 30, env: cleanEnv })
     }
     term.onData(d => { try { ws.send(d) } catch {} })
     term.onExit(() => { try { ws.close() } catch {} })
@@ -282,14 +296,34 @@ export function createFeatherServer(env = process.env) {
     ws.on('close', () => { try { term.kill() } catch {} })
   })
 
-  // Background intervals (just 3 clean timers — zero legacy Room loops!)
+  // Background intervals with per-tick error boundaries + boot recovery
   const timers = []
+  function readLastAssistantText(id) {
+    const { messages } = chats.getMessages(id, 10, 0)
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'assistant') {
+        const text = (messages[i].content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
+        if (text) return text
+      }
+    }
+    return ''
+  }
+
   function startBackgroundLoops() {
+    try { chats.recoverActiveWatchers() } catch (e) { console.warn('[boot] watcher recovery failed:', e.message) }
+    try { autopilot.recoverOnBoot(readLastAssistantText) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
     const tSearch = setTimeout(() => void searchIndex.sync(chats.collectCandidates()).catch(e => console.warn('[search]', e.message)), 2000)
     tSearch.unref?.(); timers.push(tSearch)
-    const tSched = setInterval(() => scheduler.tick(run => tmuxIsActive(run.sessionId) ? 'running' : 'done'), 30_000)
+    const tSched = setInterval(() => {
+      try { scheduler.tick(run => tmuxIsActive(run.sessionId) ? 'running' : 'done') }
+      catch (e) { console.warn('[scheduler] tick failed:', e.message) }
+    }, 30_000)
     tSched.unref?.(); timers.push(tSched)
-    const tReap = setInterval(() => { chats.reapIdle(); void wiki.commitIfDirty() }, 5 * 60_000)
+    const tReap = setInterval(() => {
+      try { chats.reapIdle() } catch (e) { console.warn('[reap] failed:', e.message) }
+      try { chats.pruneReceipts() } catch (e) { console.warn('[receipts] prune failed:', e.message) }
+      void wiki.commitIfDirty().catch(e => console.warn('[wiki] commit failed:', e.message))
+    }, 5 * 60_000)
     tReap.unref?.(); timers.push(tReap)
   }
 

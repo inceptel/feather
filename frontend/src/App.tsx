@@ -149,17 +149,20 @@ export default function App() {
     } finally { setCreating(false) }
   }
 
-  async function handleSend(text: string) {
-    const id = currentChatId()
-    if (!id) return
+  async function handleSend(targetId: string, text: string, messageId: string) {
+    if (!targetId) return
     const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-    setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
-    setWorking(true)
+    if (currentChatId() === targetId) {
+      setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
+      setWorking(true)
+    }
     try {
-      await sendMessage(id, text, crypto.randomUUID())
+      await sendMessage(targetId, text, messageId)
     } catch (err) {
-      setMessages(prev => prev.filter(m => m.uuid !== tempId))
-      setWorking(false)
+      if (currentChatId() === targetId) {
+        setMessages(prev => prev.filter(m => m.uuid !== tempId))
+        setWorking(false)
+      }
       throw err
     }
   }
@@ -302,11 +305,11 @@ export default function App() {
                   <button class="overflow-item danger" onClick={async () => {
                     setMenuOpen(false)
                     const id = currentChatId()!
-                    if (!(await askConfirm('Delete this chat?', 'Removes it from Feather v3 (v2 sessions stay protected on disk).'))) return
+                    if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return
                     await deleteChat(id)
                     await refreshSessions()
                     setRoute({ kind: 'inbox' })
-                  }}>🗑 Delete chat</button>
+                  }}>🗑 Archive chat</button>
                 </div>
               </Show>
             </div>

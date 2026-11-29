@@ -1,17 +1,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createKeyedLock } from '../sendlock.js'
-import { createJsonState, isRecord } from '../state.js'
+import { isRecord } from '../state.js'
 import { httpError } from '../config.js'
-import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, shellQuote, tmuxIsActive, waitForPaneSettled } from '../tmux.js'
-import { allAdapters, detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
+import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
+import { detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
 import { buildSystemPrompt } from '../prompts.js'
-import { lastMessageMsFromFile, readLatestMessages } from './stream.js'
+import { readLatestMessages } from './stream.js'
+import { createChatDiscovery } from './chat-discovery.js'
 
-const ACTIVE_MS = 10 * 60 * 1000
-const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const RECEIPT_TTL_MS = 14 * 24 * 60 * 60 * 1000
+const MAX_RECEIPTS_PER_CHAT = 200
 
 export function chatFolderSlug(name) {
   return String(name || 'new-chat').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -31,10 +32,10 @@ export function allocateChatFolder(root, name) {
 
 export function createChatService({ config, chatsState, receiptsState, streamHub, searchIndex, linksService }) {
   const sendLock = createKeyedLock()
-  const bridgeTokens = new Map() // sessionId -> token
+  const bridgeTokens = new Map()
   const tokensDir = path.join(config.stateDir, 'tokens')
   const promptsDir = path.join(config.stateDir, 'prompts')
-  const factsCache = new Map()   // fpath -> { size, mtimeMs, title, cwd, isWorker, activityMs }
+  const discoveryTimers = new Map() // sessionId -> timeout
 
   fs.mkdirSync(tokensDir, { recursive: true, mode: 0o700 })
   fs.mkdirSync(promptsDir, { recursive: true, mode: 0o700 })
@@ -86,6 +87,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
   }
 
   function writePromptFile(id, entry, sidecar = null) {
+    if (!UUID_RE.test(String(id || ''))) throw httpError(400, 'invalid session id')
     const text = buildSystemPrompt({
       id,
       cwd: entry.cwd || config.home,
@@ -98,6 +100,36 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const file = path.join(promptsDir, `${id}.md`)
     fs.writeFileSync(file, text, { mode: 0o600 })
     return { text, file }
+  }
+
+  function watchWhenReady(id, { fromEnd = false, maxAttempts = 30 } = {}) {
+    const prev = discoveryTimers.get(id)
+    if (prev) { clearTimeout(prev); discoveryTimers.delete(id) }
+    const fpath = resolveTranscriptPath(id)
+    if (fpath) {
+      streamHub.watchTranscript(fpath, id, { fromEnd })
+      return true
+    }
+    let attempts = 0
+    const poll = () => {
+      discoveryTimers.delete(id)
+      attempts++
+      const found = resolveTranscriptPath(id)
+      if (found) {
+        streamHub.watchTranscript(found, id, { fromEnd: false })
+        streamHub.processFile(found, id)
+        return
+      }
+      if (attempts < maxAttempts && tmuxIsActive(id)) {
+        const t = setTimeout(poll, 2000)
+        t.unref?.()
+        discoveryTimers.set(id, t)
+      }
+    }
+    const t = setTimeout(poll, 1500)
+    t.unref?.()
+    discoveryTimers.set(id, t)
+    return false
   }
 
   function onAdopted(id, externalId, fpath) {
@@ -115,11 +147,15 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const bridgeEnv = issueBridgeEnv(id)
     const { text: systemPrompt, file: promptFile } = writePromptFile(id, entry, sidecar)
     adapter.spawn({ id, entry, cwd: entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted })
-    const existingPath = adapter.transcriptPath(id, entry, config)
-    if (existingPath) streamHub.watchTranscript(existingPath, id, { fromEnd: false })
+    watchWhenReady(id, { fromEnd: false })
   }
 
   function resumeChatProcess(id, cwdOverride = null) {
+    // Idempotent: never kill/clobber an already running tmux session
+    if (tmuxIsActive(id)) {
+      watchWhenReady(id, { fromEnd: true })
+      return { ok: true, alreadyActive: true }
+    }
     const meta = chatsState.read()
     const agent = detectAgentForSession(id, meta, config)
     const adapter = getAdapter(agent)
@@ -130,11 +166,14 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const bridgeEnv = issueBridgeEnv(id)
     const { text: systemPrompt, file: promptFile } = writePromptFile(id, entry)
     adapter.resume({ id, entry, cwd: cwdOverride || entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted })
+    watchWhenReady(id, { fromEnd: true })
+    return { ok: true, alreadyActive: false }
   }
 
   async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, openingPrompt = null } = {}) {
     const chosenAgent = agent || config.defaultAgent
     if (!isSupportedAgent(chosenAgent)) throw httpError(400, `unsupported agent: ${chosenAgent}`)
+    if (requestedId != null && !UUID_RE.test(String(requestedId))) throw httpError(400, 'invalid chat id (UUID required)')
 
     if (requestId) {
       const existing = Object.entries(chatsState.read()).find(([, e]) => e.requestId === requestId)
@@ -152,6 +191,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
       title,
       cwd: folder,
       ownedByV3: true,
+      ...(sidecar ? { isSidecarPeer: true } : {}),
       createdAt: now,
       updatedAt: now,
       ...(requestId ? { requestId } : {}),
@@ -162,7 +202,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const firstPrompt = openingPrompt || prompt
     if (firstPrompt && firstPrompt.trim()) {
       void (async () => {
-        await waitForPaneSettled(`feather-${id.slice(0, 8)}`)
+        await waitForPaneSettled(tmuxName(id))
         await sendToChat(id, firstPrompt.trim())
       })().catch(err => console.warn(`[chats] opening prompt failed for ${id.slice(0, 8)}: ${err.message}`))
     }
@@ -187,118 +227,54 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
       if (!tmuxIsActive(id)) {
         if (!resume) return { ok: false, cancelled: true, dormant: true }
         resumeChatProcess(id)
-        await waitForPaneSettled(`feather-${id.slice(0, 8)}`)
+        await waitForPaneSettled(tmuxName(id))
       }
+      watchWhenReady(id, { fromEnd: true })
       const res = await deliverToTmux(id, clean, { maySend })
       if (res.cancelled) return { ok: false, cancelled: true }
-      const response = { ok: true, sentAt: new Date().toISOString(), observed: res.observed }
+      const response = { ok: true, submitted: true, sentAt: new Date().toISOString(), observed: res.observed }
       if (messageId) {
-        receiptsState.update(all => ({
-          ...all,
-          [id]: { ...(isRecord(all[id]) ? all[id] : {}), [messageId]: { hash, response } },
-        }))
+        receiptsState.update(all => {
+          const perChat = isRecord(all[id]) ? { ...all[id] } : {}
+          perChat[messageId] = { hash, response, at: Date.now() }
+          return { ...all, [id]: perChat }
+        })
       }
       chatsState.update(meta => meta[id] ? ({ ...meta, [id]: { ...meta[id], updatedAt: response.sentAt } }) : meta)
       return response
     })
   }
 
-  function inspectCandidate(c) {
-    const cached = factsCache.get(c.fpath)
-    if (cached && cached.size === c.size && cached.mtimeMs === c.mtimeMs) return cached
-    const adapter = getAdapter(c.agent)
-    const cap = adapter?.headBytes || 16 * 1024
-    let buf = Buffer.alloc(0)
-    try {
-      const fd = fs.openSync(c.fpath, 'r')
-      buf = Buffer.alloc(Math.min(cap, c.size))
-      fs.readSync(fd, buf, 0, buf.length, 0)
-      fs.closeSync(fd)
-    } catch {}
-    const extracted = adapter?.extractMeta(buf) || { cwd: '', title: null, isWorker: false }
-    const activityMs = lastMessageMsFromFile(c.fpath, adapter, c.mtimeMs)
-    const facts = { size: c.size, mtimeMs: c.mtimeMs, ...extracted, activityMs }
-    factsCache.set(c.fpath, facts)
-    return facts
-  }
-
-  function collectCandidates() {
-    const meta = chatsState.read()
-    const byId = new Map()
-    for (const adapter of allAdapters()) {
-      for (const c of adapter.discoverOnDisk(meta, config)) {
-        const prev = byId.get(c.id)
-        if (!prev || c.mtimeMs > prev.mtimeMs) byId.set(c.id, c)
+  function pruneReceipts() {
+    const cutoff = Date.now() - RECEIPT_TTL_MS
+    let pruned = 0
+    receiptsState.update(all => {
+      const next = {}
+      for (const [sid, map] of Object.entries(all || {})) {
+        if (!isRecord(map)) continue
+        const kept = Object.entries(map)
+          .filter(([, rec]) => (rec?.at || Date.parse(rec?.response?.sentAt || '') || 0) >= cutoff)
+          .sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0))
+          .slice(0, MAX_RECEIPTS_PER_CHAT)
+        pruned += Object.keys(map).length - kept.length
+        if (kept.length) next[sid] = Object.fromEntries(kept)
       }
-    }
-    return [...byId.values()].sort((a, b) => b.mtimeMs - a.mtimeMs)
+      return next
+    })
+    return pruned
   }
 
-  function listSessions({ limit = 100, query = '', idFilter = null } = {}) {
-    const meta = chatsState.read()
+  function recoverActiveWatchers() {
     const active = activeTmuxSessions()
-    const now = Date.now()
-    const candidates = collectCandidates()
-    const matches = query ? searchIndex.search(query) : new Map()
-    const qLc = query.toLowerCase().trim()
-
-    const results = []
-    const seen = new Set()
-
-    for (const c of candidates) {
-      if (idFilter && c.id !== idFilter) continue
-      const entry = meta[c.id]
-      if (qLc) {
-        const titleHit = (entry?.title || '').toLowerCase().includes(qLc) || c.id.toLowerCase().includes(qLc)
-        if (!matches.has(c.id) && !titleHit) continue
-      }
-      const facts = inspectCandidate(c)
-      seen.add(c.id)
-      const isLegacyWorker = !entry?.ownedByV3 && (facts.isWorker || LEGACY_WORKER_TITLE_RE.test(entry?.title || ''))
-      if (isLegacyWorker && !idFilter) continue
-      const createdMs = active.get(c.id.slice(0, 8)) || 0
-      const activityMs = Math.max(facts.activityMs, createdMs)
-      const hasTmux = active.has(c.id.slice(0, 8))
-      const isActive = hasTmux && (now - activityMs) < ACTIVE_MS
-      const mergedEntry = entry || { cwd: facts.cwd }
-      results.push({
-        id: c.id,
-        agent: c.agent,
-        title: entry?.title || facts.title || c.id.slice(0, 8),
-        cwd: entry?.cwd || facts.cwd || '',
-        updatedAt: new Date(Math.max(c.mtimeMs, Date.parse(entry?.updatedAt || '') || 0)).toISOString(),
-        isActive,
-        hasTmux,
-        hasFrontPage: linksService.hasFrontPage(mergedEntry),
-        autopilot: entry?.autopilot || null,
-        match: matches.get(c.id) || null,
-      })
-      if (!qLc && !idFilter && results.length >= limit) break
-    }
-
-    // Include newly-spawned v3 chats that haven't written a JSONL line yet
+    if (!active.size) return 0
+    const meta = chatsState.read()
+    let attached = 0
     for (const [id, entry] of Object.entries(meta)) {
-      if (seen.has(id)) continue
-      if (!entry?.ownedByV3 && !idFilter) continue
-      if (idFilter && id !== idFilter) continue
-      if (qLc && !(entry.title || '').toLowerCase().includes(qLc) && !id.toLowerCase().includes(qLc)) continue
-      const isActive = active.has(id.slice(0, 8))
-      results.unshift({
-        id,
-        agent: entry.agent || config.defaultAgent,
-        title: entry.title || 'New chat',
-        cwd: entry.cwd || '',
-        updatedAt: entry.updatedAt || entry.createdAt || new Date().toISOString(),
-        isActive,
-        hasTmux: isActive,
-        hasFrontPage: linksService.hasFrontPage(entry),
-        autopilot: entry.autopilot || null,
-        match: null,
-      })
+      if (entry?.archived) continue
+      if (!active.has(id.slice(0, 8))) continue
+      if (watchWhenReady(id, { fromEnd: true })) attached++
     }
-
-    results.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    return limit > 0 ? results.slice(0, limit) : results
+    return attached
   }
 
   function getMessages(sessionId, limit = 100, before = 0) {
@@ -316,86 +292,31 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     return { ok: true, title: clean }
   }
 
+  // Archive (non-destructive): stops owned tmux pane, keeps JSONL transcript intact on disk,
+  // and leaves an archived tombstone so discovery doesn't resurrect the chat.
   function deleteChat(sessionId) {
-    const meta = chatsState.read()
-    const entry = meta[sessionId]
-    const adapter = resolveAdapter(sessionId)
+    const t = discoveryTimers.get(sessionId)
+    if (t) { clearTimeout(t); discoveryTimers.delete(sessionId) }
+    const entry = chatsState.read()[sessionId]
     revokeBridgeToken(sessionId)
-    if (entry?.ownedByV3 || !config.reapOwnedOnly) {
-      killTmux(sessionId)
-      adapter?.cleanup(sessionId, entry, config)
-    }
-    chatsState.update(all => { const n = { ...all }; delete n[sessionId]; return n })
+    if (entry?.ownedByV3 || !config.reapOwnedOnly) killTmux(sessionId)
+    chatsState.update(all => ({
+      ...all,
+      [sessionId]: { ...(all[sessionId] || {}), archived: true, archivedAt: new Date().toISOString() },
+    }))
     receiptsState.update(all => { if (!(sessionId in all)) return all; const n = { ...all }; delete n[sessionId]; return n })
     streamHub.forgetSession(sessionId)
-    streamHub.broadcastGlobal('sessions_changed', { id: sessionId, deleted: true })
-    return { ok: true }
+    streamHub.broadcastGlobal('sessions_changed', { id: sessionId, archived: true })
+    return { ok: true, archived: true }
   }
 
-  function exportMarkdown(sessionId) {
-    const meta = chatsState.read()
-    const agent = detectAgentForSession(sessionId, meta, config)
-    const label = getAdapter(agent)?.label || agent
-    const { messages } = getMessages(sessionId, 10_000, 0)
-    const lines = [`# ${meta[sessionId]?.title || sessionId.slice(0, 8)} (${label})\n`]
-    for (const msg of messages) {
-      lines.push(`## ${msg.role === 'user' ? 'You' : label} — ${msg.timestamp || ''}\n`)
-      for (const b of msg.content || []) {
-        if (b.type === 'text' && b.text) lines.push(b.text)
-        else if (b.type === 'tool_use') {
-          const target = b.input?.file_path || b.input?.path || b.input?.Path || b.input?.command || b.input?.CommandLine || ''
-          lines.push(`> **${b.name}** ${String(target).split('\n')[0].slice(0, 120)}\n`)
-        }
-      }
-      lines.push('')
-    }
-    return lines.join('\n')
-  }
-
-  function gitDiff(sessionId) {
-    const meta = chatsState.read()
-    let cwd = meta[sessionId]?.cwd
-    if (!cwd) {
-      const fpath = resolveTranscriptPath(sessionId)
-      if (fpath) {
-        const adapter = resolveAdapter(sessionId)
-        try { cwd = adapter?.extractMeta(fs.readFileSync(fpath).subarray(0, 32 * 1024))?.cwd } catch {}
-      }
-    }
-    if (!cwd || !fs.existsSync(cwd)) return { isGit: false, files: [], diff: '' }
-    try {
-      const root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-      const status = execFileSync('git', ['-C', root, 'status', '--short'], { encoding: 'utf8' })
-      const diff = execFileSync('git', ['-C', root, 'diff', '--no-color'], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 })
-      const files = status.split('\n').filter(Boolean).map(l => ({ status: l.slice(0, 2).trim(), path: l.slice(3).trim() }))
-      return { isGit: true, root, files, diff: diff.slice(0, 120_000) }
-    } catch {
-      return { isGit: false, files: [], diff: '' }
-    }
-  }
-
-  function reapIdle() {
-    const active = activeTmuxSessions()
-    if (!active.size) return 0
-    const meta = chatsState.read()
-    const now = Date.now()
-    let reaped = 0
-    for (const [id, entry] of Object.entries(meta)) {
-      if (config.reapOwnedOnly && !entry.ownedByV3) continue
-      if (entry.autopilot?.enabled) continue
-      if (!active.has(id.slice(0, 8))) continue
-      const fpath = getAdapter(entry.agent)?.transcriptPath(id, entry, config)
-      const activity = Math.max(fpath ? lastMessageMsFromFile(fpath, getAdapter(entry.agent), 0) : 0, active.get(id.slice(0, 8)) || 0)
-      if (now - activity > config.idleMs) { killTmux(id); reaped++ }
-    }
-    return reaped
-  }
+  const discovery = createChatDiscovery({ config, chatsState, searchIndex, linksService, getMessages, resolveAdapter, resolveTranscriptPath })
 
   return {
     resolveAdapter, resolveTranscriptPath, validateBridgeToken,
     createChat, spawnChatProcess, resumeChatProcess, sendToChat,
     interruptChat: (id) => interruptTmux(id),
-    listSessions, collectCandidates, getMessages, rename, deleteChat,
-    exportMarkdown, gitDiff, reapIdle,
+    getMessages, rename, deleteChat, pruneReceipts, recoverActiveWatchers,
+    ...discovery,
   }
 }

@@ -43,13 +43,15 @@ handle_path /v3/* {
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` / `HOST` | `4875` / `127.0.0.1` | Listen port and bind address |
+| `PORT` / `HOST` | `4875` / `127.0.0.1` | Listen port and bind address (**Security:** always keep `HOST=127.0.0.1` behind an auth proxy like Authelia; binding a non-loopback address exposes an unauthenticated shell) |
+| `FEATHER_PUBLIC_ORIGIN` | *(none)* | External origin allowed by Host/Origin guard behind a reverse proxy (e.g. `https://feather.example.com`) |
 | `FEATHER_STATE_DIR` | `~/.feather/v3-state` | Isolated JSON state, uploads, cache, sidecars |
 | `FEATHER_PROJECTS_DIR` | `~/projects` | Default root for per-chat folders |
 | `FEATHER_WIKI_DIR` | `~/wiki` | Shared markdown wiki directory |
 | `FEATHER_DEFAULT_AGENT` | `claude` | Default harness (`claude`, `codex`, `omp`, `agy`) |
-| `FEATHER_REAP_OWNED_ONLY` | `1` | Only reap/delete `tmux` panes created by v3 |
+| `FEATHER_REAP_OWNED_ONLY` | `1` | Only reap/stop `tmux` panes created by v3 |
 | `FEATHER_IDLE_MS` | `3600000` (1h) | Idle `tmux` reaper timeout |
+| `FEATHER_AUTOPILOT_MAX_ITERATIONS` | `50` | Max autopilot continuation turns before pausing (`0` = unlimited) |
 | `FEATHER_OMP_AUTH_GATEWAY_URL` | `http://127.0.0.1:4000` | Primary 1-shot OpenAI-compatible gateway |
 | `FEATHER_LLM_GATEWAYS` | *(auto)* | JSON array of `{ name, url, tokenEnv/tokenFile, model }` gateways |
 | `FEATHER_DEEPGRAM_API_KEY` | *(env or keyvault)* | Optional Deepgram key for voice memo transcription |

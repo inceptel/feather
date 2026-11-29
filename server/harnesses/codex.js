@@ -92,27 +92,32 @@ function findCodexPath(sessionId, entry, config) {
   return hit ? hit.fpath : null
 }
 
+const claimedRollouts = new Set()
+
 function adoptCodexRollout({ id, before, cwd, config, onAdopted }) {
   let attempts = 0
   const tick = () => {
     attempts++
-    const fresh = listCodexFiles(config).filter(f => !before.has(f.uuid))
-    let match = fresh
-    if (cwd && fresh.length) {
-      match = fresh.filter(f => {
-        try {
-          const fd = fs.openSync(f.fpath, 'r')
-          const buf = Buffer.alloc(Math.min(CODEX_HEAD_BYTES, fs.fstatSync(fd).size))
-          fs.readSync(fd, buf, 0, buf.length, 0)
-          fs.closeSync(fd)
-          const tc = extractCwd(buf)
-          return tc === cwd || (tc && fs.realpathSync(tc) === fs.realpathSync(cwd))
-        } catch { return false }
-      })
+    const fresh = listCodexFiles(config).filter(f => !before.has(f.uuid) && !claimedRollouts.has(f.uuid))
+    let exact = null
+    const cwdMatches = []
+    for (const f of fresh) {
+      try {
+        const fd = fs.openSync(f.fpath, 'r')
+        const buf = Buffer.alloc(Math.min(CODEX_HEAD_BYTES, fs.fstatSync(fd).size))
+        fs.readSync(fd, buf, 0, buf.length, 0)
+        fs.closeSync(fd)
+        const text = buf.toString('utf8')
+        if (text.includes(`Session ID: ${id}`)) { exact = f; break }
+        if (!cwd) { cwdMatches.push(f); continue }
+        const tc = extractCwd(buf)
+        if (tc === cwd || (tc && fs.realpathSync(tc) === fs.realpathSync(cwd))) cwdMatches.push(f)
+      } catch {}
     }
-    if (match.length) {
-      match.sort((a, b) => b.mtimeMs - a.mtimeMs)
-      onAdopted?.(id, match[0].uuid, match[0].fpath)
+    const chosen = exact || (cwdMatches.length ? cwdMatches.sort((a, b) => b.mtimeMs - a.mtimeMs)[0] : null)
+    if (chosen) {
+      claimedRollouts.add(chosen.uuid)
+      onAdopted?.(id, chosen.uuid, chosen.fpath)
       return
     }
     if (attempts < 300) {

@@ -236,5 +236,15 @@ export function createScheduler({ file, runsFile, logsDir, runChatRule, onRunFin
     }
   }
 
-  return { listRules, upsertRule, deleteRule, setEnabled, runNow, finishRun, recentRuns, tick }
+  function onSessionTurnEnd(sessionId, detail = '') {
+    if (!sessionId) return
+    const active = state.read().active || []
+    for (const run of active) {
+      if (run.kind === 'chat' && run.sessionId === sessionId) {
+        finishRun(run.runId, 'done', String(detail || '').slice(0, 300))
+      }
+    }
+  }
+
+  return { listRules, upsertRule, deleteRule, setEnabled, runNow, finishRun, onSessionTurnEnd, recentRuns, tick }
 }

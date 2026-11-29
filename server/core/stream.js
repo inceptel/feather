@@ -139,11 +139,12 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
 
   function processFile(fpath, sessionId) {
     if (!fpath.endsWith('.jsonl')) return
-    const adapter = resolveAdapter(sessionId)
-    if (!adapter) return
-    const currentOffset = fileOffsets.get(sessionId) ?? 0
     try {
+      const adapter = resolveAdapter(sessionId)
+      if (!adapter) return
+      let currentOffset = fileOffsets.get(sessionId) ?? 0
       const stat = fs.statSync(fpath)
+      if (stat.size < currentOffset) currentOffset = 0 // handle file truncation/rewrite
       if (stat.size <= currentOffset) return
       const fd = fs.openSync(fpath, 'r')
       const buf = Buffer.alloc(stat.size - currentOffset)
@@ -159,7 +160,8 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
         const offset = currentOffset + nl + 1
         start = nl + 1
         if (!line) continue
-        const msg = adapter.parseLine(line)
+        let msg = null
+        try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] parseLine error (${sessionId.slice(0, 8)}): ${err.message}`); continue }
         if (!msg) continue
         if (msg.role === 'assistant' && !msg.internal) {
           const t = extractText(msg)
@@ -168,7 +170,8 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
         if (!msg.internal) broadcastSession(sessionId, 'message', msg, offset)
         else if (msg.turnEnd) broadcastSession(sessionId, 'turn_end', { uuid: msg.uuid, timestamp: msg.timestamp }, offset)
         const finalText = msg.lastText || extractText(msg) || lastAssistantText.get(sessionId) || ''
-        onMessage(sessionId, msg, finalText)
+        try { onMessage(sessionId, msg, finalText) }
+        catch (err) { console.warn(`[stream] onMessage error (${sessionId.slice(0, 8)}): ${err.message}`) }
       }
       fileOffsets.set(sessionId, currentOffset + complete.length)
     } catch (err) {

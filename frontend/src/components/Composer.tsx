@@ -13,7 +13,7 @@ interface PendingAttachment {
 
 export function Composer(props: {
   sessionId: string
-  onSend: (text: string) => Promise<void>
+  onSend: (targetSessionId: string, text: string, messageId: string) => Promise<void>
   onStop: () => void
   isWorking: boolean
   droppedFiles?: File[]
@@ -30,6 +30,7 @@ export function Composer(props: {
   const [lightbox, setLightbox] = createSignal<string | null>(null)
   const [histIdx, setHistIdx] = createSignal(-1)
   let savedDraft = ''
+  let pendingSend: { sessionId: string; fingerprint: string; messageId: string } | null = null
   let taRef: HTMLTextAreaElement | undefined
   let fileInput: HTMLInputElement | undefined
   let recorder: MediaRecorder | null = null
@@ -192,9 +193,15 @@ export function Composer(props: {
   }
 
   async function submit() {
+    const targetId = props.sessionId
     const val = text().trim()
-    const pending = files()
+    const pending = [...files()]
     if ((!val && !pending.length) || sending()) return
+    const fp = `${val}::${pending.map(p => p.id).join(',')}`
+    if (!pendingSend || pendingSend.sessionId !== targetId || pendingSend.fingerprint !== fp) {
+      pendingSend = { sessionId: targetId, fingerprint: fp, messageId: crypto.randomUUID() }
+    }
+    const msgId = pendingSend.messageId
     setSending(true)
     setStatus('')
     try {
@@ -202,23 +209,28 @@ export function Composer(props: {
       for (const item of pending) {
         let uploadedPath = item.uploadedPath
         if (!uploadedPath) {
-          setStatus(`Uploading ${item.name}…`)
+          if (props.sessionId === targetId) setStatus(`Uploading ${item.name}…`)
           const up = await uploadFile(item.blob, item.name, item.id)
           uploadedPath = up.path
           item.uploadedPath = uploadedPath
         }
         parts.push(item.isImage ? `[Attached image: ${uploadedPath}]` : `[Attached file: ${uploadedPath}] (${item.name})`)
       }
-      await props.onSend(parts.join('\n'))
+      await props.onSend(targetId, parts.join('\n'), msgId)
+      pendingSend = null
       if (val) pushInputHistory(val)
-      setHistIdx(-1)
+      localStorage.removeItem(`feather3-draft-${targetId}`)
       clearPreviews(pending)
-      updateText('')
-      setFiles([])
-      setExpanded(false)
-      setStatus('')
+      if (props.sessionId === targetId) {
+        setHistIdx(-1)
+        setText('')
+        setFiles([])
+        setExpanded(false)
+        setStatus('')
+        resizeTextarea()
+      }
     } catch (err: any) {
-      setStatus(err?.message || 'Send failed — tap Send to retry')
+      if (props.sessionId === targetId) setStatus(err?.message || 'Send failed — tap Send to retry')
     } finally {
       setSending(false)
     }

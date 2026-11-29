@@ -14,7 +14,7 @@ export function parseAutopilotBoundary(text) {
  * Single-generation Autopilot controller.
  * One monotonic `generation` integer fences every pending callback cleanly.
  */
-export function createAutopilot({ chatsState, sendToChat, onStateChange = () => {}, delayMs = 1500 }) {
+export function createAutopilot({ chatsState, sendToChat, onStateChange = () => {}, delayMs = 1500, maxIterations = 50 }) {
   const timers = new Map()
 
   function cancelTimer(id) {
@@ -27,8 +27,9 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
     return ap || { enabled: false, generation: 0, status: 'idle', iteration: 0, objective: '', reason: null }
   }
 
-  function start(id, { objective = '' } = {}) {
+  function start(id, { objective = '', maxIterations: capOverride } = {}) {
     cancelTimer(id)
+    const cap = Number.isInteger(capOverride) && capOverride >= 0 ? capOverride : maxIterations
     let nextAp
     chatsState.update(meta => {
       const cur = meta[id] || {}
@@ -38,6 +39,7 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
         generation: (prev.generation || 0) + 1,
         status: 'working',
         iteration: 0,
+        maxIterations: cap,
         objective: objective || prev.objective || '',
         reason: null,
         updatedAt: new Date().toISOString(),
@@ -69,6 +71,24 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
     return nextAp || getState(id)
   }
 
+  // Truthful boot recovery: check latest transcript text for DONE/BLOCKED first;
+  // otherwise mark stalled and wait for a manual tap (never auto-nudge on restart).
+  function recoverOnBoot(readLastAssistantText = () => '') {
+    const meta = chatsState.read()
+    let recovered = 0
+    for (const [id, entry] of Object.entries(meta)) {
+      if (!entry?.autopilot?.enabled) continue
+      recovered++
+      let tail = ''
+      try { tail = readLastAssistantText(id) || '' } catch {}
+      const { blocked, done } = parseAutopilotBoundary(tail)
+      if (blocked) stop(id, { status: 'blocked', reason: blocked })
+      else if (done) stop(id, { status: 'done', reason: done })
+      else stop(id, { status: 'stalled', reason: 'Server restarted — tap Keep working to resume' })
+    }
+    return recovered
+  }
+
   function onTurnEnd(id, finalText) {
     const ap = getState(id)
     if (!ap.enabled) return
@@ -76,9 +96,15 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
     if (blocked) { stop(id, { status: 'blocked', reason: blocked }); return }
     if (done) { stop(id, { status: 'done', reason: done }); return }
 
+    const cap = Number.isInteger(ap.maxIterations) ? ap.maxIterations : maxIterations
+    const nextIter = (ap.iteration || 0) + 1
+    if (cap > 0 && nextIter > cap) {
+      stop(id, { status: 'blocked', reason: `Reached autopilot limit (${cap} iterations) — tap Keep working to continue` })
+      return
+    }
+
     cancelTimer(id)
     const gen = ap.generation
-    const nextIter = (ap.iteration || 0) + 1
     const timer = setTimeout(async () => {
       timers.delete(id)
       const latest = getState(id)
@@ -109,5 +135,5 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
     for (const id of [...timers.keys()]) cancelTimer(id)
   }
 
-  return { getState, start, stop, onTurnEnd, closeAll }
+  return { getState, start, stop, recoverOnBoot, onTurnEnd, closeAll }
 }
