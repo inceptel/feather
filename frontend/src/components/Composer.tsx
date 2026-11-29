@@ -15,7 +15,7 @@ export function Composer(props: {
   sessionId: string
   onSend: (text: string) => Promise<void>
   onStop: () => void
-  isActive: boolean
+  isWorking: boolean
   droppedFiles?: File[]
   onConsumedDrop?: () => void
 }) {
@@ -271,19 +271,19 @@ export function Composer(props: {
             class="composer-textarea"
             rows={expanded() ? 8 : 1}
             enterkeyhint="send"
-            placeholder={recording() ? `Recording ${fmtTimer(recSec())}… tap timer to stop` : 'Message… (paste or drop images)'}
+            placeholder={recording() ? `Recording ${fmtTimer(recSec())}…` : 'Message…'}
             value={text()}
             onInput={e => updateText(e.currentTarget.value)}
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}
           />
-          <button class="btn btn-icon btn-ghost" aria-label="Expand composer" title={expanded() ? 'Collapse' : 'Expand'} onClick={() => setExpanded(!expanded())}>
+          <button class="btn btn-icon btn-ghost composer-expand-btn" aria-label="Expand composer" title={expanded() ? 'Collapse' : 'Expand'} onClick={() => setExpanded(!expanded())}>
             {expanded() ? '⤡' : '⤢'}
           </button>
-          <Show when={props.isActive}>
-            <button class="btn btn-danger btn-icon" aria-label="Interrupt" title="Interrupt (Ctrl+C)" onClick={props.onStop}>⏹</button>
+          <Show when={props.isWorking}>
+            <button class="btn btn-danger btn-icon" aria-label="Stop agent" title="Interrupt agent (Ctrl+C)" onClick={props.onStop}>⏹</button>
           </Show>
-          <button class="btn btn-primary" style={{ 'min-height': '44px', padding: '0 16px' }} disabled={sending()} onClick={submit}>
+          <button class="btn btn-primary" style={{ 'min-height': '42px', padding: '0 14px' }} disabled={sending()} onClick={submit}>
             {sending() ? '…' : 'Send'}
           </button>
         </div>

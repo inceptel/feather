@@ -1,15 +1,53 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#0b0f14" />
-  <title>Feather v3</title>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="module" src="/src/index.tsx"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0b0f14" />
+    <title>Feather v3</title>
+    <script>
+      // Proven iOS Safari / PWA keyboard fix: pin #root to the visual viewport so no black gap appears
+      function syncViewport() {
+        var vv = window.visualViewport;
+        if (vv && vv.scale > 1.01) return;
+        var layoutH = window.innerHeight;
+        var visualH = vv ? vv.height : layoutH;
+        var inset = layoutH - visualH;
+        var ae = document.activeElement;
+        var editing = !!ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable);
+        var floatingBar = editing && inset > 0 && inset < 150;
+        var stale = !editing && inset > 0;
+        var h = (floatingBar || stale) ? layoutH : visualH;
+        var root = document.getElementById('root');
+        if (root) {
+          root.style.height = h + 'px';
+          root.style.top = ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px';
+        }
+        window.scrollTo(0, 0);
+      }
+      function resyncSoon() {
+        syncViewport();
+        [60, 250, 600, 1200].forEach(function (ms) { setTimeout(syncViewport, ms); });
+      }
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncViewport);
+        window.visualViewport.addEventListener('scroll', syncViewport);
+      }
+      window.addEventListener('resize', syncViewport);
+      document.addEventListener('focusin', resyncSoon);
+      document.addEventListener('focusout', resyncSoon);
+      window.addEventListener('orientationchange', resyncSoon);
+      window.addEventListener('pageshow', resyncSoon);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) resyncSoon(); });
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncViewport);
+      else syncViewport();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/index.tsx"></script>
+  </body>
 </html>

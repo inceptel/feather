@@ -60,7 +60,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
     try {
       if (fs.statSync(fpath).isDirectory()) return res.status(400).json({ error: 'path is a directory' })
-      res.sendFile(fpath)
+      res.sendFile(fpath, { dotfiles: 'allow' })
     } catch (err) { res.status(500).json({ error: err.message }) }
   })
 
@@ -78,7 +78,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
         fpath = idx
       }
       res.setHeader('Cache-Control', 'no-store')
-      res.sendFile(fpath)
+      res.sendFile(fpath, { dotfiles: 'allow' })
     } catch (err) { res.status(500).json({ error: err.message }) }
   })
 

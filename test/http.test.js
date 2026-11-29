@@ -7,7 +7,7 @@ import { createFeatherServer } from '../server/index.js'
 
 test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki, inbox, quick-links, scheduler', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-v3-http-'))
-  const stateDir = path.join(root, 'state')
+  const stateDir = path.join(root, '.feather-state')
   const wikiDir = path.join(root, 'wiki')
   const projectsDir = path.join(root, 'projects')
   fs.mkdirSync(projectsDir, { recursive: true })
@@ -70,6 +70,10 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
       body: 'hello feather',
     }).then(r => r.json())
     assert.equal(up1.ok, true)
+    // Uploaded files under dotfile dirs (like ~/.feather/v3-state/uploads) must serve 200 via /api/file
+    const fetchedUpload = await fetch(`${base}/api/file?path=${encodeURIComponent(up1.path)}`)
+    assert.equal(fetchedUpload.status, 200)
+    assert.equal(await fetchedUpload.text(), 'hello feather')
     const up2 = await fetch(`${base}/api/upload`, {
       method: 'POST',
       headers: { 'X-Filename': 'note.txt', 'X-Upload-Id': 'upload_test_12345' },

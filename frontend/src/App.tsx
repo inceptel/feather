@@ -92,19 +92,7 @@ export default function App() {
     const es = new EventSource(apiUrl('/api/events'))
     es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.unread)).catch(() => {}) })
     es.addEventListener('sessions_changed', () => void refreshSessions())
-
-    // Keep iOS visualViewport synced when on-screen keyboard opens
-    const vv = window.visualViewport
-    const syncVv = () => {
-      if (vv) document.documentElement.style.setProperty('--app-h', `${vv.height}px`)
-    }
-    syncVv()
-    vv?.addEventListener('resize', syncVv)
-
-    onCleanup(() => {
-      es.close()
-      vv?.removeEventListener('resize', syncVv)
-    })
+    onCleanup(() => es.close())
   })
 
   // Load messages & subscribe to SSE when active chat changes
@@ -379,7 +367,7 @@ export default function App() {
               />
               <Composer
                 sessionId={id()}
-                isActive={!!currentSession()?.isActive || working()}
+                isWorking={working()}
                 onSend={handleSend}
                 onStop={() => { setWorking(false); void interruptChat(id()) }}
                 droppedFiles={droppedFiles()}
