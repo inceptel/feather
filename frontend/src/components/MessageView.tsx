@@ -272,6 +272,7 @@ export function MessageView(props: {
                   open={openActivity.get(item.key) || false}
                   onToggle={o => openActivity.set(item.key, o)}
                   onLightbox={setLightbox}
+                  onOpenFile={openResolvedPath}
                 />
               )
             }
@@ -312,7 +313,7 @@ export function MessageView(props: {
                       </details>
                     </Show>
                     <Show when={block.type === 'tool_use'}>
-                      <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} onLightbox={setLightbox} />
+                      <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} onLightbox={setLightbox} onOpenFile={openResolvedPath} />
                     </Show>
                   </>
                 )}</For>

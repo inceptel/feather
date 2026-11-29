@@ -7,8 +7,10 @@ import {
   activityDescription,
   extractCommand,
   extractFilePath,
+  extractSteps,
   extractUnifiedDiff,
   extractWriteContent,
+  formatReadableKv,
   toolImagePath,
   toolOutputDisplay,
   toolSummary,
@@ -18,6 +20,7 @@ export function ToolBlock(props: {
   block: ContentBlock
   result?: ContentBlock
   onLightbox: (src: string) => void
+  onOpenFile?: (path: string, line?: number) => void
 }) {
   const inp = () => props.block.input || {}
   const pres = createMemo(() => toolSummary(props.block.name || '', inp(), props.block.intent || ''))
@@ -25,13 +28,23 @@ export function ToolBlock(props: {
   const cmd = () => pres().name === 'Bash' ? extractCommand(inp()) : ''
   const writeText = () => pres().name === 'Write' ? extractWriteContent(inp()) : ''
   const fp = () => extractFilePath(inp())
+  const isRead = () => pres().name === 'Read'
+  const steps = createMemo(() => pres().name === 'Steps' ? extractSteps(inp()) : null)
+  const isAgent = () => pres().name === 'Agent'
   const viewImg = () => toolImagePath(props.block.name || '', inp())
   const output = createMemo(() => toolOutputDisplay(props.result))
   const lineCount = () => output().text ? output().text.split('\n').length : 0
+  const kvRows = createMemo(() => formatReadableKv(inp()))
 
   const icon = () => TOOL_ICONS[pres().name] || '⚙'
   const statusMark = () => props.result?.is_error ? '✗' : props.result ? '✓' : '●'
   const statusColor = () => props.result?.is_error ? 'var(--danger)' : props.result ? 'var(--accent)' : 'var(--warn)'
+  const lineRange = () => {
+    const s = inp()?.StartLine ?? inp()?.offset
+    const e = inp()?.EndLine
+    if (!s && !e) return ''
+    return e ? `L${s || 1}–${e}` : `L${s}`
+  }
 
   return (
     <details class="tool-card">
@@ -52,24 +65,87 @@ export function ToolBlock(props: {
             />
           </div>
         )}</Show>
-        <Show when={diff()}>{(lines) => (
-          <div class="diff-box">
-            <For each={lines()}>{(l) => (
-              <div class={`diff-line ${l.kind === 'add' ? 'diff-add' : l.kind === 'del' ? 'diff-del' : l.kind === 'hunk' ? 'diff-hunk' : ''}`}>
-                {l.line || ' '}
+
+        <Show when={steps()}>{(list) => (
+          <div class="tool-steps">
+            <For each={list()}>{(s) => (
+              <div class={`tool-step tool-step-${s.status}`}>
+                <span class="tool-step-mark">{s.status === 'done' ? '✓' : s.status === 'in_progress' ? '◉' : s.status === 'failed' ? '✗' : '○'}</span>
+                <span>{s.title}</span>
               </div>
             )}</For>
           </div>
         )}</Show>
+
+        <Show when={diff()}>{(lines) => (
+          <>
+            <Show when={fp()}>
+              <div class="tool-file-bar">
+                <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}>✂️ {fp()}</button>
+              </div>
+            </Show>
+            <div class="diff-box">
+              <For each={lines()}>{(l) => (
+                <div class={`diff-line ${l.kind === 'add' ? 'diff-add' : l.kind === 'del' ? 'diff-del' : l.kind === 'hunk' ? 'diff-hunk' : ''}`}>
+                  {l.line || ' '}
+                </div>
+              )}</For>
+            </div>
+          </>
+        )}</Show>
+
         <Show when={!diff() && cmd()}>
-          <pre class="tool-pre" style={{ color: 'var(--warn)' }}>{cmd()}</pre>
+          <div class="tool-cmd">
+            <span class="tool-cmd-prompt">$</span>
+            <pre class="tool-cmd-text">{cmd()}</pre>
+          </div>
         </Show>
+
+        <Show when={!diff() && isRead() && fp()}>
+          <div class="tool-file-bar">
+            <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp(), Number(inp()?.StartLine) || undefined)}>
+              📄 {fp()}{lineRange() ? ` · ${lineRange()}` : ''}
+            </button>
+          </div>
+        </Show>
+
         <Show when={!diff() && writeText()}>
-          <pre class="tool-pre diff-add">{fp() ? `${fp()}\n\n` : ''}{writeText().slice(0, 2500)}</pre>
+          <Show when={fp()}>
+            <div class="tool-file-bar">
+              <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}>✏️ {fp()}</button>
+            </div>
+          </Show>
+          <pre class="tool-pre diff-add">{writeText().slice(0, 2500)}</pre>
         </Show>
-        <Show when={!diff() && !cmd() && !writeText() && !viewImg() && Object.keys(inp()).length > 0}>
-          <pre class="tool-pre" style={{ color: 'var(--text-secondary)' }}>{JSON.stringify(inp(), null, 2).slice(0, 1500)}</pre>
+
+        <Show when={isAgent()}>
+          <div class="tool-kv">
+            <Show when={inp()?.Role || inp()?.TypeName}>
+              <div class="tool-kv-row">
+                <span class="tool-kv-k">Agent</span>
+                <span class="tool-kv-v">{[inp()?.Role, inp()?.TypeName].filter(Boolean).join(' · ')}</span>
+              </div>
+            </Show>
+            <Show when={inp()?.Prompt || inp()?.prompt || inp()?.description}>
+              <div class="tool-kv-row">
+                <span class="tool-kv-k">Task</span>
+                <span class="tool-kv-v">{String(inp()?.Prompt || inp()?.prompt || inp()?.description).slice(0, 600)}</span>
+              </div>
+            </Show>
+          </div>
         </Show>
+
+        <Show when={!diff() && !cmd() && !writeText() && !viewImg() && !steps() && !isRead() && !isAgent() && kvRows().length > 0}>
+          <div class="tool-kv">
+            <For each={kvRows()}>{(row) => (
+              <div class="tool-kv-row">
+                <span class="tool-kv-k">{row.key}</span>
+                <span class="tool-kv-v">{row.value}</span>
+              </div>
+            )}</For>
+          </div>
+        </Show>
+
         <Show when={output().images.length > 0}>
           <div class="msg-attachments" style={{ padding: '8px 10px', 'border-top': '1px solid var(--border)' }}>
             <For each={output().images}>{(img) => {
@@ -78,22 +154,30 @@ export function ToolBlock(props: {
             }}</For>
           </div>
         </Show>
-        <Show when={output().text}>
+
+        <Show when={output().text || output().truncatedFile}>
           <div style={{ 'border-top': '1px solid var(--border)' }}>
-            <div style={{ padding: '4px 10px', 'font-size': '10px', 'font-weight': '700', 'text-transform': 'uppercase', color: props.result?.is_error ? 'var(--danger)' : 'var(--text-muted)' }}>
-              {props.result?.is_error ? 'error' : 'output'} · {lineCount()} {lineCount() === 1 ? 'line' : 'lines'}
+            <div class="tool-out-bar">
+              <span style={{ color: props.result?.is_error ? 'var(--danger)' : 'var(--text-muted)' }}>
+                {props.result?.is_error ? 'error' : 'output'} · {lineCount()} {lineCount() === 1 ? 'line' : 'lines'}
+              </span>
+              <Show when={output().exitCode !== undefined}>
+                <span class={`tool-exit-badge ${output().exitCode === 0 ? 'ok' : 'err'}`}>exit {output().exitCode}</span>
+              </Show>
+              <Show when={output().truncatedFile}>{(tf) => (
+                <button type="button" class="tool-file-link" style={{ 'margin-left': 'auto', 'font-size': '11px' }} onClick={() => props.onOpenFile?.(tf())}>
+                  Full output ↗
+                </button>
+              )}</Show>
             </div>
-            <div class="tool-pre" innerHTML={ansiToHtml(output().text.slice(0, 3000) + (output().text.length > 3000 ? '\n… (truncated)' : ''))} />
+            <Show when={output().text}>
+              <div class="tool-pre" innerHTML={ansiToHtml(output().text.slice(0, 3000) + (output().text.length > 3000 ? '\n… (truncated)' : ''))} />
+            </Show>
           </div>
         </Show>
       </div>
     </details>
   )
-}
-
-export interface ActivityEntry {
-  key: string
-  blocks: ContentBlock[]
 }
 
 export function ActivityGroup(props: {
@@ -103,6 +187,7 @@ export function ActivityGroup(props: {
   open: boolean
   onToggle: (open: boolean) => void
   onLightbox: (src: string) => void
+  onOpenFile?: (path: string, line?: number) => void
 }) {
   const flatBlocks = createMemo(() => {
     const out: ContentBlock[] = []
@@ -115,13 +200,11 @@ export function ActivityGroup(props: {
   })
 
   const stats = createMemo(() => {
-    let tools = 0
     let pending = 0
     let errors = 0
     let latestLabel = ''
     for (const b of flatBlocks()) {
       if (b.type === 'tool_use') {
-        tools++
         const res = b.id ? props.resultsById.get(b.id) : undefined
         if (!res) pending++
         else if (res.is_error) errors++
@@ -131,7 +214,7 @@ export function ActivityGroup(props: {
       }
     }
     const count = flatBlocks().length
-    return { tools, pending, errors, count, latestLabel: latestLabel || `${count} steps` }
+    return { pending, errors, count, latestLabel: latestLabel || `${count} steps` }
   })
 
   const indicatorColor = () =>
@@ -163,7 +246,12 @@ export function ActivityGroup(props: {
               </details>
             </Show>
             <Show when={block.type === 'tool_use'}>
-              <ToolBlock block={block} result={block.id ? props.resultsById.get(block.id) : undefined} onLightbox={props.onLightbox} />
+              <ToolBlock
+                block={block}
+                result={block.id ? props.resultsById.get(block.id) : undefined}
+                onLightbox={props.onLightbox}
+                onOpenFile={props.onOpenFile}
+              />
             </Show>
           </>
         )}</For>

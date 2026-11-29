@@ -147,25 +147,57 @@ export function activityDescription(rawName: string, inp: Record<string, any> = 
   }
 }
 
-export function toolOutputDisplay(result: any): { text: string; images: Array<{ mediaType: string; data: string }> } {
+export function toolOutputDisplay(result: any): { text: string; exitCode?: number; truncatedFile?: string; images: Array<{ mediaType: string; data: string }> } {
   const images: Array<{ mediaType: string; data: string }> = []
+  let text = ''
   if (typeof result?.details?.displayContent?.text === 'string') {
-    return { text: result.details.displayContent.text, images }
-  }
-  const c = result?.content
-  if (typeof c === 'string') return { text: c, images }
-  if (Array.isArray(c)) {
-    const texts: string[] = []
-    for (const part of c) {
-      if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
-        images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
-      } else if (typeof part?.text === 'string') {
-        texts.push(part.text)
+    text = result.details.displayContent.text
+  } else {
+    const c = result?.content
+    if (typeof c === 'string') text = c
+    else if (Array.isArray(c)) {
+      const texts: string[] = []
+      for (const part of c) {
+        if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
+          images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
+        } else if (typeof part?.text === 'string') {
+          texts.push(part.text)
+        }
       }
+      text = texts.join('\n')
     }
-    return { text: texts.join('\n'), images }
   }
-  return { text: '', images }
+  // Clean up Antigravity run_command boilerplate into structured metadata + clean output
+  let exitCode: number | undefined
+  let truncatedFile: string | undefined
+  const truncMatch = text.match(/^The tool's output was truncated due to being too long\. You can find the full output in a file at (file:\/\/\S+)\.\s*\n+(?:Here is a preview[^\n]*:\n+)?/i)
+  if (truncMatch) {
+    truncatedFile = truncMatch[1].replace(/^file:\/\//, '')
+    text = text.slice(truncMatch[0].length)
+  }
+  text = text.replace(/^(?:Created At|Completed At): [^\n]*\n/gm, '')
+  const exitMatch = text.match(/^Command exited with code (\d+)\.\s*\n+(?:Command output:\s*\n)?/)
+  if (exitMatch) {
+    exitCode = Number(exitMatch[1])
+    text = text.slice(exitMatch[0].length)
+  }
+  return { text: text.trimEnd(), exitCode, truncatedFile, images }
+}
+
+export function extractSteps(inp: Record<string, any> = {}): Array<{ title: string; status: string }> | null {
+  if (!Array.isArray(inp?.steps) || !inp.steps.length) return null
+  return inp.steps.map((s: any) => ({ title: String(s?.title || ''), status: String(s?.status || 'pending') }))
+}
+
+export function formatReadableKv(inp: Record<string, any> = {}): Array<{ key: string; value: string }> {
+  const skip = new Set(['WaitMsBeforeAsync', 'toolSummary', 'Overwrite', 'Append'])
+  const out: Array<{ key: string; value: string }> = []
+  for (const [k, v] of Object.entries(inp || {})) {
+    if (skip.has(k) || v == null || v === '') continue
+    const val = typeof v === 'string' ? v : JSON.stringify(v)
+    out.push({ key: k, value: val.length > 600 ? `${val.slice(0, 600)}…` : val })
+  }
+  return out
 }
 
 export type DiffLine = { line: string; kind: 'hunk' | 'add' | 'del' | 'ctx' }
