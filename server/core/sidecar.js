@@ -7,7 +7,7 @@ import { httpError } from '../config.js'
 const ROLE_RE = /^[A-Za-z0-9._-]{1,40}$/
 const MAX_MSG_CHARS = 16_000
 
-export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, defaultAgent = 'claude' }) {
+export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isDriverAlive = () => true, defaultAgent = 'claude' }) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const groupsState = createJsonState({
     file: path.join(dir, 'groups.json'),
@@ -36,8 +36,26 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, def
     try {
       return fs.readFileSync(chatFile(id), 'utf8').split('\n').filter(Boolean)
         .map(l => { try { return JSON.parse(l) } catch { return null } })
-        .filter(m => m && Number.isSafeInteger(m.seq))
+        .filter(m => m && Number.isSafeInteger(m.seq) && typeof m.to === 'string')
     } catch { return [] }
+  }
+
+  function driverForPeer(sessionId) {
+    for (const g of listGroups()) {
+      if (g.status !== 'active') continue
+      const isPeer = g.members.some(m => m.spawned && m.sessionId === sessionId)
+      if (!isPeer) continue
+      const driver = g.members.find(m => !m.spawned)
+      if (driver) return driver.sessionId
+    }
+    return null
+  }
+
+  function gcIfDriverGone(group) {
+    const driver = group?.members?.find(m => !m.spawned)
+    if (!driver || isDriverAlive(driver.sessionId)) return false
+    deleteGroup(group.id)
+    return true
   }
 
   function broadcast(groupId, msg) {
@@ -147,6 +165,7 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, def
     if (text.length > MAX_MSG_CHARS) throw httpError(413, `sidecar message exceeds ${MAX_MSG_CHARS} chars`)
     const group = resolveGroupForSender(groupId || groupAlias, fromPrefix, to)
     if (!group || group.status !== 'active') throw httpError(404, 'no active sidecar group found (pass --group if in multiple)')
+    if (gcIfDriverGone(group)) throw httpError(410, 'sidecar driver session is no longer active')
     const inferred = fromPrefix ? group.members.find(m => m.sessionId.slice(0, 8) === fromPrefix)?.role : null
     const fromRole = from || inferred || 'driver'
 
@@ -190,5 +209,5 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, def
     res.on('close', () => { clearInterval(hb); clients.delete(res) })
   }
 
-  return { listGroups, getGroup, readThread, createGroup, addPeer, removePeer, deleteGroup, postMessage, handleStream }
+  return { listGroups, getGroup, readThread, createGroup, addPeer, removePeer, deleteGroup, postMessage, handleStream, driverForPeer, gcIfDriverGone }
 }

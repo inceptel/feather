@@ -1,6 +1,7 @@
 import { Marked } from 'marked'
 import { markedHighlight } from 'marked-highlight'
 import markedKatex from 'marked-katex-extension'
+import katex from 'katex'
 import DOMPurify from 'dompurify'
 import Anser from 'anser'
 import hljs from 'highlight.js/lib/core'
@@ -17,7 +18,8 @@ import diff from 'highlight.js/lib/languages/diff'
 import sql from 'highlight.js/lib/languages/sql'
 import yaml from 'highlight.js/lib/languages/yaml'
 import markdown from 'highlight.js/lib/languages/markdown'
-import { fileUrl, isLocalFileHref } from './path'
+import { fileUrl, localFilePath } from './path'
+import { addHeadingIds, linkTarget } from './linkTarget'
 
 const langs: Record<string, any> = {
   javascript, js: javascript, typescript, ts: typescript, python, py: python,
@@ -25,8 +27,50 @@ const langs: Record<string, any> = {
 }
 for (const [k, v] of Object.entries(langs)) hljs.registerLanguage(k, v)
 
+export function highlightSource(code: string, ext: string): string {
+  const lang = hljs.getLanguage(ext) ? ext : ''
+  const raw = lang ? hljs.highlight(code, { language: lang }).value : Anser.escapeForHtml(code)
+  return DOMPurify.sanitize(raw, { ADD_ATTR: ['class'], FORBID_TAGS: ['style'] })
+}
+
+function renderMathCode(raw: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(raw.trim(), { displayMode, throwOnError: false })
+  } catch { return null }
+}
+
+function mathOnlyInline(code: string): { expr: string; display: boolean } | null {
+  const s = code.trim()
+  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) return { expr: s.slice(2, -2), display: true }
+  if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) return { expr: s.slice(2, -2), display: true }
+  if (s.startsWith('\\(') && s.endsWith('\\)') && s.length > 4) return { expr: s.slice(2, -2), display: false }
+  if (s.startsWith('$') && s.endsWith('$') && s.length > 2 && !s.slice(1, -1).includes('$')) return { expr: s.slice(1, -1), display: false }
+  return null
+}
+
 const marked = new Marked(
-  { gfm: true, breaks: true },
+  {
+    gfm: true,
+    breaks: true,
+    renderer: {
+      code({ text, lang }: { text: string; lang?: string }) {
+        const l = (lang || '').trim().toLowerCase()
+        if (l === 'math' || l === 'latex' || l === 'tex') {
+          const html = renderMathCode(text, true)
+          if (html) return `<div class="katex-block">${html}</div>`
+        }
+        return false
+      },
+      codespan({ text }: { text: string }) {
+        const m = mathOnlyInline(text)
+        if (m) {
+          const html = renderMathCode(m.expr, m.display)
+          if (html) return html
+        }
+        return false
+      },
+    },
+  },
   markedHighlight({
     langPrefix: 'hljs language-',
     highlight(code, lang) {
@@ -39,15 +83,32 @@ const marked = new Marked(
 
 DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (node.nodeName === 'A' && data.attrName === 'href') {
-    const local = isLocalFileHref(data.attrValue)
-    if (local) {
-      node.setAttribute('data-local-file', local)
-      data.attrValue = fileUrl(local)
+    const resolved = linkTarget(data.attrValue)
+    if (resolved.kind === 'invalid') {
+      data.keepAttr = false
+      return
+    }
+    if (resolved.kind === 'file') {
+      node.setAttribute('data-local-file', resolved.path)
+      if (resolved.line) node.setAttribute('data-local-line', String(resolved.line))
+      if (resolved.fragment) node.setAttribute('data-local-fragment', resolved.fragment)
+      if (resolved.relative) node.setAttribute('data-local-relative', '1')
+      data.attrValue = fileUrl(resolved.path)
+    } else if (resolved.kind === 'web') {
+      data.attrValue = resolved.href
+      node.setAttribute('target', '_blank')
+      node.setAttribute('rel', 'noopener noreferrer')
+    } else if (resolved.kind === 'anchor') {
+      node.setAttribute('data-anchor-hash', resolved.hash)
+      data.attrValue = `#${resolved.hash}`
     }
   }
   if (node.nodeName === 'IMG' && data.attrName === 'src') {
-    const local = isLocalFileHref(data.attrValue)
-    if (local) data.attrValue = fileUrl(local)
+    const local = localFilePath(data.attrValue)
+    if (local) {
+      node.setAttribute('data-local-src', local)
+      data.attrValue = fileUrl(local)
+    }
   }
 })
 
@@ -57,7 +118,10 @@ export function renderMarkdown(text: string): string {
   const hit = cache.get(text)
   if (hit !== undefined) return hit
   const html = marked.parse(String(text || '').trimEnd()) as string
-  const safe = DOMPurify.sanitize(html, { ADD_ATTR: ['class', 'target', 'rel', 'data-local-file'], FORBID_TAGS: ['style'] })
+  const safe = DOMPurify.sanitize(html, {
+    ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-local-fragment', 'data-local-relative', 'data-anchor-hash', 'data-local-src'],
+    FORBID_TAGS: ['style'],
+  })
   if (cache.size > 1500) cache.delete(cache.keys().next().value!)
   cache.set(text, safe)
   return safe
@@ -68,7 +132,84 @@ export function ansiToHtml(raw: string): string {
   return DOMPurify.sanitize(html, { ADD_ATTR: ['style'], FORBID_TAGS: ['style'] })
 }
 
-export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml: string) => void): void {
+const BARE_PATH_RE = /(?:^|[\s([{"'])((?:~\/|\/(?:home|Users|tmp|var|etc|opt|srv|mnt|workspace|app)\/)[A-Za-z0-9._\/\-+@]+(?::\d+(?::\d+)?)?)/g
+
+function linkifyPathsInNode(container: HTMLElement) {
+  if (container.dataset.featherLinkified) return
+  container.dataset.featherLinkified = '1'
+
+  // Inline <code>/abs/path:42</code>
+  for (const code of container.querySelectorAll('code')) {
+    if (code.closest('pre, a')) continue
+    const txt = (code.textContent || '').trim()
+    if (!/^(?:~\/|\/[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._\-+@]+)+)(?::\d+(?::\d+)?)?$/.test(txt)) continue
+    const res = linkTarget(txt)
+    if (res.kind !== 'file') continue
+    const a = document.createElement('a')
+    a.href = fileUrl(res.path)
+    a.className = 'inline-path-link'
+    a.setAttribute('data-local-file', res.path)
+    if (res.line) a.setAttribute('data-local-line', String(res.line))
+    code.parentNode?.insertBefore(a, code)
+    a.appendChild(code)
+  }
+
+  // Bare paths in text nodes
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  let cur: Node | null
+  while ((cur = walker.nextNode())) {
+    const parent = cur.parentElement
+    if (!parent || parent.closest('a, code, pre, script, style, .katex')) continue
+    if ((cur.nodeValue || '').includes('/')) nodes.push(cur as Text)
+  }
+  for (const textNode of nodes) {
+    const val = textNode.nodeValue || ''
+    BARE_PATH_RE.lastIndex = 0
+    let match: RegExpExecArray | null
+    let last = 0
+    let frag: DocumentFragment | null = null
+    while ((match = BARE_PATH_RE.exec(val))) {
+      const fullPath = match[1].replace(/[.,;!?)]+$/, '')
+      const start = match.index + (match[0].length - match[1].length)
+      const res = linkTarget(fullPath)
+      if (res.kind !== 'file') continue
+      if (!frag) frag = document.createDocumentFragment()
+      if (start > last) frag.appendChild(document.createTextNode(val.slice(last, start)))
+      const a = document.createElement('a')
+      a.href = fileUrl(res.path)
+      a.setAttribute('data-local-file', res.path)
+      if (res.line) a.setAttribute('data-local-line', String(res.line))
+      a.textContent = fullPath
+      frag.appendChild(a)
+      last = start + fullPath.length
+    }
+    if (frag) {
+      if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)))
+      textNode.parentNode?.replaceChild(frag, textNode)
+    }
+  }
+}
+
+export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml: string, triggerBtn: HTMLButtonElement) => void): void {
+  for (const md of root.querySelectorAll<HTMLElement>('.markdown')) {
+    addHeadingIds(md)
+    linkifyPathsInNode(md)
+  }
+  // Broken local images degrade to a clickable file link
+  for (const img of root.querySelectorAll<HTMLImageElement>('.markdown img[data-local-src]')) {
+    if (img.dataset.featherImgBound) continue
+    img.dataset.featherImgBound = '1'
+    img.addEventListener('error', () => {
+      const p = img.getAttribute('data-local-src')
+      if (!p || !img.parentNode) return
+      const a = document.createElement('a')
+      a.href = fileUrl(p)
+      a.setAttribute('data-local-file', p)
+      a.textContent = img.alt ? `${img.alt} (${p})` : p
+      img.parentNode.replaceChild(a, img)
+    })
+  }
   for (const pre of root.querySelectorAll('.markdown pre')) {
     if (pre.querySelector('.code-copy-btn')) continue
     const btn = document.createElement('button')
@@ -100,7 +241,11 @@ export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml:
       expand.textContent = '↗'
       expand.addEventListener('click', (ev) => {
         ev.stopPropagation()
-        onExpandTable(DOMPurify.sanitize(table.outerHTML, { ADD_ATTR: ['class', 'target', 'rel', 'data-local-file'], FORBID_TAGS: ['style'] }))
+        const safeTable = DOMPurify.sanitize(table.outerHTML, {
+          ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-anchor-hash'],
+          FORBID_TAGS: ['style'],
+        })
+        onExpandTable(safeTable, expand)
       })
       frame.appendChild(expand)
     }

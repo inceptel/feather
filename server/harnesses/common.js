@@ -1,6 +1,7 @@
 export function sanitizeModel(raw) {
   if (typeof raw !== 'string') return ''
   const model = raw.trim()
+  if (!model || model.startsWith('-')) return ''
   return /^[a-zA-Z0-9._/:-]{1,200}$/.test(model) ? model : ''
 }
 

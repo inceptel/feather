@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { mdToHtml } from '../md.js';
+const h = mdToHtml('# Fixes\n\n| Fix | Status |\n|---|---|\n| Drops | **live** |\n| Tabs | done |\n\n- one\n- [two](/home/user/x.md)\n\n<script>alert(1)</script>', { link: u => 'view?path=' + encodeURIComponent(u) });
+assert.match(h, /<h1>Fixes<\/h1>/);
+assert.match(h, /<table><thead><tr><th>Fix<\/th><th>Status<\/th><\/tr><\/thead><tbody><tr><td>Drops<\/td><td><strong>live<\/strong><\/td><\/tr>/);
+assert.match(h, /<li><a href="view\?path=%2Fhome%2Fuser%2Fx.md" target="_blank" rel="noopener">two<\/a><\/li>/);
+assert.ok(!h.includes('<script>'), 'script is escaped');
+assert.match(mdToHtml('a `<b>` c'), /<code>&lt;b&gt;<\/code>/);
+assert.match(mdToHtml('```\nx<y\n```'), /<pre><code>x&lt;y<\/code><\/pre>/);
+console.log('md: all passed');

@@ -1,9 +1,12 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
+import { agentNotice } from '../lib/agentNotice'
 import { extractAttachments } from '../lib/attachments'
-import { ansiToHtml, enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
-import { fileUrl } from '../lib/path'
-import { TOOL_ICONS, extractCommand, extractFilePath, extractUnifiedDiff, extractWriteContent, toolSummary } from '../lib/tools'
+import { linkTarget } from '../lib/linkTarget'
+import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
+import { fileKind, fileUrl, pageUrl } from '../lib/path'
+import { ActivityGroup, ToolBlock } from './ActivityGroup'
+import { Lightbox } from './Lightbox'
 
 function formatClock(iso?: string): string {
   if (!iso) return ''
@@ -19,65 +22,24 @@ function plainMessageText(msg: ChatMessage): string {
     .join('\n\n')
 }
 
-function ToolBlock(props: { block: ContentBlock; result?: ContentBlock }) {
-  const inp = () => props.block.input || {}
-  const pres = createMemo(() => toolSummary(props.block.name || '', inp(), props.block.intent || ''))
-  const diff = createMemo(() => extractUnifiedDiff(props.block.name || '', inp()))
-  const cmd = () => pres().name === 'Bash' ? extractCommand(inp()) : ''
-  const writeText = () => pres().name === 'Write' ? extractWriteContent(inp()) : ''
-  const fp = () => extractFilePath(inp())
-
-  const rawResult = () => {
-    const c = props.result?.content
-    if (typeof c === 'string') return c
-    if (Array.isArray(c)) return c.filter((x: any) => x?.text).map((x: any) => x.text).join('\n')
-    return ''
-  }
-
-  const icon = () => TOOL_ICONS[pres().name] || '⚙'
-  const statusMark = () => props.result?.is_error ? '✗' : props.result ? '✓' : '●'
-  const statusColor = () => props.result?.is_error ? 'var(--danger)' : props.result ? 'var(--accent)' : 'var(--warn)'
-
-  return (
-    <details class="tool-card">
-      <summary>
-        <span style={{ color: statusColor(), 'font-weight': '700', 'flex-shrink': '0' }}>{statusMark()}</span>
-        <span style={{ 'font-weight': '600', 'white-space': 'nowrap', 'flex-shrink': '0' }}>{icon()} {pres().name}</span>
-        <span style={{ color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pres().summary}</span>
-      </summary>
-      <div class="tool-body">
-        <Show when={diff()}>{(lines) => (
-          <div class="diff-box">
-            <For each={lines()}>{(l) => (
-              <div class={`diff-line ${l.kind === 'add' ? 'diff-add' : l.kind === 'del' ? 'diff-del' : l.kind === 'hunk' ? 'diff-hunk' : ''}`}>
-                {l.line || ' '}
-              </div>
-            )}</For>
-          </div>
-        )}</Show>
-        <Show when={!diff() && cmd()}>
-          <pre class="tool-pre" style={{ color: 'var(--warn)' }}>{cmd()}</pre>
-        </Show>
-        <Show when={!diff() && writeText()}>
-          <pre class="tool-pre diff-add">{fp() ? `${fp()}\n\n` : ''}{writeText().slice(0, 2500)}</pre>
-        </Show>
-        <Show when={!diff() && !cmd() && !writeText() && Object.keys(inp()).length > 0}>
-          <pre class="tool-pre" style={{ color: 'var(--text-secondary)' }}>{JSON.stringify(inp(), null, 2).slice(0, 1500)}</pre>
-        </Show>
-        <Show when={rawResult()}>
-          <div style={{ 'border-top': '1px solid var(--border)' }}>
-            <div style={{ padding: '4px 10px', 'font-size': '10px', 'font-weight': '700', 'text-transform': 'uppercase', color: props.result?.is_error ? 'var(--danger)' : 'var(--text-muted)' }}>
-              {props.result?.is_error ? 'error' : 'output'}
-            </div>
-            <div class="tool-pre" innerHTML={ansiToHtml(rawResult().slice(0, 3000) + (rawResult().length > 3000 ? '\n… (truncated)' : ''))} />
-          </div>
-        </Show>
-      </div>
-    </details>
-  )
+function isTraceOnlyMessage(msg: ChatMessage): boolean {
+  if (msg.role !== 'assistant') return false
+  const blocks = msg.content || []
+  const hasVisibleText = blocks.some(b => b.type === 'text' && b.text?.trim())
+  const hasTrace = blocks.some(b => (b.type === 'thinking' && b.thinking?.trim()) || b.type === 'tool_use')
+  return hasTrace && !hasVisibleText
 }
 
-function TextWithAttachments(props: { text: string; onLightbox: (src: string) => void; onOpenFile: (path: string) => void }) {
+type TimelineItem =
+  | { kind: 'activity'; key: string; messages: ChatMessage[] }
+  | { kind: 'message'; key: string; msg: ChatMessage }
+
+function TextWithAttachments(props: {
+  text: string
+  onLightbox: (src: string) => void
+  onPdf: (src: string, name: string) => void
+  onOpenFile: (path: string, line?: number) => void
+}) {
   const parsed = createMemo(() => extractAttachments(props.text))
   return (
     <>
@@ -88,7 +50,11 @@ function TextWithAttachments(props: { text: string; onLightbox: (src: string) =>
               onClick={() => props.onLightbox(fileUrl(imgPath))} />
           )}</For>
           <For each={parsed().files}>{(f) => (
-            <button class="chip" style={{ cursor: 'pointer' }} onClick={() => props.onOpenFile(f.path)}>
+            <button
+              class="chip"
+              style={{ cursor: 'pointer' }}
+              onClick={() => fileKind(f.path) === 'pdf' ? props.onPdf(fileUrl(f.path), f.name) : props.onOpenFile(f.path)}
+            >
               📎 {f.name}
             </button>
           )}</For>
@@ -103,20 +69,25 @@ function TextWithAttachments(props: { text: string; onLightbox: (src: string) =>
 
 export function MessageView(props: {
   sessionId: string
+  cwd?: string
   messages: ChatMessage[]
   hasMore: boolean
   loadingMore: boolean
   onLoadMore: () => void
-  onOpenFile: (path: string) => void
+  onOpenFile: (path: string, line?: number) => void
   liveStreamText?: string
   working?: boolean
+  activeToolIntent?: string | null
 }) {
   const [lightbox, setLightbox] = createSignal<string | null>(null)
-  const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
+  const [pdfModal, setPdfModal] = createSignal<{ src: string; name: string } | null>(null)
+  const [expandedTable, setExpandedTable] = createSignal<{ html: string; trigger: HTMLButtonElement | null } | null>(null)
   const [copiedId, setCopiedId] = createSignal<string | null>(null)
   const [nearBottom, setNearBottom] = createSignal(true)
   const [unseen, setUnseen] = createSignal(0)
+  const openActivity = new Map<string, boolean>()
   let scrollRef: HTMLDivElement | undefined
+  let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
   let lastCount = 0
 
@@ -130,15 +101,32 @@ export function MessageView(props: {
     return map
   })
 
-  const visibleMessages = createMemo(() =>
-    props.messages.filter(m =>
+  const timeline = createMemo<TimelineItem[]>(() => {
+    const visible = props.messages.filter(m =>
       (m.content || []).some(b =>
         (b.type === 'text' && b.text?.trim()) ||
         (b.type === 'thinking' && b.thinking?.trim()) ||
         b.type === 'tool_use',
       ),
-    ),
-  )
+    )
+    const items: TimelineItem[] = []
+    let traceBuf: ChatMessage[] = []
+    const flushTrace = () => {
+      if (!traceBuf.length) return
+      items.push({ kind: 'activity', key: `act:${traceBuf[0].uuid}`, messages: traceBuf })
+      traceBuf = []
+    }
+    for (const msg of visible) {
+      if (isTraceOnlyMessage(msg)) {
+        traceBuf.push(msg)
+      } else {
+        flushTrace()
+        items.push({ kind: 'message', key: msg.uuid, msg })
+      }
+    }
+    flushTrace()
+    return items
+  })
 
   function scrollToBottom(smooth = false) {
     if (!scrollRef) return
@@ -155,27 +143,54 @@ export function MessageView(props: {
     if (close) setUnseen(0)
   }
 
+  function closeTableModal() {
+    const trig = expandedTable()?.trigger
+    setExpandedTable(null)
+    queueMicrotask(() => trig?.focus())
+  }
+
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (expandedTable()) { e.preventDefault(); closeTableModal() }
+        else if (pdfModal()) { e.preventDefault(); setPdfModal(null) }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    onCleanup(() => window.removeEventListener('keydown', onKey))
+  })
+
+  createEffect(() => {
+    if (expandedTable()) queueMicrotask(() => tableCloseBtn?.focus())
+  })
+
   createEffect(() => {
     const sid = props.sessionId
     const count = props.messages.length
     const streamLen = (props.liveStreamText || '').length
     queueMicrotask(() => {
-      if (scrollRef) enhanceMarkdownDom(scrollRef, setExpandedTable)
+      if (scrollRef) enhanceMarkdownDom(scrollRef, (html, trigger) => setExpandedTable({ html, trigger }))
       if (sid !== lastSession) {
         lastSession = sid
         lastCount = count
+        openActivity.clear()
         scrollToBottom(false)
         return
       }
       const delta = count - lastCount
       lastCount = count
-      if (nearBottom()) {
-        scrollToBottom(false)
-      } else if (delta > 0 || streamLen > 0) {
-        if (delta > 0) setUnseen(u => u + delta)
-      }
+      if (nearBottom()) scrollToBottom(false)
+      else if (delta > 0 || streamLen > 0) { if (delta > 0) setUnseen(u => u + delta) }
     })
   })
+
+  function openResolvedPath(rawPath: string, line?: number) {
+    if (fileKind(rawPath) === 'html') {
+      window.open(pageUrl(rawPath), '_blank', 'noopener')
+      return
+    }
+    props.onOpenFile(rawPath, line)
+  }
 
   function handleClick(e: MouseEvent) {
     const target = e.target as HTMLElement | null
@@ -194,18 +209,29 @@ export function MessageView(props: {
       return
     }
     const link = target.closest('a') as HTMLAnchorElement | null
-    if (link) {
-      const localPath = link.getAttribute('data-local-file')
-      if (localPath) {
-        e.preventDefault()
-        props.onOpenFile(localPath)
-        return
-      }
-      const href = link.getAttribute('href') || ''
-      if (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/v3/api/') && !href.startsWith('/api/')) {
-        e.preventDefault()
-        props.onOpenFile(href)
-      }
+    if (!link) return
+    const anchorHash = link.getAttribute('data-anchor-hash')
+    if (anchorHash) {
+      e.preventDefault()
+      const el = scrollRef?.querySelector(`[id="${CSS.escape(anchorHash)}"]`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+    const localPath = link.getAttribute('data-local-file')
+    if (localPath) {
+      e.preventDefault()
+      const isRel = link.getAttribute('data-local-relative') === '1'
+      const resolved = isRel && props.cwd ? linkTarget(localPath, props.cwd) : null
+      const finalPath = resolved?.kind === 'file' ? resolved.path : localPath
+      const lineNum = Number(link.getAttribute('data-local-line') || '') || undefined
+      openResolvedPath(finalPath, lineNum)
+      return
+    }
+    const href = link.getAttribute('href') || ''
+    if (href.startsWith('#')) {
+      e.preventDefault()
+      const el = scrollRef?.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }
 
@@ -219,6 +245,13 @@ export function MessageView(props: {
     } catch {}
   }
 
+  function noticeFor(msg: ChatMessage) {
+    if (msg.role !== 'user') return null
+    const textBlocks = (msg.content || []).filter(b => b.type === 'text' && b.text)
+    if (!textBlocks.length) return null
+    return agentNotice(textBlocks.map(b => b.text!).join('\n'))
+  }
+
   return (
     <div class="msg-wrap">
       <div class="scroll-body" ref={scrollRef} onScroll={handleScroll}>
@@ -229,49 +262,84 @@ export function MessageView(props: {
             </button>
           </Show>
 
-          <For each={visibleMessages()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>Send a message to start the conversation.</div>}>{(msg) => (
-            <div class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
-              <For each={msg.content || []}>{(block) => (
-                <>
-                  <Show when={block.type === 'text' && block.text}>
-                    <TextWithAttachments text={block.text!} onLightbox={setLightbox} onOpenFile={props.onOpenFile} />
-                  </Show>
-                  <Show when={block.type === 'thinking' && block.thinking}>
-                    <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                      <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
-                      <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
-                        <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
-                      </div>
-                    </details>
-                  </Show>
-                  <Show when={block.type === 'tool_use'}>
-                    <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} />
-                  </Show>
-                </>
-              )}</For>
+          <For each={timeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>Send a message to start the conversation.</div>}>{(item) => {
+            if (item.kind === 'activity') {
+              return (
+                <ActivityGroup
+                  groupKey={item.key}
+                  messages={item.messages}
+                  resultsById={resultsById()}
+                  open={openActivity.get(item.key) || false}
+                  onToggle={o => openActivity.set(item.key, o)}
+                  onLightbox={setLightbox}
+                />
+              )
+            }
+            const msg = item.msg
+            const notice = noticeFor(msg)
+            if (notice) {
+              return (
+                <details class="agent-notice">
+                  <summary>
+                    <span>{notice.icon}</span>
+                    <span>{notice.label}</span>
+                    <Show when={msg.timestamp}><span class="agent-notice-time">{formatClock(msg.timestamp)}</span></Show>
+                  </summary>
+                  <div class="agent-notice-body">
+                    <div class="markdown" innerHTML={renderMarkdown(notice.body)} />
+                  </div>
+                </details>
+              )
+            }
+            return (
+              <div class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
+                <For each={msg.content || []}>{(block) => (
+                  <>
+                    <Show when={block.type === 'text' && block.text}>
+                      <TextWithAttachments
+                        text={block.text!}
+                        onLightbox={setLightbox}
+                        onPdf={(src, name) => setPdfModal({ src, name })}
+                        onOpenFile={openResolvedPath}
+                      />
+                    </Show>
+                    <Show when={block.type === 'thinking' && block.thinking}>
+                      <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
+                        <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
+                        <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
+                          <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
+                        </div>
+                      </details>
+                    </Show>
+                    <Show when={block.type === 'tool_use'}>
+                      <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} onLightbox={setLightbox} />
+                    </Show>
+                  </>
+                )}</For>
 
-              <Show when={msg.role === 'user' || plainMessageText(msg)}>
-                <div class="msg-meta">
-                  <Show when={msg.timestamp}><span>{formatClock(msg.timestamp)}</span></Show>
-                  <Show when={msg.role === 'user' && msg.delivery}>
-                    <span
-                      title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
-                      style={{ color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
-                    >
-                      {msg.delivery === 'delivered' ? '✓✓' : '✓'}
-                    </span>
-                  </Show>
-                  <Show when={plainMessageText(msg)}>
-                    <span class="msg-actions">
-                      <button class="msg-act-btn" title="Copy message" onClick={() => void copyMessage(msg)}>
-                        {copiedId() === msg.uuid ? 'Copied' : 'Copy'}
-                      </button>
-                    </span>
-                  </Show>
-                </div>
-              </Show>
-            </div>
-          )}</For>
+                <Show when={msg.role === 'user' || plainMessageText(msg)}>
+                  <div class="msg-meta">
+                    <Show when={msg.timestamp}><span>{formatClock(msg.timestamp)}</span></Show>
+                    <Show when={msg.role === 'user' && msg.delivery}>
+                      <span
+                        title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
+                        style={{ color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
+                      >
+                        {msg.delivery === 'delivered' ? '✓✓' : '✓'}
+                      </span>
+                    </Show>
+                    <Show when={plainMessageText(msg)}>
+                      <span class="msg-actions">
+                        <button class="msg-act-btn" title="Copy message" onClick={() => void copyMessage(msg)}>
+                          {copiedId() === msg.uuid ? 'Copied' : 'Copy'}
+                        </button>
+                      </span>
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            )
+          }}</For>
 
           <Show when={props.liveStreamText}>
             <div class="msg-assistant">
@@ -282,7 +350,7 @@ export function MessageView(props: {
           <Show when={props.working && !props.liveStreamText}>
             <div class="working-pill" aria-label="Agent working">
               <span class="working-dot" /><span class="working-dot" /><span class="working-dot" />
-              <span>Working…</span>
+              <span>{props.activeToolIntent ? `${props.activeToolIntent}…` : 'Working…'}</span>
             </div>
           </Show>
         </div>
@@ -294,20 +362,37 @@ export function MessageView(props: {
         </button>
       </Show>
 
-      <Show when={expandedTable()}>{(html) => (
+      <Show when={expandedTable()}>{(modal) => (
         <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
           <div class="md-table-modal-bar">
             <span>Table</span>
-            <button class="btn btn-ghost" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setExpandedTable(null)}>×</button>
+            <button
+              ref={tableCloseBtn}
+              class="btn btn-ghost"
+              aria-label="Close expanded table"
+              style={{ 'font-size': '20px', padding: '2px 10px' }}
+              onClick={closeTableModal}
+            >×</button>
           </div>
-          <div class="md-table-modal-body" onClick={handleClick} innerHTML={html()} />
+          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal().html} />
+        </div>
+      )}</Show>
+
+      <Show when={pdfModal()}>{(pdf) => (
+        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label={pdf().name}>
+          <div class="md-table-modal-bar">
+            <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pdf().name}</span>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <a class="btn" href={pdf().src} target="_blank" rel="noopener">Open ↗</a>
+              <button class="btn btn-ghost" aria-label="Close PDF" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setPdfModal(null)}>×</button>
+            </div>
+          </div>
+          <iframe src={pdf().src} style={{ flex: '1', border: 'none', width: '100%' }} />
         </div>
       )}</Show>
 
       <Show when={lightbox()}>{(src) => (
-        <div class="modal-backdrop" onClick={() => setLightbox(null)}>
-          <img src={src()} style={{ 'max-width': '95vw', 'max-height': '90vh', 'border-radius': '10px' }} />
-        </div>
+        <Lightbox src={src()} onClose={() => setLightbox(null)} />
       )}</Show>
     </div>
   )

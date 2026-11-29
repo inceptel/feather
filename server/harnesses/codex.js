@@ -4,7 +4,15 @@ import { launchInTmux, shellQuote } from '../tmux.js'
 import { isBootstrapPrompt, isInternalSidecarText, sanitizeModel } from './common.js'
 
 const CODEX_HEAD_BYTES = 256 * 1024
-const CODEX_META_PREFIXES = ['<environment_context>', '<permissions instructions>', '<skills_instructions>', '<user_instructions>']
+const CODEX_META_PREFIXES = [
+  '<environment_context>',
+  '<permissions instructions>',
+  '<skills_instructions>',
+  '<user_instructions>',
+  '# AGENTS.md instructions for ',
+  '<recommended_plugins>',
+]
+const FEATHER_IDENTITY_RE = /\[Feather chat ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]/i
 
 function ensureCodexTrust(cwd, home) {
   if (!cwd) return
@@ -94,33 +102,61 @@ function findCodexPath(sessionId, entry, config) {
 
 const claimedRollouts = new Set()
 
-function adoptCodexRollout({ id, before, cwd, config, onAdopted }) {
+export function releaseClaimedRollout(uuid) {
+  if (uuid) claimedRollouts.delete(uuid)
+}
+
+export function extractCodexDeveloperIdentity(buf) {
+  const str = Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || '')
+  for (const line of str.split('\n')) {
+    if (!line || !line.includes('developer')) continue
+    try {
+      const d = JSON.parse(line)
+      if (d.type !== 'response_item' || d.payload?.type !== 'message' || d.payload.role !== 'developer') continue
+      const text = codexExtractText(d.payload.content)
+      const m = FEATHER_IDENTITY_RE.exec(text)
+      if (m) return m[1]
+    } catch {}
+  }
+  return null
+}
+
+function readHeadBytes(fpath) {
+  const fd = fs.openSync(fpath, 'r')
+  try {
+    const buf = Buffer.alloc(Math.min(CODEX_HEAD_BYTES, fs.fstatSync(fd).size))
+    fs.readSync(fd, buf, 0, buf.length, 0)
+    return buf
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+export function matchCodexRolloutByIdentity(freshFiles, id, readHead = readHeadBytes) {
+  const matches = []
+  for (const f of freshFiles) {
+    try {
+      const ownerId = extractCodexDeveloperIdentity(readHead(f.fpath))
+      if (ownerId && ownerId.toLowerCase() === String(id).toLowerCase()) matches.push(f)
+    } catch {}
+  }
+  // Strict: never fall back to cwd matching or pick arbitrarily among ambiguous matches.
+  return matches.length === 1 ? matches[0] : null
+}
+
+function adoptCodexRollout({ id, before, config, onAdopted, shouldContinue = () => true }) {
   let attempts = 0
   const tick = () => {
+    if (!shouldContinue()) return
     attempts++
     const fresh = listCodexFiles(config).filter(f => !before.has(f.uuid) && !claimedRollouts.has(f.uuid))
-    let exact = null
-    const cwdMatches = []
-    for (const f of fresh) {
-      try {
-        const fd = fs.openSync(f.fpath, 'r')
-        const buf = Buffer.alloc(Math.min(CODEX_HEAD_BYTES, fs.fstatSync(fd).size))
-        fs.readSync(fd, buf, 0, buf.length, 0)
-        fs.closeSync(fd)
-        const text = buf.toString('utf8')
-        if (text.includes(`Session ID: ${id}`)) { exact = f; break }
-        if (!cwd) { cwdMatches.push(f); continue }
-        const tc = extractCwd(buf)
-        if (tc === cwd || (tc && fs.realpathSync(tc) === fs.realpathSync(cwd))) cwdMatches.push(f)
-      } catch {}
-    }
-    const chosen = exact || (cwdMatches.length ? cwdMatches.sort((a, b) => b.mtimeMs - a.mtimeMs)[0] : null)
+    const chosen = matchCodexRolloutByIdentity(fresh, id)
     if (chosen) {
       claimedRollouts.add(chosen.uuid)
       onAdopted?.(id, chosen.uuid, chosen.fpath)
       return
     }
-    if (attempts < 300) {
+    if (attempts < 300 && shouldContinue()) {
       const t = setTimeout(tick, attempts < 20 ? 500 : 2000)
       t.unref?.()
     }
@@ -141,7 +177,7 @@ export default {
     return findCodexPath(sessionId, entry, config)
   },
 
-  spawn({ id, cwd, model, systemPrompt, bridgeEnv, config, onAdopted }) {
+  spawn({ id, cwd, model, systemPrompt, bridgeEnv, config, onAdopted, shouldContinue }) {
     ensureCodexTrust(cwd, config.home)
     const before = new Set(listCodexFiles(config).map(f => f.uuid))
     const m = sanitizeModel(model)
@@ -154,7 +190,7 @@ export default {
       '--dangerously-bypass-approvals-and-sandbox',
     ].filter(Boolean).join(' ')
     launchInTmux(id, `${bridgeEnv} ${args}`.trim(), cwd || config.home, { home: config.home })
-    adoptCodexRollout({ id, before, cwd, config, onAdopted })
+    adoptCodexRollout({ id, before, config, onAdopted, shouldContinue })
   },
 
   resume({ id, entry, cwd, model, systemPrompt, bridgeEnv, config }) {

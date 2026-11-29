@@ -4,7 +4,7 @@ export function createKeyedLock() {
   return function withLock(key, fn) {
     const prev = tails.get(key) || Promise.resolve()
     const run = prev.catch(() => {}).then(fn)
-    const tracked = run.finally(() => { if (tails.get(key) === tracked) tails.delete(key) })
+    const tracked = run.then(() => {}, () => {}).finally(() => { if (tails.get(key) === tracked) tails.delete(key) })
     tails.set(key, tracked)
     return run
   }

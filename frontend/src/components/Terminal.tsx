@@ -9,7 +9,7 @@ function ensureInit() {
   return wasmReady
 }
 
-export function Terminal(props: { sessionId: string; onDisconnected?: () => void }) {
+export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let ws: WebSocket | null = null
   let term: GhosttyTerm | null = null
@@ -24,7 +24,7 @@ export function Terminal(props: { sessionId: string; onDisconnected?: () => void
     fitAddon = null
   }
 
-  async function connect(sid: string) {
+  async function connect(targetUrl: string) {
     const myGen = ++gen
     disconnect()
     await ensureInit()
@@ -54,7 +54,7 @@ export function Terminal(props: { sessionId: string; onDisconnected?: () => void
       } catch {}
     }
 
-    ws = new WebSocket(wsUrl(`/api/terminal?session=${encodeURIComponent(sid)}`))
+    ws = new WebSocket(wsUrl(targetUrl))
     ws.onopen = () => { sendResize(); term?.focus() }
     ws.onmessage = e => { if (typeof e.data === 'string') term?.write(e.data) }
     ws.onclose = (ev) => {
@@ -73,8 +73,13 @@ export function Terminal(props: { sessionId: string; onDisconnected?: () => void
   }
 
   createEffect(() => {
+    const mode = props.mode || 'session'
+    if (mode === 'shell') {
+      void connect('/api/shell')
+      return
+    }
     const sid = props.sessionId
-    if (sid) void connect(sid)
+    if (sid) void connect(`/api/terminal?session=${encodeURIComponent(sid)}`)
     else disconnect()
   })
 
@@ -85,13 +90,22 @@ export function Terminal(props: { sessionId: string; onDisconnected?: () => void
   })
 
   const quick = [
-    { label: 'Ctrl+C', key: 'C-c' },
-    { label: 'Esc', key: 'Escape' },
-    { label: 'Tab', key: 'Tab' },
-    { label: '↑', key: 'Up' },
-    { label: '↓', key: 'Down' },
-    { label: 'Enter', key: 'Enter' },
+    { label: 'Ctrl+C', key: 'C-c', raw: '\x03' },
+    { label: 'Esc', key: 'Escape', raw: '\x1b' },
+    { label: 'Tab', key: 'Tab', raw: '\t' },
+    { label: '↑', key: 'Up', raw: '\x1b[A' },
+    { label: '↓', key: 'Down', raw: '\x1b[B' },
+    { label: 'Enter', key: 'Enter', raw: '\r' },
   ]
+
+  function pressQuick(q: typeof quick[number]) {
+    if ((props.mode || 'session') === 'shell') {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(q.raw)
+    } else if (props.sessionId) {
+      void sendKeys(props.sessionId, [q.key]).catch(() => {})
+    }
+    term?.focus()
+  }
 
   return (
     <div class="terminal-wrap">
@@ -105,7 +119,7 @@ export function Terminal(props: { sessionId: string; onDisconnected?: () => void
       />
       <div class="terminal-keys">
         {quick.map(q => (
-          <button class="btn" onClick={() => { void sendKeys(props.sessionId, [q.key]).catch(() => {}); term?.focus() }}>{q.label}</button>
+          <button class="btn" onClick={() => pressQuick(q)}>{q.label}</button>
         ))}
       </div>
     </div>

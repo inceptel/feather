@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, pause, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
-import { sanitizeModel } from './common.js'
+import { isInternalSidecarText, sanitizeModel } from './common.js'
 
 const INSTRUCTIONS_MARKER = '[Feather session instructions]'
 const READY_REPLY = 'FEATHER_READY'
@@ -31,9 +31,10 @@ function agyConversationFromLog(text) {
   return m ? m[1] : null
 }
 
-function adoptAgyConversation({ id, logFile, config, onAdopted }) {
+function adoptAgyConversation({ id, logFile, config, onAdopted, shouldContinue = () => true }) {
   let attempts = 0
   const tick = () => {
+    if (!shouldContinue()) return
     attempts++
     let uuid = null
     try { uuid = agyConversationFromLog(fs.readFileSync(logFile, 'utf8')) } catch {}
@@ -43,7 +44,7 @@ function adoptAgyConversation({ id, logFile, config, onAdopted }) {
       onAdopted?.(id, uuid, fpath)
       return
     }
-    if (attempts < 300) {
+    if (attempts < 300 && shouldContinue()) {
       const t = setTimeout(tick, attempts < 20 ? 500 : 2000)
       t.unref?.()
     }
@@ -52,7 +53,7 @@ function adoptAgyConversation({ id, logFile, config, onAdopted }) {
   t.unref?.()
 }
 
-function launchAgy({ id, entry, cwd, model, systemPrompt, bridgeEnv, config, onAdopted }) {
+function launchAgy({ id, entry, cwd, model, systemPrompt, bridgeEnv, config, onAdopted, shouldContinue }) {
   const agyUuid = entry?.externalId || entry?.agyUuid || ''
   const sessionDir = path.join(config.harness.agySessionsDir, id)
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
@@ -76,7 +77,7 @@ function launchAgy({ id, entry, cwd, model, systemPrompt, bridgeEnv, config, onA
     instructionsFile ? `-i "$(cat ${shellQuote(instructionsFile)})"` : '',
   ].filter(Boolean).join(' ')
   launchInTmux(id, `${bridgeEnv} ${args}`.trim(), cwd || config.home, { home: config.home })
-  if (!agyUuid) adoptAgyConversation({ id, logFile, config, onAdopted })
+  if (!agyUuid) adoptAgyConversation({ id, logFile, config, onAdopted, shouldContinue })
 }
 
 export function isAgyReadyInTranscript(fpath) {
@@ -144,7 +145,7 @@ export default {
       const base = { uuid: `agy:${d.step_index}`, timestamp: d.created_at }
       if (d.type === 'USER_INPUT') {
         const text = agyUserText(d.content)
-        if (!text || agyIsInstructions(text)) return null
+        if (!text || agyIsInstructions(text) || isInternalSidecarText(text)) return null
         return { ...base, role: 'user', content: [{ type: 'text', text }] }
       }
       if (d.type === 'PLANNER_RESPONSE') {

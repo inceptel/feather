@@ -1,9 +1,40 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { httpError } from '../config.js'
 import { launchInTmux, shellQuote } from '../tmux.js'
 import { isInternalSidecarText, sanitizeModel } from './common.js'
 
 const OMP_VISIBLE_ROLES = new Set(['user', 'assistant', 'toolResult'])
+const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+const PROVIDER_CREDENTIAL_ENV = Object.freeze([
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'FOUNDRY_BASE_URL', 'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'OPENAI_API_KEY',
+  'GEMINI_API_KEY', 'COPILOT_GITHUB_TOKEN', 'AZURE_OPENAI_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY',
+  'XAI_API_KEY', 'OPENROUTER_API_KEY', 'KILO_API_KEY', 'MISTRAL_API_KEY', 'ZAI_API_KEY',
+  'UMANS_AI_CODING_PLAN_API_KEY', 'ABLITERATION_API_KEY', 'MINIMAX_API_KEY', 'OPENCODE_API_KEY',
+  'CURSOR_ACCESS_TOKEN', 'CLINE_API_KEY', 'AI_GATEWAY_API_KEY', 'WAFER_SERVERLESS_API_KEY',
+  'YOLO_AUTO_API_KEY', 'AWS_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN',
+  'GOOGLE_APPLICATION_CREDENTIALS', 'OMP_AUTH_BROKER_URL', 'OMP_AUTH_BROKER_TOKEN',
+  'OMP_AUTH_BROKER_ACCOUNT_POOL_FILE', 'OMP_PROFILE', 'FEATHER_OPENAI_API_KEY', 'FEATHER_ANTHROPIC_API_KEY',
+])
+
+export const OMP_GATEWAY_COMMAND = `env ${PROVIDER_CREDENTIAL_ENV.map(name => `-u ${name}`).join(' ')} omp`
+
+export function ompGatewayModelsConfig({ model = '', baseUrl, tokenCommand }) {
+  const providers = new Set(['anthropic', 'openai-codex'])
+  const selected = model.includes('/') ? model.slice(0, model.indexOf('/')) : ''
+  if (selected) providers.add(selected)
+  const lines = ['providers:']
+  for (const p of providers) {
+    lines.push(
+      `  ${JSON.stringify(p)}:`,
+      `    baseUrl: ${JSON.stringify(baseUrl)}`,
+      `    apiKey: ${JSON.stringify(tokenCommand)}`,
+      '    transport: pi-native',
+    )
+  }
+  return `${lines.join('\n')}\n`
+}
 
 function findOmpPath(sessionId, config) {
   const dir = path.join(config.harness.ompSessionsDir, sessionId)
@@ -52,21 +83,31 @@ function extractTitle(buf) {
   return null
 }
 
-function buildOmpCommand({ id, cwd, model, promptFile, bridgeEnv, config, resumeId = null }) {
+export function buildOmpCommand({ id, model, promptFile, bridgeEnv, config, resumeId = null }) {
   const sessionDir = path.join(config.harness.ompSessionsDir, id)
+  const agentDir = path.join(config.harness.ompAgentDirsDir, id)
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
+  fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 })
   const chosenModel = sanitizeModel(model) || sanitizeModel(config.ompModel)
-  const thinking = config.ompThinking || 'medium'
+  const thinking = OMP_THINKING_LEVELS.has(config.ompThinking) ? config.ompThinking : 'medium'
+  const cfgFile = path.join(config.appDir, 'omp-feather.yml')
+  const useGateway = Boolean(config.ompAuthGatewayUrl && config.ompAuthGatewayTokenFile && fs.existsSync(config.ompAuthGatewayTokenFile))
+  if (useGateway) {
+    const tokenCommand = `!cat ${shellQuote(config.ompAuthGatewayTokenFile)}`
+    fs.writeFileSync(path.join(agentDir, 'models.yml'), ompGatewayModelsConfig({ model: chosenModel, baseUrl: config.ompAuthGatewayUrl, tokenCommand }), { mode: 0o600 })
+  }
+  const binary = useGateway ? OMP_GATEWAY_COMMAND : 'omp'
   const args = [
-    'omp',
+    binary,
     chosenModel ? `--model ${shellQuote(chosenModel)}` : '',
     thinking ? `--thinking ${shellQuote(thinking)}` : '',
     resumeId ? `--resume ${shellQuote(resumeId)}` : '',
     promptFile ? `--append-system-prompt ${shellQuote(promptFile)}` : '',
+    fs.existsSync(cfgFile) ? `--config ${shellQuote(cfgFile)}` : '',
     `--session-dir ${shellQuote(sessionDir)}`,
     '--allow-home',
   ].filter(Boolean).join(' ')
-  return `${bridgeEnv} ${args}`.trim()
+  return `PI_CODING_AGENT_DIR=${shellQuote(agentDir)} ${bridgeEnv} ${args}`.trim()
 }
 
 export default {
@@ -81,16 +122,19 @@ export default {
   },
 
   spawn({ id, cwd, model, promptFile, bridgeEnv, config }) {
-    const cmd = buildOmpCommand({ id, cwd, model, promptFile, bridgeEnv, config })
+    const cmd = buildOmpCommand({ id, model, promptFile, bridgeEnv, config })
     launchInTmux(id, cmd, cwd || config.home, { home: config.home })
   },
 
-  resume({ id, cwd, model, promptFile, bridgeEnv, config }) {
+  resume({ id, cwd, model, promptFile, bridgeEnv, config, launchImpl = launchInTmux }) {
     const fpath = findOmpPath(id, config)
     const head = fpath ? readOmpHead(fpath) : null
     const hdr = head ? parseSessionHeader(head) : { ompId: null, cwd: '' }
-    const cmd = buildOmpCommand({ id, cwd: cwd || hdr.cwd, model, promptFile, bridgeEnv, config, resumeId: hdr.ompId })
-    launchInTmux(id, cmd, cwd || hdr.cwd || config.home, { home: config.home })
+    if (!hdr.ompId) {
+      throw httpError(500, `OMP session header missing for ${id}; refusing to launch a blank session`)
+    }
+    const cmd = buildOmpCommand({ id, model, promptFile, bridgeEnv, config, resumeId: hdr.ompId })
+    launchImpl(id, cmd, cwd || hdr.cwd || config.home, { home: config.home })
   },
 
   parseLine(line) {
@@ -105,7 +149,7 @@ export default {
           : typeof msg.content === 'string' ? msg.content : ''
         return {
           uuid: d.id, role: 'assistant', timestamp: ts,
-          content: [{ type: 'tool_result', tool_use_id: msg.toolCallId, name: msg.toolName, content: text, is_error: !!msg.isError }],
+          content: [{ type: 'tool_result', tool_use_id: msg.toolCallId, name: msg.toolName, content: text, is_error: !!msg.isError, ...(msg.details !== undefined ? { details: msg.details } : {}) }],
         }
       }
       const c = msg.content

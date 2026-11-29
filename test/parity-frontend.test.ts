@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { agentNotice } from '../frontend/src/lib/agentNotice.ts'
+import { createSpinGestureDetector } from '../frontend/src/lib/spinGesture.ts'
+import { appBasePath, appUrl, localFilePath, localFileUrl } from '../frontend/src/lib/path.ts'
+import { linkTarget } from '../frontend/src/lib/linkTarget.ts'
+import { MediaHttpError, isRetryableVoiceMemo, isTransientMediaError, retryMediaOperation } from '../frontend/src/lib/mediaRetry.ts'
+import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
+import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/lib/tools.ts'
+
+test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
+  assert.equal(agentNotice('Hello there'), null)
+  assert.match(agentNotice('[feather-sidecar grp 3 codex] "hi"')?.label || '', /Sidecar · codex #3/)
+  assert.equal(agentNotice('[Feather autopilot · iteration 4]\nContinue')?.label, 'Autopilot · iteration 4')
+  assert.equal(agentNotice('<feather-ralph-callback iteration="2">go</feather-ralph-callback>')?.label, 'Ralph · iteration 2')
+  assert.equal(agentNotice('This session is being continued from a previous conversation...')?.label, 'Compacted')
+  assert.equal(agentNotice('<pasted_content id="1">\nYou are a Feather sidecar peer.\n</pasted_content id="1">')?.label, 'Agent setup')
+})
+
+test('spinGesture calibrates noise floor and triggers only on sustained spin/toss', () => {
+  const det = createSpinGestureDetector()
+  assert.equal(det.sample({ timestamp: 0, alpha: 10, beta: 0, gamma: 0 }).status, 'calibrating')
+  assert.equal(det.sample({ timestamp: 850, alpha: 10, beta: 0, gamma: 0 }).status, 'armed')
+  // Mild wobble must NOT trigger
+  assert.equal(det.sample({ timestamp: 950, alpha: 200, beta: 0, gamma: 0 }).triggered, false)
+  // Fast spin > 720 deg and >= 520 dps over >= 4 active samples triggers!
+  let res = det.getState()
+  for (let i = 1; i <= 12; i++) {
+    res = det.sample({ timestamp: 1000 + i * 100, alpha: 900, beta: 0, gamma: 0 })
+  }
+  assert.equal(res.triggered, true)
+  assert.equal(res.status, 'triggered')
+})
+
+test('path & linkTarget handle arbitrary mount prefixes, %20 decoding, sandbox:, :line, and block XSS schemes', () => {
+  assert.equal(appBasePath('/feather2/'), '/feather2')
+  assert.equal(appUrl('/api/sessions', '/canary-preview/'), '/canary-preview/api/sessions')
+  assert.equal(localFilePath('/uploads/pic.png', '/v3/'), null)
+  assert.equal(localFilePath('/assets/app.js', '/v3/'), null)
+  assert.equal(localFilePath('/home/user/my%20file.png', '/v3/'), '/home/user/my file.png')
+  assert.equal(localFileUrl('/home/user/my%20file.png', '/v3/'), '/v3/api/file?path=%2Fhome%2Fuser%2Fmy%20file.png')
+
+  assert.equal(linkTarget('javascript:alert(1)').kind, 'invalid')
+  assert.equal(linkTarget('javascript%3Aalert(1)').kind, 'invalid')
+  assert.equal(linkTarget('/api/file?path=javascript%3Aalert(1)').kind, 'invalid')
+  assert.equal(linkTarget('file://evil.host/etc/passwd').kind, 'invalid')
+  assert.deepEqual(linkTarget('sandbox:/home/user/a.ts:42'), { kind: 'file', path: '/home/user/a.ts', line: 42, fragment: '' })
+  assert.deepEqual(linkTarget('src/app.ts#L18', '/home/user/proj'), { kind: 'file', path: '/home/user/proj/src/app.ts', line: 18, fragment: 'L18' })
+  assert.deepEqual(linkTarget('#section-2'), { kind: 'anchor', hash: 'section-2' })
+})
+
+test('mediaRetry classifies transient errors, retries 3x, and validates voice memo bounds', async () => {
+  assert.equal(isTransientMediaError(new MediaHttpError(503)), true)
+  assert.equal(isTransientMediaError(new MediaHttpError(429)), true)
+  assert.equal(isTransientMediaError(new MediaHttpError(400)), false)
+  let n = 0
+  const out = await retryMediaOperation(async () => {
+    n++
+    if (n < 3) throw new MediaHttpError(502)
+    return 'ok'
+  }, { sleep: async () => {} })
+  assert.equal(out, 'ok')
+  assert.equal(n, 3)
+  assert.equal(isRetryableVoiceMemo({ status: 'failed', blob: { size: 500 } }), false)
+  assert.equal(isRetryableVoiceMemo({ status: 'failed', blob: { size: 5000 } }), true)
+})
+
+test('tools.ts is __proto__-safe and handles view_image, codemode exec, weather, and toolIntentStatus', () => {
+  assert.equal(canonicalToolName('__proto__'), '__proto__')
+  assert.equal(canonicalToolName('toString'), 'toString')
+  assert.equal(toolImagePath('view_image', { path: '/tmp/shot.png' }), '/tmp/shot.png')
+  assert.equal(toolSummary('web.run', { weather: [{ location: 'NYC' }] }).summary, 'Weather · NYC')
+  assert.equal(toolSummary('exec', { code: 'tools.exec_command({"cmd":"ls -la"})' }).name, 'Bash')
+
+  const st1 = deriveToolIntentState([
+    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
+    { uuid: '2', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', intent: 'Running tests', input: {} }] },
+  ])
+  assert.deepEqual(st1, { status: 'Running tests', working: true })
+  const st2 = deriveToolIntentState([
+    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
+    { uuid: '2', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }] },
+  ])
+  assert.deepEqual(st2, { status: '', working: false })
+})

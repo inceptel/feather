@@ -1,22 +1,21 @@
 import { createTwoFilesPatch } from 'diff'
 
 // Unified tool normalization across Claude, Codex, OMP, and Antigravity (agy).
-const ALIASES: Record<string, string> = {
-  // Claude / OMP
+// Null-prototype maps prevent prototype lookup bugs for names like "__proto__" or "toString".
+const ALIASES: Record<string, string> = Object.assign(Object.create(null), {
   read: 'Read', write: 'Write', edit: 'Edit', bash: 'Bash', grep: 'Grep', glob: 'Glob', find: 'Glob',
   task: 'Agent', agent: 'Agent', webfetch: 'WebFetch', fetch: 'WebFetch', websearch: 'WebSearch',
-  // Codex
   exec_command: 'Bash', exec: 'Bash', apply_patch: 'Patch', write_stdin: 'Input', web_search: 'WebSearch',
-  // Antigravity (agy)
+  view_image: 'Image', ipython: 'IPython', rlm: 'Eval', run: 'Web',
   read_file: 'Read', write_file: 'Write', edit_file: 'Edit', run_command: 'Bash',
   search_web: 'WebSearch', invoke_subagent: 'Agent', update_steps: 'Steps',
   ask_question: 'Ask', manage_task: 'Task', schedule: 'Schedule',
-}
+})
 
-export const TOOL_ICONS: Record<string, string> = {
+export const TOOL_ICONS: Record<string, string> = Object.assign(Object.create(null), {
   Read: '📄', Write: '✏️', Edit: '✂️', Patch: '✂️', Bash: '⚡', Grep: '🔍',
-  Glob: '🗂️', WebFetch: '🌐', WebSearch: '🔎', Agent: '🤖', Steps: '☰', Input: '↵',
-}
+  Glob: '🗂️', WebFetch: '🌐', WebSearch: '🔎', Web: '🌐', Agent: '🤖', Steps: '☰', Input: '↵', Image: '🖼️', IPython: '🐍', Eval: 'λ',
+})
 
 function str(v: unknown): string { return typeof v === 'string' ? v : '' }
 
@@ -34,10 +33,46 @@ export function extractCommand(inp: Record<string, any>): string {
   return str(inp?.command) || str(inp?.cmd) || str(inp?.CommandLine) || str(inp?.raw) || ''
 }
 
+export function toolImagePath(rawName: string, inp: Record<string, any> = {}): string | null {
+  if (canonicalToolName(rawName) !== 'Image') return null
+  const p = extractFilePath(inp) || str(inp?.image_path) || str(inp?.file)
+  return p && (p.startsWith('/') || p.startsWith('~/')) ? p : null
+}
+
+function escapeControl(s: string): string {
+  return s.replace(/\x03/g, '^C').replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t')
+}
+
+function summarizeWebRun(inp: Record<string, any>): string {
+  if (Array.isArray(inp?.search_query) && inp.search_query.length) {
+    return `Search · ${inp.search_query.map((q: any) => q?.q || q).filter(Boolean).join(', ')}`
+  }
+  if (Array.isArray(inp?.image_query) && inp.image_query.length) {
+    return `Images · ${inp.image_query.map((q: any) => q?.q || q).filter(Boolean).join(', ')}`
+  }
+  if (Array.isArray(inp?.weather) && inp.weather.length) {
+    return `Weather · ${inp.weather.map((w: any) => w?.location || w).filter(Boolean).join(', ')}`
+  }
+  if (Array.isArray(inp?.finance) && inp.finance.length) {
+    return `Finance · ${inp.finance.map((f: any) => f?.ticker || f).filter(Boolean).join(', ')}`
+  }
+  if (Array.isArray(inp?.open) && inp.open.length) {
+    return `Open · ${inp.open.map((o: any) => o?.ref_id || o?.url || o).filter(Boolean).join(', ')}`
+  }
+  return str(inp?.q) || str(inp?.query) || str(inp?.url) || 'Web'
+}
+
 export function toolSummary(rawName: string, inp: Record<string, any> = {}, intent = ''): { name: string; summary: string } {
+  // Unwrap Codex nested codemode exec(`tools.exec_command({...})`)
+  if (String(rawName).toLowerCase() === 'exec' && typeof inp?.code === 'string') {
+    const m = inp.code.match(/tools\.([a-zA-Z0-9_]+)\s*\(\s*(\{[\s\S]*\})\s*\)/)
+    if (m) {
+      try { return toolSummary(m[1], JSON.parse(m[2]), intent) } catch {}
+    }
+  }
   const name = canonicalToolName(rawName)
-  if (intent.trim()) return { name, summary: intent.trim() }
-  if (str(inp?.toolSummary)) return { name, summary: str(inp.toolSummary) }
+  const explicitIntent = intent.trim() || str(inp?.i).trim() || str(inp?.toolSummary).trim()
+  if (explicitIntent) return { name, summary: explicitIntent }
   const fp = extractFilePath(inp)
   const short = fp ? fp.split('/').slice(-2).join('/') : ''
 
@@ -49,14 +84,23 @@ export function toolSummary(rawName: string, inp: Record<string, any> = {}, inte
     case 'Write':
     case 'Edit':
       return { name, summary: short || `${name} file` }
+    case 'Image':
+      return { name, summary: short || 'Viewing image' }
     case 'Bash': {
       const cmd = extractCommand(inp).split('\n')[0]
       return { name, summary: cmd.length > 72 ? `${cmd.slice(0, 72)}…` : cmd || 'Running command' }
     }
+    case 'Input': {
+      const chars = escapeControl(str(inp?.chars) || str(inp?.input))
+      const sid = inp?.session_id != null ? `#${inp.session_id} ` : ''
+      return { name, summary: `${sid}${chars.slice(0, 60)}` || 'Sending input' }
+    }
     case 'Patch': {
       const raw = str(inp?.raw) || str(inp?.input) || str(inp?.patch)
-      const file = raw.match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/m)?.[1]
-      return { name, summary: file ? file.split('/').slice(-2).join('/') : 'Applying patch' }
+      const files = [...raw.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(m => m[1])
+      if (files.length === 1) return { name, summary: files[0].split('/').slice(-2).join('/') }
+      if (files.length > 1) return { name, summary: `${files[0].split('/').slice(-2).join('/')} +${files.length - 1}` }
+      return { name, summary: 'Applying patch' }
     }
     case 'Grep':
     case 'Glob':
@@ -65,6 +109,8 @@ export function toolSummary(rawName: string, inp: Record<string, any> = {}, inte
       return { name, summary: str(inp?.query) || 'Web search' }
     case 'WebFetch':
       return { name, summary: str(inp?.url) || 'Fetching URL' }
+    case 'Web':
+      return { name, summary: summarizeWebRun(inp).slice(0, 80) }
     case 'Agent':
       return { name, summary: str(inp?.Role) || str(inp?.description) || str(inp?.subagent_type) || 'Subagent' }
     case 'Steps': {
@@ -75,16 +121,57 @@ export function toolSummary(rawName: string, inp: Record<string, any> = {}, inte
     }
     default: {
       const first = ['description', 'title', 'query', 'url', 'path', 'Path', 'Prompt'].map(k => str(inp?.[k])).find(Boolean)
-      return { name, summary: first ? first.slice(0, 72) : '' }
+      if (first) return { name, summary: first.slice(0, 72) }
+      const kv = Object.entries(inp || {})
+        .filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+        .slice(0, 2)
+        .map(([k, v]) => `${k}=${String(v).slice(0, 30)}`)
+        .join(', ')
+      return { name, summary: kv }
     }
   }
+}
+
+export function activityDescription(rawName: string, inp: Record<string, any> = {}, intent = ''): string {
+  const { name, summary } = toolSummary(rawName, inp, intent)
+  if (intent.trim() || str(inp?.i).trim()) return summary
+  switch (name) {
+    case 'Read': return summary ? `Reading ${summary}` : 'Reading file'
+    case 'Edit': case 'Patch': return summary ? `Editing ${summary}` : 'Editing file'
+    case 'Write': return summary ? `Writing ${summary}` : 'Writing file'
+    case 'Bash': return summary ? `Running ${summary}` : 'Running command'
+    case 'Grep': case 'Glob': return summary ? `Searching ${summary}` : 'Searching'
+    case 'WebSearch': return summary ? `Searching ${summary}` : 'Searching web'
+    case 'WebFetch': return summary ? `Fetching ${summary}` : 'Fetching page'
+    default: return summary ? `${name}: ${summary}` : name
+  }
+}
+
+export function toolOutputDisplay(result: any): { text: string; images: Array<{ mediaType: string; data: string }> } {
+  const images: Array<{ mediaType: string; data: string }> = []
+  if (typeof result?.details?.displayContent?.text === 'string') {
+    return { text: result.details.displayContent.text, images }
+  }
+  const c = result?.content
+  if (typeof c === 'string') return { text: c, images }
+  if (Array.isArray(c)) {
+    const texts: string[] = []
+    for (const part of c) {
+      if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
+        images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
+      } else if (typeof part?.text === 'string') {
+        texts.push(part.text)
+      }
+    }
+    return { text: texts.join('\n'), images }
+  }
+  return { text: '', images }
 }
 
 export type DiffLine = { line: string; kind: 'hunk' | 'add' | 'del' | 'ctx' }
 
 export function extractUnifiedDiff(rawName: string, inp: Record<string, any> = {}): DiffLine[] | null {
   const name = canonicalToolName(rawName)
-  // Claude Edit (old_string / new_string) OR agy edit_file (Target / Replacement)
   const oldStr = inp?.old_string ?? inp?.Target
   const newStr = inp?.new_string ?? inp?.Replacement
   if (name === 'Edit' && typeof oldStr === 'string' && typeof newStr === 'string') {
@@ -97,7 +184,6 @@ export function extractUnifiedDiff(rawName: string, inp: Record<string, any> = {
       return { line, kind: 'ctx' as const }
     })
   }
-  // Codex apply_patch raw unified-like patch
   if (name === 'Patch') {
     const raw = str(inp?.raw) || str(inp?.input) || str(inp?.patch)
     if (!raw) return null

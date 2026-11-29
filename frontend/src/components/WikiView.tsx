@@ -2,10 +2,19 @@ import { For, Show, createEffect, createSignal } from 'solid-js'
 import { consolidateMemory, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 
+function wikiAge(iso?: string): string {
+  if (!iso) return ''
+  const d = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)
+  if (d < 1) return 'today'
+  if (d === 1) return '1 day ago'
+  return `${d} days ago`
+}
+
 export function WikiView(props: { initialPage?: string }) {
-  const [pages, setPages] = createSignal<Array<{ page: string; title: string; updatedAt: string }>>([])
+  const [pages, setPages] = createSignal<Array<{ page: string; title: string; updatedAt: string; stale?: boolean }>>([])
   const [selected, setSelected] = createSignal(props.initialPage || 'Home.md')
   const [content, setContent] = createSignal('')
+  const [pageMeta, setPageMeta] = createSignal<{ updatedAt?: string; stale?: boolean }>({})
   const [editing, setEditing] = createSignal(false)
   const [draft, setDraft] = createSignal('')
   const [query, setQuery] = createSignal('')
@@ -15,6 +24,7 @@ export function WikiView(props: { initialPage?: string }) {
   const [memBusy, setMemBusy] = createSignal(false)
   const [memMsg, setMemMsg] = createSignal('')
   let bodyRef: HTMLDivElement | undefined
+  let pageGen = 0
 
   createEffect(() => {
     content(); editing()
@@ -40,15 +50,21 @@ export function WikiView(props: { initialPage?: string }) {
   }
 
   async function openPage(page: string) {
+    const myGen = ++pageGen
     setSelected(page)
     setEditing(false)
     try {
       const res = await fetchWikiPage(page)
+      if (myGen !== pageGen) return
       setContent(res.content)
       setDraft(res.content)
+      setPageMeta({ updatedAt: res.updatedAt, stale: res.stale })
       const hist = await fetchWikiHistory(page)
+      if (myGen !== pageGen) return
       setCommits(hist.commits)
-    } catch { setContent('*Page not found.*') }
+    } catch {
+      if (myGen === pageGen) setContent('*Page not found.*')
+    }
   }
 
   createEffect(() => { void loadList(); void openPage(props.initialPage || 'Home.md') })
@@ -98,6 +114,11 @@ export function WikiView(props: { initialPage?: string }) {
         </div>
 
         <Show when={memMsg()}><div style={{ 'font-size': '12px', color: 'var(--accent)' }}>{memMsg()}</div></Show>
+        <Show when={pageMeta().stale}>
+          <div class="card" style={{ padding: '8px 12px', 'border-color': 'rgba(240,180,76,0.45)', color: 'var(--warn)', 'font-size': '12.5px' }}>
+            Stale wiki page — last updated {wikiAge(pageMeta().updatedAt)}. Consider refreshing or archiving.
+          </div>
+        </Show>
 
         <Show when={hits().length > 0}>
           <div class="card">

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { allAdapters } from '../harnesses/index.js'
-import { readKeyvaultKey } from '../config.js'
+import { createProviderLimits } from './provider-limits.js'
 
 const WINDOWS = [
   { key: '5h', label: '5 hours', ms: 5 * 3_600_000 },
@@ -52,12 +52,19 @@ function groupBy(events, keyOf, metaOf) {
   return [...map.values()].sort((a, b) => (b.input + b.output + b.cacheRead) - (a.input + a.output + a.cacheRead))
 }
 
-function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return null } }
-
-export function createUsageService({ config, chatsState, fetchImpl = globalThis.fetch }) {
+export function createUsageService({ config, chatsState, fetchImpl = globalThis.fetch, env = process.env }) {
   const fileCache = new Map() // fpath -> { size, mtimeMs, events, rateLimits }
-  const providerCache = { fetchedAt: 0, data: null }
   const retentionMs = 8 * 86_400_000
+  const providerLimits = createProviderLimits({
+    ompAuthFile: path.join(config.home, '.omp/agent/auth.json'),
+    claudeCredentialsFile: path.join(config.home, '.claude/.credentials.json'),
+    keyvaultFile: path.join(config.home, 'keyvault.txt'),
+    cacheFile: config.files.providerLimitsCache,
+    brokerUrl: env.OMP_AUTH_BROKER_URL || 'http://127.0.0.1:8765',
+    brokerTokenFile: env.OMP_AUTH_BROKER_TOKEN_FILE || path.join(config.home, '.omp/auth-broker.token'),
+    fetchImpl,
+    env,
+  })
 
   function scanLedger() {
     const now = Date.now()
@@ -92,63 +99,9 @@ export function createUsageService({ config, chatsState, fetchImpl = globalThis.
     return { events, codexRateLimits, files, scannedAt: now }
   }
 
-  async function fetchProviders(codexRateLimits, force = false) {
-    const now = Date.now()
-    if (!force && providerCache.data && now - providerCache.fetchedAt < 5 * 60_000) return providerCache.data
-    const out = { anthropic: { windows: [], error: null }, codex: { windows: [], error: null }, openrouter: { error: null } }
-
-    // OpenRouter credits
-    const orKey = readKeyvaultKey('OPENROUTER_API_KEY', config.home)
-    if (orKey) {
-      try {
-        const res = await fetchImpl('https://openrouter.ai/api/v1/credits', { headers: { Authorization: `Bearer ${orKey}` }, signal: AbortSignal.timeout(8000) })
-        if (res.ok) {
-          const d = (await res.json())?.data || {}
-          out.openrouter = { totalCredits: Number(d.total_credits) || 0, totalUsage: Number(d.total_usage) || 0, remaining: (Number(d.total_credits) || 0) - (Number(d.total_usage) || 0), error: null }
-        } else out.openrouter.error = `HTTP ${res.status}`
-      } catch (e) { out.openrouter.error = e.message }
-    } else out.openrouter.error = 'No OpenRouter key'
-
-    // OMP auth broker / Anthropic OAuth
-    const anthropicAuth = readJson(path.join(config.home, '.omp/agent/auth.json'))?.anthropic?.access
-      || readJson(path.join(config.home, '.claude/.credentials.json'))?.claudeAiOauth?.accessToken
-    if (anthropicAuth) {
-      try {
-        const res = await fetchImpl('https://api.anthropic.com/api/oauth/usage', {
-          headers: { Authorization: `Bearer ${anthropicAuth}`, 'anthropic-beta': 'oauth-2025-04-20' },
-          signal: AbortSignal.timeout(8000),
-        })
-        if (res.ok) {
-          const doc = await res.json()
-          out.anthropic.windows = Object.entries(doc || {})
-            .filter(([, v]) => v && Number.isFinite(Number(v.utilization)))
-            .map(([name, v]) => ({ name, utilization: Number(v.utilization), resetsAt: v.resets_at || null }))
-        } else out.anthropic.error = res.status === 429 ? 'Rate-limited by Anthropic usage API' : `HTTP ${res.status}`
-      } catch (e) { out.anthropic.error = e.message }
-    }
-
-    // Codex limits from rollout transcripts
-    if (codexRateLimits) {
-      for (const key of ['primary', 'secondary']) {
-        const v = codexRateLimits[key]
-        if (!v || !Number.isFinite(Number(v.used_percent))) continue
-        const mins = Number(v.window_minutes)
-        out.codex.windows.push({
-          name: Number.isFinite(mins) ? (mins >= 1440 ? `${Math.round(mins / 1440)}d` : `${Math.round(mins / 60)}h`) : key,
-          utilization: Number(v.used_percent) / 100,
-          resetsAt: Number.isFinite(Number(v.resets_at)) ? new Date(Number(v.resets_at) * 1000).toISOString() : null,
-        })
-      }
-    }
-
-    providerCache.fetchedAt = now
-    providerCache.data = out
-    return out
-  }
-
   async function snapshot(force = false) {
     const ledger = scanLedger()
-    const providers = await fetchProviders(ledger.codexRateLimits, force)
+    const providers = await providerLimits.snapshot({ codexRateLimits: ledger.codexRateLimits, force })
     const now = Date.now()
     const meta = chatsState.read()
     const windows = WINDOWS.map(w => {

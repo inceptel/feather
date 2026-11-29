@@ -3,6 +3,7 @@ import path from 'node:path'
 import { httpError } from '../config.js'
 
 const AUTO_FRONT_NAMES = ['FRONT.md', 'front.html', 'front.md', 'FRONT.html']
+const MAX_LINKS = 24
 
 export function normalizeLinkTarget(raw, home) {
   if (typeof raw !== 'string') throw httpError(400, 'target must be a string')
@@ -40,7 +41,7 @@ function detectAutoFront(cwd) {
   return null
 }
 
-export function createLinksService({ chatsState, home, onFrontChanged = () => {} }) {
+export function createLinksService({ chatsState, home, onFrontChanged = () => {}, resolveDriverForPeer = () => null }) {
   const frontWatchers = new Map() // chatId -> { target, watcher }
 
   function watchFront(chatId, target) {
@@ -106,9 +107,11 @@ export function createLinksService({ chatsState, home, onFrontChanged = () => {}
   function upsert(chatId, body) {
     const link = normalizeLinkTarget(body.target, home)
     const label = normalizeLabel(body.label, link)
+    if (body.front !== undefined && typeof body.front !== 'boolean') throw httpError(400, 'front must be a boolean')
     if (body.front && link.kind !== 'file') throw httpError(400, 'front page must be a file')
     return mutate(chatId, (links, entry) => {
       const idx = links.findIndex(l => l.target === link.target)
+      if (idx < 0 && links.length >= MAX_LINKS) throw httpError(409, `maximum ${MAX_LINKS} links reached`)
       const front = body.front ?? (idx >= 0 ? !!links[idx].front : false)
       const item = { label, target: link.target, kind: link.kind, ...(front ? { front: true } : {}) }
       if (front) {
@@ -146,19 +149,34 @@ export function createLinksService({ chatsState, home, onFrontChanged = () => {}
     if (!Array.isArray(targets)) throw httpError(400, 'targets must be an array')
     return mutate(chatId, links => {
       const byTarget = new Map(links.map(l => [l.target, l]))
-      const ordered = targets.map(t => byTarget.get(t)).filter(Boolean)
-      const seen = new Set(ordered.map(l => l.target))
-      for (const l of links) if (!seen.has(l.target)) ordered.push(l)
+      const seen = new Set()
+      const ordered = []
+      for (const t of targets) {
+        if (typeof t !== 'string' || seen.has(t) || !byTarget.has(t)) {
+          throw httpError(409, 'stale or duplicate link target in reorder')
+        }
+        seen.add(t)
+        ordered.push(byTarget.get(t))
+      }
+      if (ordered.length !== links.length) throw httpError(409, 'reorder target list does not match current links')
       return ordered
     })
   }
 
   function agentAction(chatId, body = {}) {
     const { action } = body
-    if (action === 'read') return { links: list(chatId) }
-    if (action === 'add') return { chat: chatId, links: upsert(chatId, body) }
-    if (action === 'remove') return { chat: chatId, links: remove(chatId, body.target) }
-    if (action === 'clear-front') return { chat: chatId, links: clearFront(chatId) }
+    let targetChat = chatId
+    if (body.chat && body.chat !== chatId) {
+      const driverId = resolveDriverForPeer(chatId)
+      if (!driverId || body.chat !== driverId || action !== 'add' || body.front !== true) {
+        throw httpError(403, 'a sidecar peer may only set its driver front page')
+      }
+      targetChat = driverId
+    }
+    if (action === 'read') return { links: list(targetChat) }
+    if (action === 'add') return { chat: targetChat, links: upsert(targetChat, body) }
+    if (action === 'remove') return { chat: targetChat, links: remove(targetChat, body.target) }
+    if (action === 'clear-front') return { chat: targetChat, links: clearFront(targetChat) }
     throw httpError(400, 'action must be read, add, remove, or clear-front')
   }
 

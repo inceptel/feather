@@ -1,7 +1,17 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
 import { addChatLink, fetchChatLinks, removeChatLink, reorderChatLinks, type ChatLink } from '../api'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
-import { renderMarkdown } from '../lib/markdown'
+import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
+
+function updatedAge(ms?: number): string {
+  if (!ms) return ''
+  const m = Math.floor((Date.now() - ms) / 60_000)
+  if (m < 1) return 'updated just now'
+  if (m < 60) return `updated ${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `updated ${h}h ago`
+  return `updated ${Math.floor(h / 24)}d ago`
+}
 
 export function FrontPageTab(props: {
   sessionId: string
@@ -17,8 +27,15 @@ export function FrontPageTab(props: {
   const [newTarget, setNewTarget] = createSignal('')
   const [newFront, setNewFront] = createSignal(false)
   const [error, setError] = createSignal('')
+  const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
+  let mdRef: HTMLDivElement | undefined
 
   const front = () => links().find(l => l.front)
+
+  createEffect(() => {
+    mdText()
+    queueMicrotask(() => { if (mdRef) enhanceMarkdownDom(mdRef, html => setExpandedTable(html)) })
+  })
 
   async function load() {
     try {
@@ -72,7 +89,10 @@ export function FrontPageTab(props: {
           return (
             <div class="card" data-testid="front-page">
               <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
-                <strong style={{ flex: '1' }}>{f().label} <Show when={f().auto}><span class="badge badge-claude">auto</span></Show></strong>
+                <strong style={{ flex: '1' }}>
+                  {f().label} <Show when={f().auto}><span class="badge badge-claude">auto</span></Show>
+                  <Show when={f().mtimeMs}><span style={{ 'font-size': '11px', color: 'var(--text-muted)', 'font-weight': '400', 'margin-left': '8px' }}>{updatedAge(f().mtimeMs)}</span></Show>
+                </strong>
                 <Show when={kind() === 'html'}>
                   <button class="btn" onClick={() => setStrictHtml(!strictHtml())}>{strictHtml() ? 'Strict' : 'Live HTML'}</button>
                   <a class="btn" href={pageUrl(f().target, f().mtimeMs)} target="_blank" rel="noopener">Full tab ↗</a>
@@ -88,7 +108,7 @@ export function FrontPageTab(props: {
                 />
               </Show>
               <Show when={kind() === 'md'}>
-                <div class="markdown" innerHTML={renderMarkdown(mdText())} />
+                <div ref={mdRef} class="markdown" innerHTML={renderMarkdown(mdText())} />
               </Show>
               <Show when={kind() === 'image'}>
                 <img src={fileUrl(f().target, f().mtimeMs)} style={{ 'max-width': '100%', 'border-radius': '8px' }} />
@@ -131,6 +151,15 @@ export function FrontPageTab(props: {
           )}</For>
         </div>
       </div>
+      <Show when={expandedTable()}>{(html) => (
+        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
+          <div class="md-table-modal-bar">
+            <span>Table</span>
+            <button class="btn btn-ghost" aria-label="Close expanded table" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setExpandedTable(null)}>×</button>
+          </div>
+          <div class="md-table-modal-body" innerHTML={html()} />
+        </div>
+      )}</Show>
     </div>
   )
 }

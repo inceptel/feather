@@ -3,13 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import express from 'express'
 import compression from 'compression'
-import { WebSocketServer } from 'ws'
-import pty from 'node-pty'
 import { loadConfig } from './config.js'
 import { createJsonState, isRecord } from './state.js'
 import { listAgents } from './harnesses/index.js'
-import { sendTerminalKeys, tmuxIsActive, tmuxTarget } from './tmux.js'
+import { killTmux, sendTerminalKeys, tmuxIsActive } from './tmux.js'
 import { createOriginGuard } from './security.js'
+import { attachTerminalWebSocket } from './ws-terminal.js'
 import { createLlmClient } from './core/llm.js'
 import { createStreamHub } from './core/stream.js'
 import { createLinksService } from './core/links.js'
@@ -23,32 +22,59 @@ import { createScheduler } from './core/scheduler.js'
 import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
 import { installFileRoutes } from './core/files.js'
+import { startVoiceProcess } from './core/voice-process.js'
 
 export function createFeatherServer(env = process.env) {
   const config = loadConfig(env)
   fs.mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
 
-  const chatsState = createJsonState({ file: config.files.chats, defaultValue: {}, validate: isRecord })
-  const receiptsState = createJsonState({ file: config.files.receipts, defaultValue: {}, validate: isRecord })
-  const pinsState = createJsonState({ file: config.files.pins, defaultValue: {}, validate: isRecord })
-  const starredState = createJsonState({ file: config.files.starred, defaultValue: {}, validate: isRecord })
-  const quickLinksState = createJsonState({ file: config.files.quickLinks, defaultValue: [], validate: Array.isArray })
+  const chatsState = createJsonState({ file: config.files.chats, defaultValue: {}, validate: isRecord, rootDir: config.stateDir })
+  const receiptsState = createJsonState({ file: config.files.receipts, defaultValue: {}, validate: isRecord, rootDir: config.stateDir })
+  const pinsState = createJsonState({ file: config.files.pins, defaultValue: {}, validate: isRecord, rootDir: config.stateDir })
+  const quickLinksState = createJsonState({ file: config.files.quickLinks, defaultValue: [], validate: Array.isArray, rootDir: config.stateDir })
+  for (const st of [chatsState, receiptsState, pinsState, quickLinksState]) st.assertValid()
+
+  const buildVersion = (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(config.appDir, 'version.json'), 'utf8')).version || '3.0.0' }
+    catch { return '3.0.0' }
+  })()
 
   const llm = createLlmClient({ gateways: config.llmGateways, home: config.home, env })
   const searchIndex = createSearchIndex({ dbPath: config.files.searchDb })
   const wiki = createWikiService({ wikiDir: config.wikiDir })
 
-  let chats, autopilot, inbox, links, scheduler, memory
+  let chats, autopilot, inbox, links, scheduler, memory, sidecar
+  let searchDirty = true
+  let searchSyncPromise = null
+  let searchDebounce = null
+
+  function runSearchSync() {
+    if (searchSyncPromise) return searchSyncPromise
+    searchDirty = false
+    searchSyncPromise = searchIndex.sync(chats.collectCandidates())
+      .catch(e => console.warn('[search]', e.message))
+      .finally(() => { searchSyncPromise = null })
+    return searchSyncPromise
+  }
+
+  function scheduleSearchSync(delayMs = 2000) {
+    searchDirty = true
+    if (searchDebounce) return
+    searchDebounce = setTimeout(() => { searchDebounce = null; void runSearchSync() }, delayMs)
+    searchDebounce.unref?.()
+  }
 
   const streamHub = createStreamHub({
     resolveAdapter: (id) => chats.resolveAdapter(id),
     resolvePath: (id) => chats.resolveTranscriptPath(id),
     onMessage: (sessionId, msg, finalText) => {
+      searchDirty = true
       if (msg.turnEnd) {
+        scheduleSearchSync(2000)
         scheduler?.onSessionTurnEnd(sessionId, finalText)
         autopilot.onTurnEnd(sessionId, finalText)
         const entry = chatsState.read()[sessionId]
-        const skipInbox = entry?.isSidecarPeer || entry?.autopilot?.enabled
+        const skipInbox = entry?.isSidecarPeer || entry?.autopilot?.enabled || entry?.standby
         if (!skipInbox) {
           void inbox.recordTurnEnd(sessionId, finalText).catch(err => console.warn(`[inbox] turnEnd failed: ${err.message}`))
         }
@@ -60,10 +86,12 @@ export function createFeatherServer(env = process.env) {
     chatsState,
     home: config.home,
     onFrontChanged: (chatId, payload) => streamHub.broadcastSession(chatId, 'front_updated', payload),
+    resolveDriverForPeer: (peerId) => sidecar?.driverForPeer(peerId) || null,
   })
 
   chats = createChatService({
     config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
+    listSidecarGroups: () => sidecar?.listGroups() || [],
     readMemorySummary: () => memory?.readSummary() || '',
   })
 
@@ -105,26 +133,33 @@ export function createFeatherServer(env = process.env) {
     onUpdate: (ev) => streamHub.broadcastGlobal('inbox_updated', ev),
   })
 
-  const sidecar = createSidecarService({
+  sidecar = createSidecarService({
     dir: config.sidecarsDir,
     defaultAgent: config.defaultAgent,
     spawnPeer: (opts) => chats.createChat(opts),
     sendToChat: (id, text) => chats.sendToChat(id, text),
     killPeer: (id) => chats.deleteChat(id),
+    isDriverAlive: (id) => tmuxIsActive(id),
   })
 
   scheduler = createScheduler({
     file: config.files.scheduler,
     runsFile: config.files.schedulerRuns,
     logsDir: path.join(config.stateDir, 'scheduler-logs'),
-    runChatRule: async (rule) => {
+    runChatRule: async (rule, _run, { maySend } = {}) => {
       if (rule.sessionId) {
-        await chats.sendToChat(rule.sessionId, rule.prompt)
-        return { sessionId: rule.sessionId }
+        const res = await chats.sendToChat(rule.sessionId, rule.prompt, { maySend })
+        return { sessionId: rule.sessionId, cancelled: Boolean(res?.cancelled) }
       }
-      const created = await chats.createChat({ agent: rule.agent, model: rule.model, cwd: rule.cwd, name: `Scheduled: ${rule.id}`, prompt: rule.prompt })
+      if (maySend && !maySend()) return { sessionId: null, cancelled: true }
+      const created = await chats.createChat({ agent: rule.agent, model: rule.model, cwd: rule.cwd, name: `Scheduled: ${rule.id}`, prompt: rule.prompt, automated: true })
       return { sessionId: created.id }
     },
+    onKillSession: (id) => killTmux(id),
+    onWrapUpNudge: (run) => {
+      if (run.sessionId) void chats.sendToChat(run.sessionId, 'Wrapping up soon (75% of timeout reached) — please record verified progress and finish cleanly.').catch(() => {})
+    },
+    isSessionIdle: (id) => !tmuxIsActive(id),
     onRunFinished: (record) => {
       if (record.outcome !== 'done' || record.detail) {
         void inbox.addDigest({
@@ -137,12 +172,18 @@ export function createFeatherServer(env = process.env) {
     },
   })
 
-  const usage = createUsageService({ config, chatsState })
+  const usage = createUsageService({ config, chatsState, env })
 
   // ── Express routes ────────────────────────────────────────────────────────
   const originGuard = createOriginGuard({ publicOrigin: config.publicOrigin, publicHost: config.publicHost })
   const app = express()
   app.use('/api', originGuard.middleware)
+  if (config.readOnly) {
+    app.use('/api', (req, res, next) => {
+      if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next()
+      return res.status(403).json({ error: 'Feather is running in read-only canary mode' })
+    })
+  }
   app.use(compression({
     filter(req, res) {
       if (req.headers.accept === 'text/event-stream') return false
@@ -162,18 +203,29 @@ export function createFeatherServer(env = process.env) {
   }
 
   // Health & discovery
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok', version: '3.0.0', uptime: process.uptime(), gateways: llm.listGateways() }))
+  app.get('/api/health', (_req, res) => res.json({
+    status: 'ok',
+    version: buildVersion,
+    uptime: process.uptime(),
+    capabilities: { readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0 },
+    gateways: llm.listGateways(),
+  }))
   app.get('/api/agents', wrap(() => listAgents().then(agents => ({ agents, defaultAgent: config.defaultAgent }))))
   app.get('/api/events', (req, res) => streamHub.handleGlobalSse(req, res))
 
   // Sessions & Chats (Voice-compatible + clean v3 surface)
-  app.get('/api/sessions', wrap(req => ({
-    sessions: chats.listSessions({
-      limit: parseInt(req.query.limit || '100', 10),
-      query: String(req.query.q || ''),
-      idFilter: req.query.id ? String(req.query.id) : null,
-    }),
-  })))
+  app.get('/api/sessions', wrap(async req => {
+    const query = String(req.query.q || '')
+    if (query && searchDirty) await runSearchSync()
+    return {
+      sessions: chats.listSessions({
+        limit: parseInt(req.query.limit || '100', 10),
+        query,
+        idFilter: req.query.id ? String(req.query.id) : null,
+        includeArchived: req.query.includeArchived === '1',
+      }),
+    }
+  }))
   const safeCreateBody = (body) => {
     const { id: _ignored, ...rest } = (body && typeof body === 'object' ? body : {})
     return rest
@@ -193,6 +245,7 @@ export function createFeatherServer(env = process.env) {
   app.post('/api/sessions/:id/keys', wrap(req => { sendTerminalKeys(req.params.id, req.body?.keys || []); return { ok: true } }))
   app.post('/api/sessions/:id/rename', wrap(req => chats.rename(req.params.id, req.body?.title)))
   app.post('/api/sessions/:id/delete', wrap(req => chats.deleteChat(req.params.id)))
+  app.post('/api/sessions/:id/unarchive', wrap(req => chats.unarchiveChat(req.params.id)))
   app.get('/api/sessions/:id/diff', wrap(req => chats.gitDiff(req.params.id)))
   app.get('/api/sessions/:id/export', (req, res) => {
     try {
@@ -257,9 +310,16 @@ export function createFeatherServer(env = process.env) {
   app.post('/api/scheduler/rules', wrap(req => scheduler.upsertRule(req.body || {})))
   app.post('/api/scheduler/rules/:id/run', wrap(req => scheduler.runNow(decodeURIComponent(req.params.id))))
   app.post('/api/scheduler/rules/:id/toggle', wrap(req => { scheduler.setEnabled(decodeURIComponent(req.params.id), Boolean(req.body?.enabled)); return { ok: true } }))
+  app.post('/api/scheduler/stop-all', wrap(() => {
+    for (const [id, entry] of Object.entries(chatsState.read())) {
+      if (entry?.autopilot?.enabled) autopilot.stop(id, { status: 'stopped', reason: 'Stopped all' })
+    }
+    return scheduler.stopAll()
+  }))
+  app.post('/api/scheduler/chats/:id/stop', wrap(req => { autopilot.stop(req.params.id); chats.interruptChat(req.params.id); return { ok: true } }))
   app.delete('/api/scheduler/rules/:id', wrap(req => { scheduler.deleteRule(decodeURIComponent(req.params.id)); return { ok: true } }))
 
-  // Costs, Quick Links (proxy links!), Pins, Starred
+  // Costs, Quick Links (proxy links!), Pins
   app.get('/api/usage', wrap(req => usage.snapshot(req.query.refresh === '1')))
   app.get('/api/quick-links', (_req, res) => res.json(quickLinksState.read()))
   app.post('/api/quick-links', wrap(req => {
@@ -269,77 +329,80 @@ export function createFeatherServer(env = process.env) {
   }))
   app.get('/api/chat-pins', (_req, res) => res.json(pinsState.read()))
   app.post('/api/chat-pins/:id', wrap(req => {
+    const id = String(req.params.id || '')
+    if (!id || id.length > 120 || /[\/\\]|\.\.|\0/.test(id)) throw Object.assign(new Error('invalid chat id'), { status: 400 })
+    if (typeof req.body?.pinned !== 'boolean') throw Object.assign(new Error('pinned must be a boolean'), { status: 400 })
     pinsState.update(all => {
       const next = { ...all }
-      if (req.body?.pinned === false) delete next[req.params.id]
-      else next[req.params.id] = { pinned: true, openPage: Boolean(req.body?.openPage), at: Date.now() }
+      if (req.body.pinned === false) delete next[id]
+      else next[id] = { pinned: true, openPage: Boolean(req.body?.openPage), at: Date.now() }
       return next
     })
     return pinsState.read()
   }))
-  app.get('/api/starred', (_req, res) => res.json(starredState.read()))
-  app.post('/api/starred', wrap(req => { starredState.write(isRecord(req.body) ? req.body : {}); return { ok: true } }))
 
   installFileRoutes(app, { config })
 
-  // Static built frontend
+  // API 404 guard (never fall through to SPA HTML for unknown /api/* paths)
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }))
+
+  // Static built frontend: immutable assets (404 if missing!), no-store HTML, dot-dir safe root
   if (fs.existsSync(config.staticDir)) {
-    app.use(express.static(config.staticDir))
-    app.get('{*spa}', (_req, res) => res.sendFile(path.join(config.staticDir, 'index.html')))
+    app.use('/assets', express.static(path.join(config.staticDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
+    app.use('/assets', (_err, _req, res, _next) => res.status(404).type('text/plain').send('Asset not found'))
+    app.use(express.static(config.staticDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+      },
+    }))
+    app.get('{*spa}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+      res.sendFile('index.html', { root: config.staticDir })
+    })
   }
 
   // ── HTTP + WebSocket Terminal ─────────────────────────────────────────────
   const server = http.createServer(app)
   server.requestTimeout = 0
-  const wss = new WebSocketServer({ noServer: true })
-
-  server.on('upgrade', (req, socket, head) => {
-    if (!originGuard.allowUpgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return }
-    if (req.url?.startsWith('/api/terminal') || req.url?.startsWith('/api/shell')) {
-      wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
-    } else socket.destroy()
-  })
-
-  wss.on('connection', (ws, req) => {
-    const url = new URL(req.url, 'http://localhost')
-    const cleanEnv = { ...process.env, TERM: 'xterm-256color' }
-    delete cleanEnv.TMUX; delete cleanEnv.TMUX_PANE
-    let term
-    if (url.pathname === '/api/shell') {
-      term = pty.spawn('bash', ['--login'], { name: 'xterm-256color', cols: 120, rows: 30, cwd: config.home, env: cleanEnv })
-    } else {
-      const sid = url.searchParams.get('session')
-      if (!sid || !tmuxIsActive(sid)) { ws.close(1000, 'session not active'); return }
-      term = pty.spawn('tmux', ['attach', '-t', tmuxTarget(sid)], { name: 'xterm-256color', cols: 120, rows: 30, env: cleanEnv })
-    }
-    term.onData(d => { try { ws.send(d) } catch {} })
-    term.onExit(() => { try { ws.close() } catch {} })
-    ws.on('message', msg => {
-      const s = msg.toString()
-      try { const p = JSON.parse(s); if (p.type === 'resize') { term.resize(p.cols, p.rows); return } } catch {}
-      term.write(s)
-    })
-    ws.on('close', () => { try { term.kill() } catch {} })
-  })
+  const wss = attachTerminalWebSocket(server, { config, originGuard })
 
   // Background intervals with per-tick error boundaries + boot recovery
   const timers = []
   function readLastAssistantText(id) {
     const { messages } = chats.getMessages(id, 10, 0)
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'assistant') {
-        const text = (messages[i].content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
+      const m = messages[i]
+      // Stop at a real user turn: never replay a stale DONE/BLOCKED from an earlier turn!
+      const isUserPrompt = m.role === 'user' && !(m.content || []).every(b => b.type === 'tool_result')
+      if (isUserPrompt) return ''
+      if (m.role === 'assistant') {
+        const text = (m.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
         if (text) return text
       }
     }
     return ''
   }
 
+  let voiceProc = null
   function startBackgroundLoops() {
     try { chats.recoverActiveWatchers() } catch (e) { console.warn('[boot] watcher recovery failed:', e.message) }
     try { autopilot.recoverOnBoot(readLastAssistantText) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
-    const tSearch = setTimeout(() => void searchIndex.sync(chats.collectCandidates()).catch(e => console.warn('[search]', e.message)), 2000)
-    tSearch.unref?.(); timers.push(tSearch)
+    try { chats.initStandbyPool() } catch (e) { console.warn('[boot] standby pool failed:', e.message) }
+    if (config.voiceEnabled && !config.readOnly) {
+      try {
+        voiceProc = startVoiceProcess({
+          appDir: config.appDir,
+          pidFile: path.join(config.stateDir, 'voice.pid'),
+          port: config.voicePort,
+          featherUrl: `http://127.0.0.1:${config.port}`,
+          env,
+        })
+      } catch (e) { console.warn('[boot] voice process failed:', e.message) }
+    }
+    const tSearchBoot = setTimeout(() => void runSearchSync(), 2000)
+    tSearchBoot.unref?.(); timers.push(tSearchBoot)
+    const tSearchPeriodic = setInterval(() => { if (searchDirty) void runSearchSync() }, 2 * 60_000)
+    tSearchPeriodic.unref?.(); timers.push(tSearchPeriodic)
     const tSched = setInterval(() => {
       try { scheduler.tick(run => tmuxIsActive(run.sessionId) ? 'running' : 'done') }
       catch (e) { console.warn('[scheduler] tick failed:', e.message) }
@@ -358,10 +421,16 @@ export function createFeatherServer(env = process.env) {
   }
 
   function close() {
+    if (searchDebounce) clearTimeout(searchDebounce)
     for (const t of timers) { clearTimeout(t); clearInterval(t) }
+    try { voiceProc?.stop() } catch {}
+    chats.closeStandbyPool()
+    chats.flushFactsCache()
     autopilot.closeAll()
     links.closeAll()
+    streamHub.closeAll()
     searchIndex.close()
+    try { wss.close() } catch {}
     server.close()
   }
 

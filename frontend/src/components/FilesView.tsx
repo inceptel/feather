@@ -1,63 +1,86 @@
-import { For, Show, createEffect, createSignal } from 'solid-js'
-import { fetchDiff, fetchFiles } from '../api'
-import { fileKind, fileUrl, pageUrl } from '../lib/path'
-import { renderMarkdown } from '../lib/markdown'
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
+import { deleteFile, fetchDiff, fetchFiles, type ChatMessage } from '../api'
+import { fileKind, pageUrl } from '../lib/path'
+import { extractFilePath } from '../lib/tools'
 
-export function FilePreviewDrawer(props: { path: string | null; onClose: () => void }) {
-  const [text, setText] = createSignal('')
-  const [loading, setLoading] = createSignal(false)
+export { FilePreviewDrawer } from './FilePreview'
 
-  createEffect(() => {
-    const p = props.path
-    if (!p) return
-    const k = fileKind(p)
-    if (['md', 'text'].includes(k)) {
-      setLoading(true)
-      fetch(fileUrl(p)).then(r => r.text()).then(t => setText(t)).catch(e => setText(`Error: ${e.message}`)).finally(() => setLoading(false))
+const SORT_KEY = 'feather3-files-sort'
+
+function extractReferencedFiles(messages: ChatMessage[] = []): Array<{ path: string; actions: string[] }> {
+  const map = new Map<string, Set<string>>()
+  for (const m of messages) {
+    for (const b of m.content || []) {
+      if (b.type !== 'tool_use') continue
+      const p = extractFilePath(b.input || {})
+      if (!p || (!p.startsWith('/') && !p.startsWith('~/'))) continue
+      const set = map.get(p) || new Set<string>()
+      set.add(b.name || 'tool')
+      map.set(p, set)
     }
-  })
-
-  return (
-    <Show when={props.path}>{(p) => {
-      const kind = () => fileKind(p())
-      return (
-        <div class="modal-backdrop" onClick={props.onClose}>
-          <div class="card" style={{ width: 'min(900px, 96vw)', 'max-height': '88vh', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-              <strong style={{ flex: '1', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{p().split('/').pop()}</strong>
-              <Show when={kind() === 'html'}>
-                <a class="btn btn-primary" href={pageUrl(p())} target="_blank" rel="noopener">Open Live Page ↗</a>
-              </Show>
-              <a class="btn" href={fileUrl(p())} target="_blank" rel="noopener">Raw ↗</a>
-              <button class="btn btn-icon" onClick={props.onClose}>×</button>
-            </div>
-            <div style={{ 'font-size': '11px', color: 'var(--text-muted)', 'word-break': 'break-all' }}>{p()}</div>
-            <div style={{ flex: '1', 'overflow-y': 'auto', 'max-height': '72vh' }}>
-              <Show when={kind() === 'image'}><img src={fileUrl(p())} style={{ 'max-width': '100%', 'border-radius': '8px' }} /></Show>
-              <Show when={kind() === 'html'}><iframe class="front-frame" src={pageUrl(p())} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" /></Show>
-              <Show when={kind() === 'md'}><div class="markdown" innerHTML={renderMarkdown(loading() ? 'Loading…' : text())} /></Show>
-              <Show when={kind() === 'text'}><pre class="tool-pre">{loading() ? 'Loading…' : text()}</pre></Show>
-              <Show when={kind() === 'pdf'}><iframe class="front-frame" src={fileUrl(p())} /></Show>
-            </div>
-          </div>
-        </div>
-      )
-    }}</Show>
-  )
+  }
+  return [...map.entries()].map(([p, set]) => ({ path: p, actions: [...set] }))
 }
 
-export function FilesView(props: { initialDir?: string; onOpenFile: (path: string) => void }) {
+export function FilesView(props: {
+  initialDir?: string
+  messages?: ChatMessage[]
+  onOpenFile: (path: string) => void
+  confirm?: (title: string, msg?: string) => Promise<boolean>
+}) {
   const [dir, setDir] = createSignal(props.initialDir || '')
   const [parent, setParent] = createSignal('')
   const [entries, setEntries] = createSignal<Array<{ name: string; path: string; type: 'dir' | 'file'; size: number; mtime: number }>>([])
-  const [sortBy, setSortBy] = createSignal<'mtime' | 'name'>('mtime')
+  const [sortBy, setSortBy] = createSignal<'mtime' | 'name'>((localStorage.getItem(SORT_KEY) as 'mtime' | 'name') || 'mtime')
+  const [showHidden, setShowHidden] = createSignal(false)
+  const [tab, setTab] = createSignal<'browse' | 'referenced'>('browse')
+  const [error, setError] = createSignal('')
 
-  async function load(target?: string) {
-    const res = await fetchFiles(target)
-    setDir(res.dir); setParent(res.parent); setEntries(res.entries)
+  const referenced = createMemo(() => extractReferencedFiles(props.messages))
+
+  async function load(target?: string, hidden = showHidden()) {
+    setError('')
+    try {
+      const res = await fetchFiles(target, hidden)
+      setDir(res.dir)
+      setParent(res.parent)
+      setEntries(res.entries)
+    } catch (e: any) {
+      setError(e?.message || 'Could not list folder')
+    }
   }
 
-  createEffect(() => { void load(props.initialDir || undefined) })
+  createEffect(() => { void load(props.initialDir || undefined, showHidden()) })
+
+  function toggleSort() {
+    const next = sortBy() === 'mtime' ? 'name' : 'mtime'
+    setSortBy(next)
+    try { localStorage.setItem(SORT_KEY, next) } catch {}
+  }
+
+  function openEntry(entryPath: string) {
+    if (fileKind(entryPath) === 'html') {
+      window.open(pageUrl(entryPath), '_blank', 'noopener')
+      return
+    }
+    props.onOpenFile(entryPath)
+  }
+
+  async function handleDelete(e: MouseEvent, entry: { name: string; path: string; type: 'dir' | 'file' }) {
+    e.stopPropagation()
+    if (props.confirm && !(await props.confirm(`Delete ${entry.name}?`, `Permanently removes ${entry.path}`))) return
+    try {
+      await deleteFile(entry.path)
+      await load(dir())
+    } catch (err: any) { setError(err?.message || 'Delete failed') }
+  }
+
+  const breadcrumbs = createMemo(() => {
+    const d = dir()
+    if (!d) return []
+    const parts = d.split('/').filter(Boolean)
+    return parts.map((name, i) => ({ name, path: '/' + parts.slice(0, i + 1).join('/') }))
+  })
 
   const sorted = () => [...entries()].sort((a, b) => {
     if (a.type !== b.type) return a.type === 'dir' ? -1 : 1
@@ -68,21 +91,58 @@ export function FilesView(props: { initialDir?: string; onOpenFile: (path: strin
     <div class="scroll-body">
       <div class="page-wrap">
         <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
-          <button class="btn" onClick={() => void load(parent())}>↑ Up</button>
-          <code style={{ flex: '1', overflow: 'hidden', 'text-overflow': 'ellipsis' }}>{dir()}</code>
-          <button class="btn" onClick={() => setSortBy(s => s === 'mtime' ? 'name' : 'mtime')}>Sort: {sortBy()}</button>
+          <Show when={referenced().length > 0}>
+            <button class={`pill ${tab() === 'browse' ? 'active' : ''}`} onClick={() => setTab('browse')}>All files</button>
+            <button class={`pill ${tab() === 'referenced' ? 'active' : ''}`} onClick={() => setTab('referenced')}>Referenced ({referenced().length})</button>
+          </Show>
+          <Show when={tab() === 'browse'}>
+            <button class="btn" onClick={() => void load(parent())}>↑ Up</button>
+            <div class="breadcrumbs" style={{ flex: '1', 'min-width': '160px' }}>
+              <button class="crumb" onClick={() => void load('/')}>/</button>
+              <For each={breadcrumbs()}>{(c) => (
+                <>
+                  <span class="muted">/</span>
+                  <button class="crumb" onClick={() => void load(c.path)}>{c.name}</button>
+                </>
+              )}</For>
+            </div>
+            <button class={`pill ${showHidden() ? 'active' : ''}`} onClick={() => setShowHidden(v => !v)}>Hidden</button>
+            <button class="btn" onClick={toggleSort}>Sort: {sortBy()}</button>
+          </Show>
         </div>
-        <div class="card" style={{ padding: '6px' }}>
-          <For each={sorted()}>{(e) => (
-            <button class="chat-row" onClick={() => e.type === 'dir' ? void load(e.path) : props.onOpenFile(e.path)}>
-              <div class="chat-row-top">
-                <span>{e.type === 'dir' ? '📁' : '📄'}</span>
-                <span class="chat-row-title">{e.name}</span>
-                <Show when={e.type === 'file'}><span class="chat-row-time">{e.size < 1024 ? `${e.size}B` : `${Math.round(e.size / 1024)}K`}</span></Show>
+
+        <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
+
+        <Show when={tab() === 'referenced'}>
+          <div class="card" style={{ padding: '6px' }}>
+            <For each={referenced()}>{(r) => (
+              <button class="chat-row" onClick={() => openEntry(r.path)}>
+                <div class="chat-row-top">
+                  <span>📄</span>
+                  <span class="chat-row-title">{r.path}</span>
+                  <span class="badge badge-claude">{r.actions.slice(0, 2).join(', ')}</span>
+                </div>
+              </button>
+            )}</For>
+          </div>
+        </Show>
+
+        <Show when={tab() === 'browse'}>
+          <div class="card" style={{ padding: '6px' }}>
+            <For each={sorted()} fallback={<div class="muted" style={{ padding: '12px' }}>Empty folder</div>}>{(e) => (
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
+                <button class="chat-row" style={{ flex: '1' }} onClick={() => e.type === 'dir' ? void load(e.path) : openEntry(e.path)}>
+                  <div class="chat-row-top">
+                    <span>{e.type === 'dir' ? '📁' : '📄'}</span>
+                    <span class="chat-row-title">{e.name}</span>
+                    <Show when={e.type === 'file'}><span class="chat-row-time">{e.size < 1024 ? `${e.size}B` : `${Math.round(e.size / 1024)}K`}</span></Show>
+                  </div>
+                </button>
+                <button class="btn btn-ghost btn-icon" title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`} onClick={ev => void handleDelete(ev, e)}>✕</button>
               </div>
-            </button>
-          )}</For>
-        </div>
+            )}</For>
+          </div>
+        </Show>
       </div>
     </div>
   )

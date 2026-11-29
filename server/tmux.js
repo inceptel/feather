@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { retrySpawnCapacitySync } from './process-retry.js'
 
 export const ALLOWED_KEYS = new Set(['Enter', 'Escape', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'Space', 'Tab', 'C-c', 'M-a'])
 
@@ -27,7 +28,7 @@ export function tmuxPaneTarget(sessionId) {
 }
 
 export function tmuxRun(args, opts = {}) {
-  return execFileSync('tmux', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...opts })
+  return retrySpawnCapacitySync(() => execFileSync('tmux', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...opts }))
 }
 
 export function tmuxIsActive(sessionId) {
@@ -109,25 +110,48 @@ export function tmuxPaste(target, text, bufferName) {
   }
 }
 
-export async function deliverToTmux(sessionId, text, { maySend = null } = {}) {
+export async function deliverToTmux(sessionId, text, {
+  maySend = null,
+  runImpl = tmuxRun,
+  pasteImpl = tmuxPaste,
+  captureImpl = tmuxCapture,
+  waitChangeImpl = waitForPaneChange,
+  pauseImpl = pause,
+} = {}) {
   if (maySend && !maySend()) return { observed: false, submitted: false, cancelled: true }
   const target = tmuxPaneTarget(sessionId)
   const buffer = `feather-${sessionId.slice(0, 8)}`
-  const before = tmuxCapture(target)
+  const before = captureImpl(target)
   if (maySend && !maySend()) return { observed: false, submitted: false, cancelled: true }
 
-  // Paste ONCE — never blindly repaste on a slow/busy TUI (prevents duplicate input)
-  tmuxPaste(target, text, buffer)
-  const pasted = await waitForPaneChange(target, before, 1500)
-  if (pasted === null) await pause(250)
+  // When maySend is supplied (autopilot/scheduler), commit guarded paste + Enter synchronously
+  // without an async await gap in between so Stop/interrupt can never race between paste and Enter.
+  if (maySend) {
+    pasteImpl(target, text, buffer)
+    runImpl(['send-keys', '-t', target, 'Enter'])
+    let submitted = await waitChangeImpl(target, before, 2000)
+    if (submitted === false) {
+      if (!maySend()) return { observed: false, submitted: true, cancelled: true }
+      const mid = captureImpl(target)
+      if (!maySend()) return { observed: false, submitted: true, cancelled: true }
+      runImpl(['send-keys', '-t', target, 'Enter'])
+      submitted = await waitChangeImpl(target, mid, 2000)
+    }
+    return { observed: submitted === true, submitted: true, cancelled: !maySend() }
+  }
 
-  let mid = tmuxCapture(target)
-  tmuxRun(['send-keys', '-t', target, 'Enter'])
-  let submitted = await waitForPaneChange(target, mid, 2000)
+  // Interactive user send: paste once, give slow TUIs a beat to render the pasted buffer, then Enter.
+  pasteImpl(target, text, buffer)
+  const pasted = await waitChangeImpl(target, before, 1500)
+  if (pasted === null) await pauseImpl(250)
+
+  let mid = captureImpl(target)
+  runImpl(['send-keys', '-t', target, 'Enter'])
+  let submitted = await waitChangeImpl(target, mid, 2000)
   if (submitted === false) {
-    mid = tmuxCapture(target)
-    tmuxRun(['send-keys', '-t', target, 'Enter'])
-    submitted = await waitForPaneChange(target, mid, 2000)
+    mid = captureImpl(target)
+    runImpl(['send-keys', '-t', target, 'Enter'])
+    submitted = await waitChangeImpl(target, mid, 2000)
   }
   return { observed: submitted === true, submitted: true }
 }

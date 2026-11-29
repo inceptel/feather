@@ -3,16 +3,26 @@ import { execFileSync } from 'node:child_process'
 import { activeTmuxSessions, killTmux } from '../tmux.js'
 import { allAdapters, detectAgentForSession, getAdapter } from '../harnesses/index.js'
 import { lastMessageMsFromFile } from './stream.js'
+import { createSessionFactsCache } from './session-facts-cache.js'
 
 const ACTIVE_MS = 10 * 60 * 1000
 const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
 
-export function createChatDiscovery({ config, chatsState, searchIndex, linksService, getMessages, resolveAdapter, resolveTranscriptPath }) {
-  const factsCache = new Map() // fpath -> { size, mtimeMs, title, cwd, isWorker, activityMs }
+export function createChatDiscovery({
+  config,
+  chatsState,
+  searchIndex,
+  linksService,
+  getMessages,
+  resolveAdapter,
+  resolveTranscriptPath,
+  listSidecarGroups = () => [],
+}) {
+  const factsCache = createSessionFactsCache({ file: config.files?.factsCache })
 
   function inspectCandidate(c) {
-    const cached = factsCache.get(c.fpath)
-    if (cached && cached.size === c.size && cached.mtimeMs === c.mtimeMs) return cached
+    const cached = factsCache.get(c.fpath, c.size, c.mtimeMs)
+    if (cached) return cached
     const adapter = getAdapter(c.agent)
     const cap = adapter?.headBytes || 16 * 1024
     let buf = Buffer.alloc(0)
@@ -32,24 +42,41 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
   function collectCandidates() {
     const meta = chatsState.read()
     const byId = new Map()
+    const livePaths = new Set()
     for (const adapter of allAdapters()) {
       for (const c of adapter.discoverOnDisk(meta, config)) {
+        livePaths.add(c.fpath)
         const prev = byId.get(c.id)
         if (!prev || c.mtimeMs > prev.mtimeMs) byId.set(c.id, c)
       }
     }
+    factsCache.prune(livePaths)
     return [...byId.values()].sort((a, b) => b.mtimeMs - a.mtimeMs)
   }
 
-  function listSessions({ limit = 100, query = '', idFilter = null } = {}) {
+  function sidecarsByDriver() {
+    const map = new Map()
+    for (const g of listSidecarGroups()) {
+      if (g.status !== 'active') continue
+      const driver = (g.members || []).find(m => !m.spawned)
+      if (!driver) continue
+      const peers = (g.members || []).filter(m => m.spawned).map(m => ({ sessionId: m.sessionId, role: m.role, agent: m.agent }))
+      const arr = map.get(driver.sessionId) || []
+      arr.push({ id: g.id, peers })
+      map.set(driver.sessionId, arr)
+    }
+    return map
+  }
+
+  function listSessions({ limit = 100, query = '', idFilter = null, includeArchived = false } = {}) {
     const meta = chatsState.read()
     const active = activeTmuxSessions()
     const now = Date.now()
     const candidates = collectCandidates()
     const matches = query ? searchIndex.search(query) : new Map()
     const qLc = query.toLowerCase().trim()
+    const nestedSidecars = sidecarsByDriver()
 
-    // Map archived external IDs as well so Codex/AGY tombstones never reappear under externalId
     const archivedExternal = new Set()
     for (const entry of Object.values(meta)) {
       if (entry?.archived && entry.externalId) archivedExternal.add(entry.externalId)
@@ -62,7 +89,9 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
       if (idFilter && c.id !== idFilter) continue
       const entry = meta[c.id]
       seen.add(c.id)
-      if ((entry?.archived || archivedExternal.has(c.id)) && !idFilter) continue
+      if (entry?.standby && !idFilter) continue
+      const isArchived = Boolean(entry?.archived || archivedExternal.has(c.id))
+      if (isArchived && !includeArchived && !idFilter) continue
       if (qLc) {
         const titleHit = (entry?.title || '').toLowerCase().includes(qLc) || c.id.toLowerCase().includes(qLc)
         if (!matches.has(c.id) && !titleHit) continue
@@ -71,29 +100,36 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
       const isLegacyWorker = !entry?.ownedByV3 && (facts.isWorker || LEGACY_WORKER_TITLE_RE.test(entry?.title || ''))
       if (isLegacyWorker && !idFilter) continue
       const createdMs = active.get(c.id.slice(0, 8)) || 0
-      const activityMs = Math.max(facts.activityMs, createdMs)
+      const activityMs = Math.max(facts.activityMs || 0, createdMs)
       const hasTmux = active.has(c.id.slice(0, 8))
       const isActive = hasTmux && (now - activityMs) < ACTIVE_MS
       const mergedEntry = entry || { cwd: facts.cwd }
+      // Use real message activityMs (not raw mtimeMs) so idle permission/system lines don't bump sort order.
+      const updatedMs = Math.max(facts.activityMs || 0, Date.parse(entry?.updatedAt || '') || 0) || c.mtimeMs
       results.push({
         id: c.id,
         agent: c.agent,
         title: entry?.title || facts.title || c.id.slice(0, 8),
         cwd: entry?.cwd || facts.cwd || '',
-        updatedAt: new Date(Math.max(c.mtimeMs, Date.parse(entry?.updatedAt || '') || 0)).toISOString(),
+        updatedAt: new Date(updatedMs).toISOString(),
         isActive,
         hasTmux,
         hasFrontPage: linksService.hasFrontPage(mergedEntry),
         autopilot: entry?.autopilot || null,
+        isSidecarPeer: Boolean(entry?.isSidecarPeer),
+        automated: Boolean(entry?.automated),
+        archived: isArchived,
+        sidecars: nestedSidecars.get(c.id) || [],
         match: matches.get(c.id) || null,
       })
-      if (!qLc && !idFilter && results.length >= limit) break
+      if (!qLc && !idFilter && !includeArchived && results.length >= limit * 2) break
     }
 
     // Include newly-spawned v3 chats that haven't written a JSONL line yet
     for (const [id, entry] of Object.entries(meta)) {
       if (seen.has(id)) continue
-      if (entry?.archived && !idFilter) continue
+      if (entry?.standby && !idFilter) continue
+      if (entry?.archived && !includeArchived && !idFilter) continue
       if (!entry?.ownedByV3 && !idFilter) continue
       if (idFilter && id !== idFilter) continue
       if (qLc && !(entry.title || '').toLowerCase().includes(qLc) && !id.toLowerCase().includes(qLc)) continue
@@ -108,6 +144,10 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
         hasTmux: isActive,
         hasFrontPage: linksService.hasFrontPage(entry),
         autopilot: entry.autopilot || null,
+        isSidecarPeer: Boolean(entry.isSidecarPeer),
+        automated: Boolean(entry.automated),
+        archived: Boolean(entry.archived),
+        sidecars: nestedSidecars.get(id) || [],
         match: null,
       })
     }
@@ -166,7 +206,7 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
     let reaped = 0
     for (const [id, entry] of Object.entries(meta)) {
       if (config.reapOwnedOnly && !entry.ownedByV3) continue
-      if (entry.autopilot?.enabled) continue
+      if (entry.autopilot?.enabled || entry.standby) continue
       if (!active.has(id.slice(0, 8))) continue
       const adapter = getAdapter(entry.agent)
       const fpath = adapter?.transcriptPath(id, entry, config)
@@ -176,5 +216,5 @@ export function createChatDiscovery({ config, chatsState, searchIndex, linksServ
     return reaped
   }
 
-  return { collectCandidates, listSessions, exportMarkdown, gitDiff, reapIdle }
+  return { collectCandidates, listSessions, exportMarkdown, gitDiff, reapIdle, flushFactsCache: () => factsCache.flush() }
 }

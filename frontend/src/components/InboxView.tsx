@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
 import { fetchInbox, markInbox, replyInbox, type InboxCard } from '../api'
+import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 
 function ageLabel(ms: number): string {
   const m = Math.floor((Date.now() - ms) / 60_000)
@@ -20,6 +21,12 @@ export function InboxView(props: {
   const [drafts, setDrafts] = createSignal<Record<string, string>>({})
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [expanded, setExpanded] = createSignal<Record<string, boolean>>({})
+  let listRef: HTMLDivElement | undefined
+
+  createEffect(() => {
+    cards()
+    queueMicrotask(() => { if (listRef) enhanceMarkdownDom(listRef) })
+  })
 
   async function load() {
     try {
@@ -64,7 +71,7 @@ export function InboxView(props: {
           <span style={{ color: 'var(--text-muted)', 'font-size': '12px' }}>{ageLabel(card.updatedAt)}</span>
         </div>
 
-        <div style={{ color: 'var(--text-secondary)', 'line-height': '1.5' }}>{card.summary}</div>
+        <div class="markdown" style={{ color: 'var(--text-secondary)', 'font-size': '13.5px' }} innerHTML={renderMarkdown(card.summary || '')} />
 
         <Show when={card.question}>
           <div style={{ padding: '8px 12px', 'border-radius': '8px', background: 'rgba(240,180,76,0.1)', border: '1px solid rgba(240,180,76,0.3)', color: 'var(--warn)', 'font-size': '13px' }}>
@@ -108,7 +115,7 @@ export function InboxView(props: {
 
   return (
     <div class="scroll-body">
-      <div class="page-wrap">
+      <div class="page-wrap" ref={listRef}>
         <div style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}>
           <h2 style={{ margin: '0', flex: '1' }}>Inbox</h2>
           <button class="btn" onClick={() => setShowArchived(!showArchived())}>{showArchived() ? 'Hide done' : 'Show done'}</button>

@@ -1,4 +1,5 @@
 import { apiUrl } from './lib/path'
+import { MediaHttpError, retryMediaOperation } from './lib/mediaRetry'
 
 export interface AgentInfo {
   id: string
@@ -16,6 +17,11 @@ export interface AutopilotState {
   reason: string | null
 }
 
+export interface NestedSidecar {
+  id: string
+  peers: Array<{ sessionId: string; role: string; agent?: string }>
+}
+
 export interface SessionItem {
   id: string
   agent: string
@@ -26,6 +32,10 @@ export interface SessionItem {
   hasTmux?: boolean
   hasFrontPage: boolean
   autopilot: AutopilotState | null
+  isSidecarPeer?: boolean
+  automated?: boolean
+  archived?: boolean
+  sidecars?: NestedSidecar[]
   match?: { snippet: Array<{ text: string; match: boolean }>; count: number } | null
 }
 
@@ -40,6 +50,7 @@ export interface ContentBlock {
   tool_use_id?: string
   content?: any
   is_error?: boolean
+  details?: any
 }
 
 export interface ChatMessage {
@@ -49,6 +60,15 @@ export interface ChatMessage {
   content: ContentBlock[]
   turnEnd?: boolean
   delivery?: 'sent' | 'delivered'
+}
+
+export interface MessagesResponse {
+  messages: ChatMessage[]
+  hasMore: boolean
+  cursor: number
+  nextBefore: number
+  working?: boolean
+  activeToolIntent?: string | null
 }
 
 export interface ChatLink {
@@ -119,92 +139,117 @@ const post = <T>(path: string, body?: any, headers?: Record<string, string>) =>
     body: body === undefined ? '{}' : JSON.stringify(body),
   })
 
+export const fetchHealth = () => req<{ status: string; version: string; uptime: number; capabilities?: Record<string, boolean> }>('/api/health')
 export const fetchAgents = () => req<{ agents: AgentInfo[]; defaultAgent: string }>('/api/agents')
-export const fetchSessions = (q = '', limit = 120) =>
-  req<{ sessions: SessionItem[] }>(`/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}`)
-export const createChat = (body: { agent?: string; name?: string; cwd?: string; prompt?: string; model?: string }) =>
-  post<{ id: string; cwd: string; agent: string; title: string }>('/api/chats', body)
+export const fetchSessions = (q = '', limit = 300, { includeArchived = false, signal }: { includeArchived?: boolean; signal?: AbortSignal } = {}) =>
+  req<{ sessions: SessionItem[] }>(
+    `/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}${includeArchived ? '&includeArchived=1' : ''}`,
+    { signal },
+  )
+export const createChat = (body: { agent?: string; name?: string; cwd?: string; prompt?: string; model?: string; requestId?: string }) =>
+  post<{ id: string; cwd: string; agent: string; title: string; fromPool?: boolean }>('/api/chats', body)
 export const fetchMessages = (id: string, limit = 120, before = 0) =>
-  req<{ messages: ChatMessage[]; hasMore: boolean; cursor: number; nextBefore: number }>(`/api/sessions/${id}/messages?limit=${limit}&before=${before}`)
+  req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?limit=${limit}&before=${before}`)
 export const sendMessage = (id: string, text: string, messageId?: string) =>
-  post<{ ok: boolean }>(`/api/sessions/${id}/send`, { text }, messageId ? { 'X-Feather-Message-ID': messageId } : undefined)
-export const resumeChat = (id: string) => post('/api/sessions/' + id + '/resume')
-export const interruptChat = (id: string) => post('/api/sessions/' + id + '/interrupt')
-export const renameChat = (id: string, title: string) => post('/api/sessions/' + id + '/rename', { title })
-export const deleteChat = (id: string) => post('/api/sessions/' + id + '/delete')
+  post<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/send`, { text }, messageId ? { 'X-Feather-Message-ID': messageId } : undefined)
+export const resumeChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/resume`)
+export const interruptChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/interrupt`)
+export const renameChat = (id: string, title: string) => post(`/api/sessions/${encodeURIComponent(id)}/rename`, { title })
+export const deleteChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/delete`)
+export const unarchiveChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/unarchive`)
 export const setAutopilot = (id: string, enabled: boolean, objective?: string) =>
-  post<AutopilotState>(`/api/sessions/${id}/autopilot`, { enabled, objective })
-export const sendKeys = (id: string, keys: string[]) => post(`/api/sessions/${id}/keys`, { keys })
-export const fetchDiff = (id: string) => req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${id}/diff`)
+  post<AutopilotState>(`/api/sessions/${encodeURIComponent(id)}/autopilot`, { enabled, objective })
+export const sendKeys = (id: string, keys: string[]) => post(`/api/sessions/${encodeURIComponent(id)}/keys`, { keys })
+export const fetchDiff = (id: string) => req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${encodeURIComponent(id)}/diff`)
 
 // Links & Front Page
-export const fetchChatLinks = (id: string) => req<{ links: ChatLink[] }>(`/api/chats/${id}/links`)
+export const fetchChatLinks = (id: string) => req<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links`)
 export const addChatLink = (id: string, body: { label?: string; target: string; front?: boolean }) =>
-  post<{ links: ChatLink[] }>(`/api/chats/${id}/links/add`, body)
+  post<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links/add`, body)
 export const removeChatLink = (id: string, target: string) =>
-  post<{ links: ChatLink[] }>(`/api/chats/${id}/links/remove`, { target })
+  post<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links/remove`, { target })
 export const reorderChatLinks = (id: string, targets: string[]) =>
-  post<{ links: ChatLink[] }>(`/api/chats/${id}/links/order`, { targets })
+  post<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links/order`, { targets })
 
 // Unified Inbox
 export const fetchInbox = (archived = false) => req<{ cards: InboxCard[]; unread: number }>(`/api/inbox${archived ? '?archived=1' : ''}`)
-export const replyInbox = (id: string, text: string) => post<{ ok: boolean; sessionId: string; card: InboxCard }>(`/api/inbox/${id}/reply`, { text })
-export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean }) => post<InboxCard>(`/api/inbox/${id}/mark`, patch)
+export const replyInbox = (id: string, text: string) => post<{ ok: boolean; sessionId: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/reply`, { text })
+export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean }) => post<InboxCard>(`/api/inbox/${encodeURIComponent(id)}/mark`, patch)
 
 // Sidecars
 export const fetchSidecars = () => req<{ groups: SidecarGroup[] }>('/api/sidecar')
-export const fetchSidecar = (id: string) => req<{ group: SidecarGroup; thread: SidecarMessage[] }>(`/api/sidecar/${id}`)
+export const fetchSidecar = (id: string) => req<{ group: SidecarGroup; thread: SidecarMessage[] }>(`/api/sidecar/${encodeURIComponent(id)}`)
 export const createSidecar = (body: { driverSessionId: string; cwd?: string; agent: string; task?: string; peers?: Array<{ role: string; agent: string; task?: string }> }) =>
   post<{ group: SidecarGroup }>('/api/sidecar', body)
 export const addSidecarPeer = (groupId: string, body: { role: string; agent: string; cwd?: string; task?: string }) =>
-  post(`/api/sidecar/${groupId}/peers`, body)
+  post(`/api/sidecar/${encodeURIComponent(groupId)}/peers`, body)
 export const postSidecar = (groupId: string, to: string, text: string, from = 'driver') =>
-  post(`/api/sidecar/${groupId}/post`, { from, to, text })
-export const removeSidecarPeer = (groupId: string, role: string) => post(`/api/sidecar/${groupId}/peers/${encodeURIComponent(role)}/delete`)
-export const deleteSidecar = (groupId: string) => post(`/api/sidecar/${groupId}/delete`)
+  post(`/api/sidecar/${encodeURIComponent(groupId)}/post`, { from, to, text })
+export const removeSidecarPeer = (groupId: string, role: string) => post(`/api/sidecar/${encodeURIComponent(groupId)}/peers/${encodeURIComponent(role)}/delete`)
+export const deleteSidecar = (groupId: string) => post(`/api/sidecar/${encodeURIComponent(groupId)}/delete`)
 
 // Wiki, Files, Scheduler, Costs, Quick Links, Pins
-export const fetchWikiList = () => req<{ pages: Array<{ page: string; title: string; size: number; updatedAt: string }> }>('/api/wiki')
-export const fetchWikiPage = (page: string) => req<{ page: string; content: string; updatedAt: string }>(`/api/wiki/page?page=${encodeURIComponent(page)}`)
+export const fetchWikiList = () => req<{ pages: Array<{ page: string; title: string; size: number; mtimeMs?: number; updatedAt: string; stale?: boolean }> }>('/api/wiki')
+export const fetchWikiPage = (page: string) => req<{ page: string; content: string; mtimeMs?: number; updatedAt: string; stale?: boolean }>(`/api/wiki/page?page=${encodeURIComponent(page)}`)
 export const saveWikiPage = (page: string, content: string) => post('/api/wiki/page', { page, content })
 export const searchWiki = (q: string) => req<{ results: Array<{ page: string; title: string; snippet: Array<{ text: string; match: boolean }> }> }>(`/api/wiki/search?q=${encodeURIComponent(q)}`)
 export const fetchWikiHistory = (page?: string) => req<{ commits: Array<{ hash: string; at: string; subject: string }> }>(`/api/wiki/history${page ? `?page=${encodeURIComponent(page)}` : ''}`)
 export const consolidateMemory = (force = false) => post<{ ok: boolean; extractedCount?: number; consolidated?: boolean; rawCount?: number }>('/api/memory/consolidate', { force })
 
-export const fetchFiles = (dir?: string) => req<{ dir: string; parent: string; entries: Array<{ name: string; path: string; type: 'dir' | 'file'; size: number; mtime: number }> }>(`/api/files${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`)
+export const fetchFiles = (dir?: string, hidden = false) =>
+  req<{ dir: string; parent: string; entries: Array<{ name: string; path: string; type: 'dir' | 'file'; size: number; mtime: number }> }>(
+    `/api/files?${[dir ? `dir=${encodeURIComponent(dir)}` : '', hidden ? 'hidden=1' : ''].filter(Boolean).join('&')}`,
+  )
+export const deleteFile = (targetPath: string) => req<{ ok: boolean }>(`/api/file?path=${encodeURIComponent(targetPath)}`, { method: 'DELETE' })
 
 export const fetchScheduler = () => req<{ rules: any[]; runs: any[] }>('/api/scheduler')
 export const saveRule = (rule: any) => post('/api/scheduler/rules', rule)
 export const runRule = (id: string) => post(`/api/scheduler/rules/${encodeURIComponent(id)}/run`)
 export const toggleRule = (id: string, enabled: boolean) => post(`/api/scheduler/rules/${encodeURIComponent(id)}/toggle`, { enabled })
 export const deleteRule = (id: string) => req(`/api/scheduler/rules/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const stopAllAutopilot = () => post<{ ok: boolean; stopped: number }>('/api/scheduler/stop-all')
+export const stopAutopilotChat = (id: string) => post(`/api/scheduler/chats/${encodeURIComponent(id)}/stop`)
 
 export const fetchUsage = (refresh = false) => req<any>(`/api/usage${refresh ? '?refresh=1' : ''}`)
 export const fetchQuickLinks = () => req<QuickLink[]>('/api/quick-links')
 export const saveQuickLinks = (links: QuickLink[]) => post('/api/quick-links', links)
 export const fetchPins = () => req<Record<string, PinMeta>>('/api/chat-pins')
-export const setPin = (id: string, pinned: boolean, openPage = false) => post<Record<string, PinMeta>>(`/api/chat-pins/${id}`, { pinned, openPage })
-export const fetchStarred = () => req<Record<string, string[]>>('/api/starred')
-export const saveStarred = (data: Record<string, string[]>) => post('/api/starred', data)
+export const setPin = (id: string, pinned: boolean, openPage = false) => post<Record<string, PinMeta>>(`/api/chat-pins/${encodeURIComponent(id)}`, { pinned, openPage })
 
-export async function uploadFile(file: File | Blob, name: string, uploadId: string): Promise<{ path: string; url: string }> {
-  const res = await fetch(apiUrl('/api/upload'), {
-    method: 'POST',
-    headers: { 'X-Filename': encodeURIComponent(name), 'X-Upload-Id': uploadId },
-    body: file,
+export async function uploadFile(
+  file: File | Blob,
+  name: string,
+  uploadId: string,
+  onAttempt?: (attempt: number) => void,
+): Promise<{ path: string; url: string }> {
+  return retryMediaOperation(async (attempt) => {
+    onAttempt?.(attempt)
+    const res = await fetch(apiUrl('/api/upload'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-Filename': encodeURIComponent(name),
+        'X-Upload-Id': uploadId,
+      },
+      body: file,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new MediaHttpError(res.status, data.error || `Upload HTTP ${res.status}`)
+    return data
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Upload HTTP ${res.status}`)
-  return data
 }
 
-export async function transcribeAudio(blob: Blob): Promise<string> {
-  const res = await fetch(apiUrl('/api/transcribe'), {
-    method: 'POST',
-    headers: { 'Content-Type': blob.type || 'audio/webm' },
-    body: blob,
+export async function transcribeAudio(blob: Blob, onAttempt?: (attempt: number) => void): Promise<string> {
+  return retryMediaOperation(async (attempt) => {
+    onAttempt?.(attempt)
+    const res = await fetch(apiUrl('/api/transcribe'), {
+      method: 'POST',
+      headers: { 'Content-Type': blob.type || 'audio/webm' },
+      body: blob,
+      signal: AbortSignal.timeout(120_000),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new MediaHttpError(res.status, data.error || `Transcribe HTTP ${res.status}`)
+    return String(data.transcript ?? data.text ?? '').trim()
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Transcribe HTTP ${res.status}`)
-  return data.text || ''
 }

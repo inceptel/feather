@@ -27,10 +27,43 @@ export function completeFileOffset(fpath) {
   finally { fs.closeSync(fd) }
 }
 
+function extractToolIntent(msg) {
+  for (let i = (msg?.content?.length || 0) - 1; i >= 0; i--) {
+    const b = msg.content[i]
+    if (b?.type === 'tool_use') {
+      const intent = typeof b.intent === 'string' && b.intent.trim()
+        ? b.intent.trim()
+        : (typeof b.input?.i === 'string' && b.input.i.trim() ? b.input.i.trim() : '')
+      return intent || b.name || null
+    }
+  }
+  return null
+}
+
+function deriveWorkingFromTail(tailEvent, reverseVisible) {
+  if (!tailEvent) return { working: false, activeToolIntent: null }
+  if (tailEvent.turnEnd) return { working: false, activeToolIntent: null }
+  const blocks = Array.isArray(tailEvent.content) ? tailEvent.content : []
+  const hasToolUse = blocks.some(b => b?.type === 'tool_use')
+  const hasText = blocks.some(b => b?.type === 'text' && b.text?.trim())
+  const isWorking = tailEvent.role === 'user' || hasToolUse || !hasText
+  if (!isWorking) return { working: false, activeToolIntent: null }
+  let activeToolIntent = extractToolIntent(tailEvent)
+  if (!activeToolIntent) {
+    for (const m of reverseVisible) {
+      if (m.role === 'user' && !(m.content || []).some(b => b.type === 'tool_result')) break
+      activeToolIntent = extractToolIntent(m)
+      if (activeToolIntent) break
+    }
+  }
+  return { working: true, activeToolIntent }
+}
+
 export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
-  if (!fpath || !fs.existsSync(fpath)) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0 }
+  if (!fpath || !fs.existsSync(fpath)) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null }
   const wanted = Math.max(1, count) + Math.max(0, before)
   const reverse = []
+  let tailEvent = null
   const fd = fs.openSync(fpath, 'r')
   const cursor = lastCompleteLineOffset(fd, fs.fstatSync(fd).size)
   let pos = cursor
@@ -50,24 +83,32 @@ export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
         end = nl
         if (!line.length) continue
         const msg = adapter.parseLine(line.toString('utf8'))
-        if (msg && !msg.internal) reverse.push(msg)
+        if (!msg) continue
+        if (!tailEvent) tailEvent = msg
+        if (!msg.internal) reverse.push(msg)
       }
       suffix = Buffer.from(data.subarray(0, end))
     }
     if (pos === 0 && reverse.length <= wanted && suffix.length) {
       const msg = adapter.parseLine(suffix.toString('utf8'))
-      if (msg && !msg.internal) reverse.push(msg)
+      if (msg) {
+        if (!tailEvent) tailEvent = msg
+        if (!msg.internal) reverse.push(msg)
+      }
     }
   } finally { fs.closeSync(fd) }
 
   const all = reverse.slice(0, wanted).reverse()
   const sliceEnd = Math.max(0, all.length - Math.max(0, before))
   const sliceStart = Math.max(0, sliceEnd - Math.max(1, count))
+  const { working, activeToolIntent } = deriveWorkingFromTail(tailEvent, reverse)
   return {
     messages: all.slice(sliceStart, sliceEnd),
     hasMore: reverse.length > wanted || sliceStart > 0,
     cursor,
     nextBefore: Math.max(0, before) + (sliceEnd - sliceStart),
+    working,
+    activeToolIntent,
   }
 }
 
@@ -113,6 +154,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
   const globalClients = new Set()   // Set<res> for inbox/session-list updates
   const fileOffsets = new Map()     // sessionId -> byte offset
   const watchedDirs = new Map()     // dirPath -> Map<filename, sessionId>
+  const dirWatchers = new Map()     // dirPath -> FSWatcher
   const lastAssistantText = new Map() // sessionId -> latest assistant text (for Codex task_complete)
 
   function writeSse(res, chunk, cleanupSet) {
@@ -195,6 +237,8 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
           if (sid) processFile(path.join(dir, fn), sid)
         })
         watcher.on('error', err => console.warn(`[stream] watcher error on ${dir}: ${err.message}`))
+        watcher.unref?.()
+        dirWatchers.set(dir, watcher)
       } catch (err) {
         if (err.code !== 'ENOENT') console.warn(`[stream] could not watch ${dir}: ${err.message}`)
       }
@@ -213,9 +257,18 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     const fpath = resolvePath(sid)
     if (fpath) watchTranscript(fpath, sid, { fromEnd: true })
 
-    const lastId = parseInt(req.query.lastEventId || req.headers['last-event-id'] || '0', 10)
+    // Prefer Last-Event-ID header over query param (browser reconnect sends updated header).
+    // Distinguish explicit cursor (including 0) from omitted cursor (legacy clients: no replay).
+    const rawHeader = req.headers['last-event-id']
+    const rawQuery = req.query.lastEventId
+    const rawCursor = rawHeader !== undefined && String(rawHeader).trim() !== ''
+      ? String(rawHeader).trim()
+      : (rawQuery !== undefined && String(rawQuery).trim() !== '' ? String(rawQuery).trim() : null)
+    const hasCursor = rawCursor !== null
+    const parsedCursor = hasCursor ? parseInt(rawCursor, 10) : NaN
+    const lastId = Number.isFinite(parsedCursor) && parsedCursor >= 0 ? parsedCursor : -1
     const adapter = resolveAdapter(sid)
-    if (lastId > 0 && fpath && adapter) {
+    if (hasCursor && lastId >= 0 && fpath && adapter) {
       try {
         const stat = fs.statSync(fpath)
         if (stat.size > lastId) {
@@ -230,8 +283,11 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
               const line = buf.subarray(start, nl).toString('utf8')
               const offset = lastId + nl + 1
               start = nl + 1
-              const msg = line ? adapter.parseLine(line) : null
-              if (msg && !msg.internal) writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)
+              let msg = null
+              try { msg = line ? adapter.parseLine(line) : null } catch {}
+              if (!msg) continue
+              if (!msg.internal) writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)
+              else if (msg.turnEnd) writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)
             }
           }
           fs.closeSync(fd)
@@ -240,6 +296,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     }
 
     const hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 15_000)
+    hb.unref?.()
     res.on('close', () => { clearInterval(hb); clients.delete(res) })
   }
 
@@ -248,13 +305,31 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     globalClients.add(res)
     writeSse(res, 'event: connected\ndata: {}\n\n', globalClients)
     const hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', globalClients)) clearInterval(hb) }, 15_000)
+    hb.unref?.()
     res.on('close', () => { clearInterval(hb); globalClients.delete(res) })
+  }
+
+  function forgetSession(sid) {
+    fileOffsets.delete(sid)
+    lastAssistantText.delete(sid)
+    for (const fileMap of watchedDirs.values()) {
+      for (const [fn, id] of fileMap.entries()) {
+        if (id === sid) fileMap.delete(fn)
+      }
+    }
+  }
+
+  function closeAll() {
+    for (const w of dirWatchers.values()) { try { w.close() } catch {} }
+    dirWatchers.clear()
+    watchedDirs.clear()
   }
 
   return {
     watchTranscript, processFile, broadcastSession, broadcastGlobal,
     handleSessionSse, handleGlobalSse,
     resetOffset: (sid, offset = 0) => fileOffsets.set(sid, offset),
-    forgetSession: (sid) => { fileOffsets.delete(sid); lastAssistantText.delete(sid) },
+    forgetSession,
+    closeAll,
   }
 }

@@ -1,7 +1,12 @@
-import { For, Show, createEffect, createSignal } from 'solid-js'
-import { deleteRule, fetchScheduler, runRule, saveRule, toggleRule } from '../api'
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
+import { deleteRule, fetchScheduler, runRule, saveRule, stopAllAutopilot, stopAutopilotChat, toggleRule, type SessionItem } from '../api'
 
-export function SchedulerView(props: { confirm: (title: string, msg?: string) => Promise<boolean> }) {
+export function SchedulerView(props: {
+  sessions?: SessionItem[]
+  onOpenChat?: (id: string) => void
+  onSessionsChanged?: () => void
+  confirm: (title: string, msg?: string) => Promise<boolean>
+}) {
   const [rules, setRules] = createSignal<any[]>([])
   const [runs, setRuns] = createSignal<any[]>([])
   const [adding, setAdding] = createSignal(false)
@@ -11,16 +16,26 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
   const [cron, setCron] = createSignal('')
   const [every, setEvery] = createSignal('1h')
   const [command, setCommand] = createSignal('')
-  const [agent, setAgent] = createSignal('claude')
+  const [agent, setAgent] = createSignal('agy')
   const [prompt, setPrompt] = createSignal('')
   const [error, setError] = createSignal('')
 
+  const activeAutopilot = () => (props.sessions || []).filter(s => s.autopilot?.enabled)
+
   async function load() {
-    const res = await fetchScheduler()
-    setRules(res.rules); setRuns(res.runs)
+    try {
+      const res = await fetchScheduler()
+      setRules(res.rules)
+      setRuns(res.runs)
+    } catch (e: any) { setError(e?.message || 'Load failed') }
   }
 
   createEffect(() => { void load() })
+
+  onMount(() => {
+    const t = setInterval(() => { if (!document.hidden) void load() }, 15_000)
+    onCleanup(() => clearInterval(t))
+  })
 
   async function submit() {
     setError('')
@@ -38,13 +53,34 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
   return (
     <div class="scroll-body">
       <div class="page-wrap">
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-          <h2 style={{ margin: '0', flex: '1' }}>Scheduled Jobs</h2>
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
+          <h2 style={{ margin: '0', flex: '1' }}>Jobs & Autopilot</h2>
+          <Show when={activeAutopilot().length > 0 || rules().some(r => r.runtime?.running)}>
+            <button class="btn btn-danger" onClick={async () => {
+              if (!(await props.confirm('Stop all active autopilot chats and scheduled runs?'))) return
+              await stopAllAutopilot()
+              props.onSessionsChanged?.()
+              await load()
+            }}>Stop all</button>
+          </Show>
           <button class="btn" onClick={() => load()}>Refresh</button>
           <button class="btn btn-primary" onClick={() => setAdding(!adding())}>{adding() ? 'Cancel' : '+ New Job'}</button>
         </div>
 
         <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
+
+        <div class="card">
+          <strong>Working now ({activeAutopilot().length})</strong>
+          <For each={activeAutopilot()} fallback={<div style={{ color: 'var(--text-muted)', 'font-size': '13px' }}>No chats on autopilot right now.</div>}>{(chat) => (
+            <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'border-top': '1px solid var(--border-subtle)', 'padding-top': '8px' }}>
+              <button class="btn btn-ghost" style={{ flex: '1', 'justify-content': 'flex-start' }} onClick={() => props.onOpenChat?.(chat.id)}>
+                <span>{chat.title}</span>
+                <span class="badge" style={{ background: 'rgba(240,180,76,0.2)', color: 'var(--warn)' }}>iter {chat.autopilot?.iteration || 0}</span>
+              </button>
+              <button class="btn btn-danger" onClick={async () => { await stopAutopilotChat(chat.id); props.onSessionsChanged?.() }}>Stop</button>
+            </div>
+          )}</For>
+        </div>
 
         <Show when={adding()}>
           <div class="card">
@@ -63,7 +99,7 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
             <Show when={kind() === 'command'} fallback={
               <>
                 <select class="search-input" value={agent()} onChange={e => setAgent(e.currentTarget.value)}>
-                  <option value="claude">Claude</option><option value="codex">Codex</option><option value="omp">OMP</option><option value="agy">Antigravity</option>
+                  <option value="agy">Antigravity</option><option value="claude">Claude</option><option value="codex">Codex</option><option value="omp">OMP</option>
                 </select>
                 <textarea class="composer-textarea" placeholder="Prompt…" value={prompt()} onInput={e => setPrompt(e.currentTarget.value)} />
               </>
@@ -79,7 +115,13 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
               <strong style={{ flex: '1' }}>{r.id}</strong>
               <span class="badge badge-claude">{r.kind}</span>
-              <span style={{ color: 'var(--text-muted)', 'font-size': '12px' }}>{r.cron || `every ${Math.round((r.every || 0) / 60_000)}m`}</span>
+              <Show when={r.runtime?.overdue}><span class="badge badge-alert">overdue</span></Show>
+              <span style={{ color: 'var(--text-muted)', 'font-size': '12px' }}>
+                {r.after ? `after ${r.after}` : (r.cron || `every ${Math.round((r.every || 0) / 60_000)}m`)}
+              </span>
+              <Show when={r.runtime?.running?.sessionId}>
+                <button class="btn" onClick={() => props.onOpenChat?.(r.runtime.running.sessionId)}>Open ↗</button>
+              </Show>
               <button class="btn" onClick={async () => { await toggleRule(r.id, !r.enabled); await load() }}>{r.enabled ? 'Pause' : 'Enable'}</button>
               <button class="btn btn-primary" disabled={!!r.runtime?.running} onClick={async () => { await runRule(r.id); await load() }}>
                 {r.runtime?.running ? 'Running…' : 'Run now'}
@@ -91,6 +133,7 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
             </div>
             <div style={{ 'font-size': '12px', color: 'var(--text-muted)' }}>
               {r.kind === 'command' ? r.command : `${r.agent}: ${r.prompt?.slice(0, 100)}`}
+              <Show when={r.runtime?.nextDueAt}> · next: {String(r.runtime.nextDueAt).slice(11, 16)} UTC</Show>
               <Show when={r.runtime?.lastOutcome}> · last: <strong>{r.runtime.lastOutcome}</strong></Show>
               <Show when={r.runtime?.lastDetail}> — {r.runtime.lastDetail}</Show>
             </div>
@@ -100,11 +143,14 @@ export function SchedulerView(props: { confirm: (title: string, msg?: string) =>
         <Show when={runs().length > 0}>
           <div class="card">
             <strong>Recent Runs</strong>
-            <For each={runs().slice(0, 15)}>{(run) => (
-              <div style={{ 'font-size': '12px', display: 'flex', gap: '8px', 'border-top': '1px solid var(--border-subtle)', 'padding-top': '6px' }}>
+            <For each={runs().slice(0, 20)}>{(run) => (
+              <div style={{ 'font-size': '12px', display: 'flex', gap: '8px', 'align-items': 'center', 'border-top': '1px solid var(--border-subtle)', 'padding-top': '6px' }}>
                 <strong>{run.ruleId}</strong>
                 <span style={{ color: run.outcome === 'done' ? 'var(--accent)' : 'var(--danger)' }}>{run.outcome}</span>
                 <span style={{ flex: '1', color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{run.detail || ''}</span>
+                <Show when={run.sessionId}>
+                  <button class="btn btn-ghost" style={{ 'min-height': '28px', padding: '2px 8px', 'font-size': '11px' }} onClick={() => props.onOpenChat?.(run.sessionId)}>Open</button>
+                </Show>
                 <span style={{ color: 'var(--text-muted)' }}>{String(run.finishedAt || '').slice(5, 16).replace('T', ' ')}</span>
               </div>
             )}</For>

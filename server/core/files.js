@@ -72,12 +72,13 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
   // List directory entries
   app.get('/api/files', (req, res) => {
     const raw = typeof req.query.dir === 'string' ? expandTilde(req.query.dir, config.home) : config.projectsDir
+    const showHidden = req.query.hidden === '1' || req.query.hidden === 'true'
     if (!raw || !raw.startsWith('/') || raw.includes('\0')) return res.status(400).json({ error: 'invalid dir' })
     const dir = path.resolve(raw)
     try {
       const ents = fs.readdirSync(dir, { withFileTypes: true })
       const entries = ents
-        .filter(e => !e.name.startsWith('.'))
+        .filter(e => showHidden || !e.name.startsWith('.'))
         .map(e => {
           const full = path.join(dir, e.name)
           let stat = null
@@ -96,15 +97,39 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     }
   })
 
-  // Read any local file
+  // Read any local file (with sandbox CSP on HTML/SVG + optional ?download=1)
   app.get('/api/file', (req, res) => {
     const raw = typeof req.query.path === 'string' ? expandTilde(req.query.path.replace(/:\d+(?::\d+)?$/, ''), config.home) : null
     if (!raw || !raw.startsWith('/') || raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
     const fpath = path.resolve(raw)
     if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
     try {
-      if (fs.statSync(fpath).isDirectory()) return res.status(400).json({ error: 'path is a directory' })
+      const stat = fs.statSync(fpath)
+      if (stat.isDirectory()) return res.status(400).json({ error: 'path is a directory' })
+      const ext = path.extname(fpath).toLowerCase()
+      if (ext === '.html' || ext === '.htm' || ext === '.svg') {
+        res.setHeader('Content-Security-Policy', 'sandbox;')
+      }
+      if (req.query.download === '1' || req.query.download === 'true') {
+        res.setHeader('Content-Disposition', `attachment; filename="${path.basename(fpath).replace(/["\\\r\n]/g, '_')}"`)
+      }
       res.sendFile(fpath, { dotfiles: 'allow' })
+    } catch (err) { res.status(500).json({ error: err.message }) }
+  })
+
+  // Delete a workspace file or directory
+  app.delete('/api/file', (req, res) => {
+    const raw = typeof req.query.path === 'string' ? expandTilde(req.query.path, config.home) : null
+    if (!raw || !raw.startsWith('/') || raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
+    const fpath = path.resolve(raw)
+    const home = path.resolve(config.home)
+    if (fpath === '/' || fpath === home || fpath === path.resolve(config.stateDir)) {
+      return res.status(403).json({ error: 'refusing to delete protected directory' })
+    }
+    if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
+    try {
+      fs.rmSync(fpath, { recursive: true, force: true })
+      res.json({ ok: true, deleted: fpath })
     } catch (err) { res.status(500).json({ error: err.message }) }
   })
 
@@ -116,11 +141,18 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     let fpath = path.resolve(raw)
     if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
     try {
-      if (fs.statSync(fpath).isDirectory()) {
+      let stat = fs.statSync(fpath)
+      if (stat.isDirectory()) {
+        if (!req.path.endsWith('/')) {
+          const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''
+          return res.redirect(301, `${req.path}/${qs}`)
+        }
         const idx = path.join(fpath, 'index.html')
         if (!fs.existsSync(idx)) return res.status(404).json({ error: 'no index.html in directory' })
         fpath = idx
+        stat = fs.statSync(fpath)
       }
+      if (stat.size > 100 * 1024 * 1024) return res.status(413).send('file too large')
       res.setHeader('Cache-Control', 'no-store')
       res.sendFile(fpath, { dotfiles: 'allow' })
     } catch (err) { res.status(500).json({ error: err.message }) }
@@ -161,16 +193,16 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
       if (!config.deepgramKey) return res.status(503).json({ error: 'FEATHER_DEEPGRAM_API_KEY not configured' })
       const audio = await readBounded(req, MAX_AUDIO_BYTES, 'audio exceeds 25 MB limit')
       const contentType = req.headers['content-type'] || 'audio/webm'
-      const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
+      const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true', {
         method: 'POST',
         headers: { Authorization: `Token ${config.deepgramKey}`, 'Content-Type': contentType },
         body: audio,
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(120_000),
       })
-      if (!dg.ok) return res.status(502).json({ error: `Deepgram HTTP ${dg.status}` })
+      if (!dg.ok) return res.status(dg.status >= 400 && dg.status < 600 ? dg.status : 502).json({ error: `Deepgram HTTP ${dg.status}` })
       const data = await dg.json()
       const transcript = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || ''
-      res.json({ text: transcript })
+      res.json({ text: transcript, transcript })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
     }

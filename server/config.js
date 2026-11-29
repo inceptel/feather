@@ -50,12 +50,42 @@ function defaultGateways(homeDir, env) {
   return gateways
 }
 
+const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+
+function resolveOmpThinking(raw) {
+  const val = String(raw ?? 'medium').trim()
+  return OMP_THINKING_LEVELS.has(val) ? val : 'medium'
+}
+
+export function assertDirectoryOrMissing(dirPath, label) {
+  if (!fs.existsSync(dirPath)) return
+  if (!fs.statSync(dirPath).isDirectory()) {
+    throw new Error(`${label} exists and is not a directory: ${dirPath}`)
+  }
+}
+
+export function ensureOwnerOnlyFile(filePath) {
+  try {
+    if (fs.existsSync(filePath)) fs.chmodSync(filePath, 0o600)
+  } catch (e) { console.warn(`[config] chmod 0600 failed on ${filePath}: ${e.message}`) }
+}
+
 export function loadConfig(env = process.env) {
   const home = env.HOME || os.homedir()
   loadEnvFile(path.join(home, '.env'))
   const featherHome = path.join(home, '.feather')
-  const stateDir = path.resolve(env.FEATHER_STATE_DIR || path.join(featherHome, 'v3-state'))
+  const rawStateDir = env.FEATHER_STATE_DIR
+  if (rawStateDir && !path.isAbsolute(rawStateDir)) {
+    throw new Error(`FEATHER_STATE_DIR must be an absolute path: ${rawStateDir}`)
+  }
+  const stateDir = rawStateDir ? path.resolve(rawStateDir) : path.join(featherHome, 'v3-state')
+  const uploadsDir = path.join(stateDir, 'uploads')
+  assertDirectoryOrMissing(stateDir, 'FEATHER_STATE_DIR')
+  assertDirectoryOrMissing(uploadsDir, 'uploadsDir')
   const appDir = path.resolve(import.meta.dirname, '..')
+  const readOnly = /^(1|true|yes|on)$/i.test(String(env.FEATHER_READ_ONLY || ''))
+  const voiceEnabled = /^(1|true|yes|on)$/i.test(String(env.FEATHER_VOICE || ''))
+  const standbyPoolCapacity = Math.min(4, Math.max(0, parseInt(env.FEATHER_STANDBY_POOL || '0', 10) || 0))
 
   return {
     port: parseInt(env.PORT || '4875', 10),
@@ -64,12 +94,16 @@ export function loadConfig(env = process.env) {
     appDir,
     staticDir: path.join(appDir, 'static'),
     stateDir,
-    uploadsDir: path.join(stateDir, 'uploads'),
+    uploadsDir,
     cacheDir: path.join(stateDir, 'cache'),
     sidecarsDir: path.join(stateDir, 'sidecars'),
     projectsDir: path.resolve(env.FEATHER_PROJECTS_DIR || path.join(home, 'projects')),
     wikiDir: path.resolve(env.FEATHER_WIKI_DIR || path.join(home, 'wiki')),
     defaultAgent: env.FEATHER_DEFAULT_AGENT || 'claude',
+    readOnly,
+    voiceEnabled,
+    voicePort: parseInt(env.FEATHER_VOICE_PORT || '4930', 10),
+    standbyPoolCapacity,
     reapOwnedOnly: !/^(0|false|no|off)$/i.test(String(env.FEATHER_REAP_OWNED_ONLY ?? '1')),
     idleMs: Number(env.FEATHER_IDLE_MS) || 60 * 60 * 1000,
     autopilotMaxIterations: env.FEATHER_AUTOPILOT_MAX_ITERATIONS != null ? Math.max(0, parseInt(env.FEATHER_AUTOPILOT_MAX_ITERATIONS, 10) || 0) : 50,
@@ -79,7 +113,7 @@ export function loadConfig(env = process.env) {
     ompAuthGatewayUrl: (env.FEATHER_OMP_AUTH_GATEWAY_URL || '').replace(/\/+$/, ''),
     ompAuthGatewayTokenFile: path.resolve(env.FEATHER_OMP_AUTH_GATEWAY_TOKEN_FILE || path.join(home, '.omp/auth-gateway.token')),
     ompModel: (env.FEATHER_OMP_MODEL ?? 'anthropic/claude-opus-5-5').trim(),
-    ompThinking: (env.FEATHER_OMP_THINKING ?? 'medium').trim(),
+    ompThinking: resolveOmpThinking(env.FEATHER_OMP_THINKING),
     llmGateways: defaultGateways(home, env),
     harness: {
       claudeProjectsDir: path.join(home, '.claude/projects'),
@@ -100,6 +134,7 @@ export function loadConfig(env = process.env) {
       receipts: path.join(stateDir, 'receipts.json'),
       memory: path.join(stateDir, 'memory-state.json'),
       searchDb: path.join(stateDir, 'cache', 'search.db'),
+      factsCache: path.join(stateDir, 'cache', 'session-facts.json'),
       providerLimitsCache: path.join(stateDir, 'cache', 'provider-limits.json'),
     },
   }
