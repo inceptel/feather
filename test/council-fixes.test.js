@@ -9,6 +9,7 @@ import { createAutopilot } from '../server/core/autopilot.js'
 import { createScheduler } from '../server/core/scheduler.js'
 import { createFeatherServer } from '../server/index.js'
 import { createMemoryService, redactMemorySecrets } from '../server/core/memory.js'
+import { isAgyReadyInTranscript } from '../server/harnesses/agy.js'
 import { deliverToTmux, killTmux, launchInTmux, sendTerminalKeys, tmuxCapture, tmuxIsActive } from '../server/tmux.js'
 
 test('origin guard blocks DNS rebinding Host, Origin: null, and cross-origin while allowing loopback, publicOrigin, and CLI', () => {
@@ -211,6 +212,19 @@ test('OMP-style 2-stage memory redacts secrets, extracts decisions, and consolid
     const res2 = await mem.consolidate()
     assert.equal(res2.consolidated, false)
     assert.equal(calls, 2)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('isAgyReadyInTranscript detects FEATHER_READY handshake completion', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-v3-agyready-'))
+  try {
+    const f = path.join(root, 'transcript_full.jsonl')
+    fs.writeFileSync(f, JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '[Feather session instructions]' }) + '\n')
+    assert.equal(isAgyReadyInTranscript(f), false)
+    fs.appendFileSync(f, JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'FEATHER_READY' }) + '\n')
+    assert.equal(isAgyReadyInTranscript(f), true)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

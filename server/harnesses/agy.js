@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { launchInTmux, shellQuote } from '../tmux.js'
+import { launchInTmux, pause, shellQuote, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
 import { sanitizeModel } from './common.js'
 
 const INSTRUCTIONS_MARKER = '[Feather session instructions]'
@@ -79,6 +79,46 @@ function launchAgy({ id, entry, cwd, model, systemPrompt, bridgeEnv, config, onA
   if (!agyUuid) adoptAgyConversation({ id, logFile, config, onAdopted })
 }
 
+export function isAgyReadyInTranscript(fpath) {
+  try {
+    const text = fs.readFileSync(fpath, 'utf8')
+    for (const line of text.split('\n')) {
+      if (!line || !line.includes('PLANNER_RESPONSE')) continue
+      try {
+        const d = JSON.parse(line)
+        if (d.type === 'PLANNER_RESPONSE' && String(d.content || '').trim() === READY_REPLY) return true
+      } catch {}
+    }
+  } catch {}
+  return false
+}
+
+async function waitForAgyReady({ id, entry, config, timeoutMs = 45_000 }) {
+  const existingUuid = entry?.externalId || entry?.agyUuid || ''
+  if (existingUuid) {
+    await waitForPaneSettled(tmuxName(id))
+    return true
+  }
+  const logFile = path.join(config.harness.agySessionsDir, id, 'cli.log')
+  const deadline = Date.now() + timeoutMs
+  let fpath = null
+  while (Date.now() < deadline) {
+    if (!tmuxIsActive(id)) return false
+    if (!fpath) {
+      try {
+        const uuid = agyConversationFromLog(fs.readFileSync(logFile, 'utf8'))
+        if (uuid) fpath = agyTranscriptPath(config.harness.agyBrainDir, uuid)
+      } catch {}
+    }
+    if (fpath && isAgyReadyInTranscript(fpath)) {
+      await pause(600) // give TUI a beat to redraw input box after FEATHER_READY
+      return true
+    }
+    await pause(250)
+  }
+  return false
+}
+
 export default {
   id: 'agy',
   binary: 'agy',
@@ -95,6 +135,7 @@ export default {
 
   spawn(opts) { launchAgy(opts) },
   resume(opts) { launchAgy(opts) },
+  waitUntilReady: waitForAgyReady,
 
   parseLine(line) {
     try {

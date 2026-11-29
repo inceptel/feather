@@ -36,6 +36,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
   const tokensDir = path.join(config.stateDir, 'tokens')
   const promptsDir = path.join(config.stateDir, 'prompts')
   const discoveryTimers = new Map() // sessionId -> timeout
+  const readyPromises = new Map()   // sessionId -> Promise resolving when harness prompt is ready for input
 
   fs.mkdirSync(tokensDir, { recursive: true, mode: 0o700 })
   fs.mkdirSync(promptsDir, { recursive: true, mode: 0o700 })
@@ -149,6 +150,12 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const { text: systemPrompt, file: promptFile } = writePromptFile(id, entry, sidecar)
     adapter.spawn({ id, entry, cwd: entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted })
     watchWhenReady(id, { fromEnd: false })
+    const gate = Promise.resolve(
+      adapter.waitUntilReady
+        ? adapter.waitUntilReady({ id, entry, config })
+        : waitForPaneSettled(tmuxName(id)),
+    ).catch(() => false).finally(() => { if (readyPromises.get(id) === gate) readyPromises.delete(id) })
+    readyPromises.set(id, gate)
   }
 
   function resumeChatProcess(id, cwdOverride = null) {
@@ -202,10 +209,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
 
     const firstPrompt = openingPrompt || prompt
     if (firstPrompt && firstPrompt.trim()) {
-      void (async () => {
-        await waitForPaneSettled(tmuxName(id))
-        await sendToChat(id, firstPrompt.trim())
-      })().catch(err => console.warn(`[chats] opening prompt failed for ${id.slice(0, 8)}: ${err.message}`))
+      void sendToChat(id, firstPrompt.trim()).catch(err => console.warn(`[chats] opening prompt failed for ${id.slice(0, 8)}: ${err.message}`))
     }
 
     streamHub.broadcastGlobal('sessions_changed', { id })
@@ -229,6 +233,9 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
         if (!resume) return { ok: false, cancelled: true, dormant: true }
         resumeChatProcess(id)
         await waitForPaneSettled(tmuxName(id))
+      } else if (readyPromises.has(id)) {
+        await readyPromises.get(id)
+        if (maySend && !maySend()) return { ok: false, cancelled: true }
       }
       watchWhenReady(id, { fromEnd: true })
       const res = await deliverToTmux(id, clean, { maySend })
@@ -298,6 +305,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
   function deleteChat(sessionId) {
     const t = discoveryTimers.get(sessionId)
     if (t) { clearTimeout(t); discoveryTimers.delete(sessionId) }
+    readyPromises.delete(sessionId)
     const entry = chatsState.read()[sessionId]
     revokeBridgeToken(sessionId)
     if (entry?.ownedByV3 || !config.reapOwnedOnly) killTmux(sessionId)
