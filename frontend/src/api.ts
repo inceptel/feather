@@ -47,6 +47,7 @@ export interface ChatMessage {
   timestamp?: string
   content: ContentBlock[]
   turnEnd?: boolean
+  delivery?: 'sent' | 'delivered'
 }
 
 export interface ChatLink {

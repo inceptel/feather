@@ -1,10 +1,11 @@
-import { Show, createEffect, createSignal, lazy, onCleanup, onMount, Suspense } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, Suspense } from 'solid-js'
 import {
   createChat, deleteChat, fetchAgents, fetchInbox, fetchMessages, fetchPins, fetchQuickLinks,
   fetchSessions, interruptChat, renameChat, resumeChat, saveQuickLinks, sendMessage, setAutopilot, setPin,
   type AgentInfo, type ChatMessage, type PinMeta, type QuickLink, type SessionItem,
 } from './api'
 import { apiUrl } from './lib/path'
+import { reconcileIncomingMessage } from './lib/delivery'
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
@@ -42,7 +43,7 @@ export default function App() {
   const [liveStream, setLiveStream] = createSignal('')
   let msgScrollRef: HTMLDivElement | undefined
 
-  const currentChatId = () => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null
+  const currentChatId = createMemo(() => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null)
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
   const currentSession = () => sessions().find(s => s.id === currentChatId()) || null
 
@@ -94,34 +95,37 @@ export default function App() {
     if (!id) { setMessages([]); setLiveStream(''); return }
     window.location.hash = `#${id}`
     setLiveStream('')
-    let cursor = 0
+    let cancelled = false
+    let es: EventSource | null = null
+
     void fetchMessages(id, 120, 0).then(res => {
-      if (currentChatId() !== id) return
-      setMessages(res.messages)
+      if (cancelled || currentChatId() !== id) return
+      setMessages(res.messages.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m))
       setHasMore(res.hasMore)
       setNextBefore(res.nextBefore)
-      cursor = res.cursor
       queueMicrotask(() => { if (msgScrollRef) msgScrollRef.scrollTop = msgScrollRef.scrollHeight })
+
+      es = new EventSource(apiUrl(`/api/sessions/${id}/stream?lastEventId=${res.cursor}`))
+      es.addEventListener('message', (ev: MessageEvent) => {
+        try {
+          const msg: ChatMessage = JSON.parse(ev.data)
+          setLiveStream('')
+          setMessages(prev => reconcileIncomingMessage(prev, msg))
+          queueMicrotask(() => { if (msgScrollRef) msgScrollRef.scrollTop = msgScrollRef.scrollHeight })
+        } catch {}
+      })
+      es.addEventListener('agent_event', (ev: MessageEvent) => {
+        try {
+          const e = JSON.parse(ev.data)
+          if (e.type === 'assistant_snapshot' && typeof e.text === 'string') setLiveStream(e.text)
+          else if (e.type === 'assistant_end' || e.type === 'agent_end') setLiveStream('')
+        } catch {}
+      })
+      es.addEventListener('front_updated', () => setFrontTick(t => t + 1))
+      es.addEventListener('autopilot', () => void refreshSessions())
     })
-    const es = new EventSource(apiUrl(`/api/sessions/${id}/stream?lastEventId=${cursor}`))
-    es.addEventListener('message', (ev: MessageEvent) => {
-      try {
-        const msg: ChatMessage = JSON.parse(ev.data)
-        setLiveStream('')
-        setMessages(prev => prev.some(m => m.uuid === msg.uuid) ? prev : [...prev, msg])
-        queueMicrotask(() => { if (msgScrollRef) msgScrollRef.scrollTop = msgScrollRef.scrollHeight })
-      } catch {}
-    })
-    es.addEventListener('agent_event', (ev: MessageEvent) => {
-      try {
-        const e = JSON.parse(ev.data)
-        if (e.type === 'assistant_snapshot' && typeof e.text === 'string') setLiveStream(e.text)
-        else if (e.type === 'assistant_end' || e.type === 'agent_end') setLiveStream('')
-      } catch {}
-    })
-    es.addEventListener('front_updated', () => setFrontTick(t => t + 1))
-    es.addEventListener('autopilot', () => void refreshSessions())
-    onCleanup(() => es.close())
+
+    onCleanup(() => { cancelled = true; es?.close() })
   })
 
   let searchTimer: any
@@ -143,8 +147,8 @@ export default function App() {
   async function handleSend(text: string) {
     const id = currentChatId()
     if (!id) return
-    const tempId = `opt-${Date.now()}`
-    setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }] }])
+    const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
     queueMicrotask(() => { if (msgScrollRef) msgScrollRef.scrollTop = msgScrollRef.scrollHeight })
     try {
       await sendMessage(id, text, crypto.randomUUID())

@@ -15,7 +15,7 @@ const ALIASES: Record<string, string> = {
 
 export const TOOL_ICONS: Record<string, string> = {
   Read: '📄', Write: '✏️', Edit: '✂️', Patch: '✂️', Bash: '⚡', Grep: '🔍',
-  Glob: '🗂️', WebFetch: '🌐', WebSearch: '🔎', Agent: '🤖', Steps: '☑', Input: '↵',
+  Glob: '🗂️', WebFetch: '🌐', WebSearch: '🔎', Agent: '🤖', Steps: '☰', Input: '↵',
 }
 
 function str(v: unknown): string { return typeof v === 'string' ? v : '' }

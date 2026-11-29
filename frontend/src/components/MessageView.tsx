@@ -136,8 +136,22 @@ export function MessageView(props: {
               </Show>
             </>
           )}</For>
-          <Show when={msg.timestamp}>
-            <div class="msg-meta">{formatClock(msg.timestamp)}</div>
+          <Show when={msg.timestamp || msg.delivery}>
+            <div class="msg-meta">
+              {formatClock(msg.timestamp)}
+              <Show when={msg.role === 'user' && msg.delivery}>
+                <span
+                  title={msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
+                  style={{
+                    'margin-left': '5px',
+                    color: msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)',
+                    'font-weight': '700',
+                  }}
+                >
+                  {msg.delivery === 'delivered' ? '✓✓' : '✓'}
+                </span>
+              </Show>
+            </div>
           </Show>
         </div>
       )}</For>

@@ -317,9 +317,9 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     const meta = chatsState.read()
     const entry = meta[sessionId]
     const adapter = resolveAdapter(sessionId)
-    killTmux(sessionId)
     revokeBridgeToken(sessionId)
     if (entry?.ownedByV3 || !config.reapOwnedOnly) {
+      killTmux(sessionId)
       adapter?.cleanup(sessionId, entry, config)
     }
     chatsState.update(all => { const n = { ...all }; delete n[sessionId]; return n })
@@ -379,6 +379,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
     let reaped = 0
     for (const [id, entry] of Object.entries(meta)) {
       if (config.reapOwnedOnly && !entry.ownedByV3) continue
+      if (entry.autopilot?.enabled) continue
       if (!active.has(id.slice(0, 8))) continue
       const fpath = getAdapter(entry.agent)?.transcriptPath(id, entry, config)
       const activity = Math.max(fpath ? lastMessageMsFromFile(fpath, getAdapter(entry.agent), 0) : 0, active.get(id.slice(0, 8)) || 0)
