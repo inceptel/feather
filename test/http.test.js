@@ -87,6 +87,25 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     })
     assert.equal(conflict.status, 409)
 
+    // Large streaming upload (> 50 MB) must succeed without HTTP 413
+    const oneMb = Buffer.alloc(1024 * 1024, 0x61)
+    let remaining = 55
+    const bigStream = new ReadableStream({
+      pull(controller) {
+        if (remaining-- > 0) controller.enqueue(oneMb)
+        else controller.close()
+      },
+    })
+    const bigRes = await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'X-Filename': 'clip.mov', 'X-Upload-Id': 'upload_large_movie_1' },
+      body: bigStream,
+      duplex: 'half',
+    })
+    assert.equal(bigRes.status, 200)
+    const bigJson = await bigRes.json()
+    assert.equal(fs.statSync(bigJson.path).size, 55 * 1024 * 1024)
+
     // Wiki write, read, list, search
     await fetch(`${base}/api/wiki/page`, {
       method: 'POST',

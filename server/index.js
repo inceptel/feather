@@ -290,6 +290,7 @@ export function createFeatherServer(env = process.env) {
 
   // ── HTTP + WebSocket Terminal ─────────────────────────────────────────────
   const server = http.createServer(app)
+  server.requestTimeout = 0
   const wss = new WebSocketServer({ noServer: true })
 
   server.on('upgrade', (req, socket, head) => {

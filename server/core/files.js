@@ -1,9 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { httpError } from '../config.js'
 
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 function expandTilde(p, home) {
@@ -20,6 +19,51 @@ async function readBounded(req, maxBytes, message) {
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
+}
+
+async function streamToFileAndHash(readable, destPath) {
+  const hash = createHash('sha256')
+  const out = fs.createWriteStream(destPath, { mode: 0o600 })
+  let bytes = 0
+  let writeErr = null
+  const onErr = err => { writeErr = err }
+  out.on('error', onErr)
+  try {
+    for await (const chunk of readable) {
+      if (writeErr) throw writeErr
+      bytes += chunk.length
+      hash.update(chunk)
+      if (!out.write(chunk)) {
+        await new Promise((resolve, reject) => {
+          const done = () => { out.off('error', fail); resolve() }
+          const fail = err => { out.off('drain', done); reject(err) }
+          out.once('drain', done)
+          out.once('error', fail)
+        })
+      }
+    }
+    if (writeErr) throw writeErr
+    await new Promise((resolve, reject) => {
+      const done = () => { out.off('error', fail); resolve() }
+      const fail = err => { out.off('finish', done); reject(err) }
+      out.once('finish', done)
+      out.once('error', fail)
+      out.end()
+    })
+    return { sha256: hash.digest('hex'), bytes }
+  } catch (err) {
+    out.destroy()
+    try { fs.unlinkSync(destPath) } catch {}
+    throw err
+  } finally {
+    out.off('error', onErr)
+  }
+}
+
+async function hashFile(fpath) {
+  const hash = createHash('sha256')
+  for await (const chunk of fs.createReadStream(fpath)) hash.update(chunk)
+  return hash.digest('hex')
 }
 
 export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch }) {
@@ -82,8 +126,9 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     } catch (err) { res.status(500).json({ error: err.message }) }
   })
 
-  // Idempotent file/image upload
+  // Idempotent file/image/video upload (streamed straight to disk, no size cap)
   app.post('/api/upload', async (req, res) => {
+    let tmp = null
     try {
       const filename = decodeURIComponent(String(req.headers['x-filename'] || 'upload'))
       const safe = filename.replace(/[^a-zA-Z0-9._\- ]/g, '').slice(0, 100) || 'upload'
@@ -92,17 +137,20 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
       const uploadId = reqId || randomUUID()
       const dest = `${uploadId}-${safe}`
       const fpath = path.join(config.uploadsDir, dest)
-      const body = await readBounded(req, MAX_UPLOAD_BYTES, 'upload exceeds 50 MB limit')
+      tmp = path.join(config.uploadsDir, `.${uploadId}-${randomUUID().slice(0, 8)}.tmp`)
+      const { sha256 } = await streamToFileAndHash(req, tmp)
       if (fs.existsSync(fpath)) {
-        const existing = fs.readFileSync(fpath)
-        if (!existing.equals(body)) return res.status(409).json({ error: 'upload id conflict' })
+        const existingHash = await hashFile(fpath)
+        try { fs.unlinkSync(tmp) } catch {}
+        tmp = null
+        if (existingHash !== sha256) return res.status(409).json({ error: 'upload id conflict' })
         return res.json({ ok: true, path: fpath, url: `uploads/${encodeURIComponent(dest)}` })
       }
-      const tmp = path.join(config.uploadsDir, `.${uploadId}-${randomUUID().slice(0, 8)}.tmp`)
-      fs.writeFileSync(tmp, body)
       fs.renameSync(tmp, fpath)
+      tmp = null
       res.json({ ok: true, path: fpath, url: `uploads/${encodeURIComponent(dest)}` })
     } catch (err) {
+      if (tmp) try { fs.unlinkSync(tmp) } catch {}
       res.status(err.status || 500).json({ error: err.message })
     }
   })
