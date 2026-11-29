@@ -17,6 +17,7 @@ import { createAutopilot } from './core/autopilot.js'
 import { createSidecarService } from './core/sidecar.js'
 import { createInboxService } from './core/inbox.js'
 import { createWikiService } from './core/wiki.js'
+import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
 import { createScheduler } from './core/scheduler.js'
 import { createUsageService } from './core/usage.js'
@@ -37,7 +38,7 @@ export function createFeatherServer(env = process.env) {
   const searchIndex = createSearchIndex({ dbPath: config.files.searchDb })
   const wiki = createWikiService({ wikiDir: config.wikiDir })
 
-  let chats, autopilot, inbox, links, scheduler
+  let chats, autopilot, inbox, links, scheduler, memory
 
   const streamHub = createStreamHub({
     resolveAdapter: (id) => chats.resolveAdapter(id),
@@ -61,7 +62,29 @@ export function createFeatherServer(env = process.env) {
     onFrontChanged: (chatId, payload) => streamHub.broadcastSession(chatId, 'front_updated', payload),
   })
 
-  chats = createChatService({ config, chatsState, receiptsState, streamHub, searchIndex, linksService: links })
+  chats = createChatService({
+    config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
+    readMemorySummary: () => memory?.readSummary() || '',
+  })
+
+  memory = createMemoryService({
+    file: config.files.memory,
+    wikiDir: config.wikiDir,
+    llm,
+    listRecentSessions: () => chats.listSessions({ limit: 20 }).filter(s => !chatsState.read()[s.id]?.isSidecarPeer),
+    getMessages: (id, limit, before) => chats.getMessages(id, limit, before),
+    onConsolidated: ({ extractedCount }) => {
+      void wiki.commitIfDirty().catch(() => {})
+      if (extractedCount > 0) {
+        void inbox.addDigest({
+          title: 'Memory consolidated',
+          summary: `Updated ~/wiki/MEMORY.md and memory_summary.md from ${extractedCount} recent chat${extractedCount === 1 ? '' : 's'}.`,
+          links: [{ label: 'MEMORY.md', target: path.join(config.wikiDir, 'MEMORY.md') }],
+          kind: 'digest',
+        }).catch(() => {})
+      }
+    },
+  })
 
   autopilot = createAutopilot({
     chatsState,
@@ -226,6 +249,8 @@ export function createFeatherServer(env = process.env) {
   app.post('/api/wiki/page', wrap(req => wiki.writePage(req.body?.page, req.body?.content)))
   app.get('/api/wiki/search', wrap(async req => ({ results: await wiki.search(String(req.query.q || '')) })))
   app.get('/api/wiki/history', wrap(async req => ({ commits: await wiki.history(req.query.page ? String(req.query.page) : null) })))
+  app.get('/api/memory', wrap(() => memory.status()))
+  app.post('/api/memory/consolidate', wrap(req => memory.consolidate({ force: Boolean(req.body?.force) })))
 
   // Scheduler
   app.get('/api/scheduler', wrap(() => ({ rules: scheduler.listRules(), runs: scheduler.recentRuns(40) })))
@@ -325,6 +350,10 @@ export function createFeatherServer(env = process.env) {
       void wiki.commitIfDirty().catch(e => console.warn('[wiki] commit failed:', e.message))
     }, 5 * 60_000)
     tReap.unref?.(); timers.push(tReap)
+    const tMem = setInterval(() => {
+      void memory.consolidate().catch(e => console.warn('[memory] consolidate failed:', e.message))
+    }, 30 * 60_000)
+    tMem.unref?.(); timers.push(tMem)
   }
 
   function close() {
@@ -335,7 +364,7 @@ export function createFeatherServer(env = process.env) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, links, autopilot, sidecar, wiki, scheduler, llm, searchIndex } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

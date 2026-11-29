@@ -169,6 +169,7 @@ export const fetchWikiPage = (page: string) => req<{ page: string; content: stri
 export const saveWikiPage = (page: string, content: string) => post('/api/wiki/page', { page, content })
 export const searchWiki = (q: string) => req<{ results: Array<{ page: string; title: string; snippet: Array<{ text: string; match: boolean }> }> }>(`/api/wiki/search?q=${encodeURIComponent(q)}`)
 export const fetchWikiHistory = (page?: string) => req<{ commits: Array<{ hash: string; at: string; subject: string }> }>(`/api/wiki/history${page ? `?page=${encodeURIComponent(page)}` : ''}`)
+export const consolidateMemory = (force = false) => post<{ ok: boolean; extractedCount?: number; consolidated?: boolean; rawCount?: number }>('/api/memory/consolidate', { force })
 
 export const fetchFiles = (dir?: string) => req<{ dir: string; parent: string; entries: Array<{ name: string; path: string; type: 'dir' | 'file'; size: number; mtime: number }> }>(`/api/files${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`)
 

@@ -88,7 +88,7 @@ export function launchInTmux(sessionId, command, cwd, { home = os.homedir(), dis
   try { tmuxRun(['kill-session', '-t', target]) } catch {}
   const shellCmd = `bash --rcfile ~/.bashrc -ic ${shellQuote(command)}`
   tmuxRun(['new-session', '-d', '-s', name, '-c', cwd || home, '-e', `HOME=${home}`, shellCmd])
-  tmuxRun(['set-option', '-t', target, 'prefix', 'M-a'])
+  tmuxRun(['set-option', '-t', pane, 'prefix', 'M-a'])
   if (dismissStartup) {
     for (const delay of [3000, 6000]) {
       const timer = setTimeout(() => { try { tmuxRun(['send-keys', '-t', pane, 'Enter']) } catch {} }, delay)

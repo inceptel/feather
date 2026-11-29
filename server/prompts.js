@@ -1,12 +1,15 @@
 // Crisp, non-contradicting system prompts (~600 tokens vs 3,100+ in v2).
 // Never append "This supersedes earlier instructions" — edit the source line.
 
-export function buildSystemPrompt({ id, cwd, title = 'New chat', port, wikiDir, autopilot = null, sidecar = null }) {
+export function buildSystemPrompt({ id, cwd, title = 'New chat', port, wikiDir, memorySummary = '', autopilot = null, sidecar = null }) {
   const parts = [
     `[Feather chat ${id}]`,
     `Workspace: ${cwd}. Keep drafts, scripts, and outputs here.`,
     wikiDir
       ? `Shared wiki: ${wikiDir}. Read ${wikiDir}/Home.md first when prior context helps. Publish only verified, lasting knowledge; preserve unrelated edits.`
+      : '',
+    memorySummary
+      ? `Memory summary (advisory heuristics — current repo state and explicit user instructions always win; full log in ${wikiDir}/MEMORY.md):\n${memorySummary}`
       : '',
     `Chat title: after the first meaningful user message, rename this chat once to 3–7 plain words (max 80 chars, no secrets) via:\ncurl -sS -X POST http://127.0.0.1:${port}/api/sessions/${id}/rename -H 'Content-Type: application/json' -d '{"title":"..."}'\nCurrent title: ${JSON.stringify(title)}. Preserve any title the user explicitly chose.`,
     `File references: link local files as Markdown links with the short name and full absolute path, e.g. [report.md](${cwd}/report.md). Never wrap links in backticks.`,

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
-import { fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
+import { consolidateMemory, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
 import { renderMarkdown } from '../lib/markdown'
 
 export function WikiView(props: { initialPage?: string }) {
@@ -12,6 +12,21 @@ export function WikiView(props: { initialPage?: string }) {
   const [hits, setHits] = createSignal<Array<{ page: string; title: string; snippet: Array<{ text: string; match: boolean }> }>>([])
   const [commits, setCommits] = createSignal<Array<{ hash: string; at: string; subject: string }>>([])
   const [showHistory, setShowHistory] = createSignal(false)
+  const [memBusy, setMemBusy] = createSignal(false)
+  const [memMsg, setMemMsg] = createSignal('')
+
+  async function runMemory() {
+    if (memBusy()) return
+    setMemBusy(true); setMemMsg('')
+    try {
+      const r = await consolidateMemory(true)
+      setMemMsg(r.consolidated ? `Consolidated ${r.rawCount || 0} memories (${r.extractedCount || 0} new)` : 'Memory up to date')
+      await loadList()
+      if (r.consolidated) await openPage('MEMORY.md')
+    } catch (e: any) {
+      setMemMsg(e?.message || 'Memory consolidation failed')
+    } finally { setMemBusy(false) }
+  }
 
   async function loadList() {
     const res = await fetchWikiList()
@@ -68,10 +83,15 @@ export function WikiView(props: { initialPage?: string }) {
           <select class="search-input" style={{ width: '220px' }} value={selected()} onChange={e => void openPage(e.currentTarget.value)}>
             <For each={pages()}>{(p) => <option value={p.page}>{p.title} ({p.page})</option>}</For>
           </select>
+          <button class="btn" disabled={memBusy()} onClick={() => void runMemory()}>
+            {memBusy() ? 'Consolidating…' : 'Consolidate memory'}
+          </button>
           <button class="btn" onClick={() => setShowHistory(!showHistory())}>History ({commits().length})</button>
           <button class="btn btn-primary" onClick={() => editing() ? void save() : setEditing(true)}>{editing() ? 'Save' : 'Edit'}</button>
           <Show when={editing()}><button class="btn" onClick={() => setEditing(false)}>Cancel</button></Show>
         </div>
+
+        <Show when={memMsg()}><div style={{ 'font-size': '12px', color: 'var(--accent)' }}>{memMsg()}</div></Show>
 
         <Show when={hits().length > 0}>
           <div class="card">

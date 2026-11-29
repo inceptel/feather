@@ -30,7 +30,7 @@ export function allocateChatFolder(root, name) {
   throw httpError(500, 'could not allocate a unique chat folder')
 }
 
-export function createChatService({ config, chatsState, receiptsState, streamHub, searchIndex, linksService }) {
+export function createChatService({ config, chatsState, receiptsState, streamHub, searchIndex, linksService, readMemorySummary = () => '' }) {
   const sendLock = createKeyedLock()
   const bridgeTokens = new Map()
   const tokensDir = path.join(config.stateDir, 'tokens')
@@ -94,6 +94,7 @@ export function createChatService({ config, chatsState, receiptsState, streamHub
       title: entry.title || 'New chat',
       port: config.port,
       wikiDir: config.wikiDir,
+      memorySummary: sidecar ? '' : readMemorySummary(),
       autopilot: entry.autopilot,
       sidecar,
     })

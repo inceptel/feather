@@ -22,7 +22,7 @@ function resolveGatewayToken(gw, home, env) {
  * Tries each gateway in order; first healthy response wins.
  */
 export function createLlmClient({ gateways = [], home = os.homedir(), env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 15_000 } = {}) {
-  async function complete({ system, user, maxTokens = 260, temperature = 0.2, json = true }) {
+  async function complete({ system, user, maxTokens = 260, temperature = 0.2, json = true, timeoutMs: reqTimeoutMs = null }) {
     const errors = []
     for (const gw of gateways) {
       if (!gw?.url || !gw?.model) continue
@@ -48,7 +48,7 @@ export function createLlmClient({ gateways = [], home = os.homedir(), env = proc
           method: 'POST',
           headers,
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(gw.timeoutMs || timeoutMs),
+          signal: AbortSignal.timeout(reqTimeoutMs || gw.timeoutMs || timeoutMs),
         })
         const raw = await res.text()
         if (!res.ok) {
