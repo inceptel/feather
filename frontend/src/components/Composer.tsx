@@ -585,7 +585,7 @@ export function Composer(props: Props) {
             class="composer-input"
             rows={expanded() ? 14 : 1}
             enterkeyhint="send"
-            placeholder={recording() ? `Recording ${fmtTimer(recSec())} — tap Send to send now` : 'Message… (paste or drop images)'}
+            placeholder={recording() ? `Recording ${fmtTimer(recSec())} — tap Send` : 'Message…'}
             value={text()}
             disabled={props.disabled}
             onInput={e => updateText(e.currentTarget.value)}

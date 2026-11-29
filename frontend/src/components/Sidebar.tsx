@@ -145,7 +145,7 @@ export function Sidebar(props: {
                   onClick={() => { props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' }); props.onClose() }}
                   title="Open Sidecar thread"
                 >
-                  ↳ 🛰️ {g.peers.map(p => p.role).join(', ')}
+                  ↳ 🛰️
                 </button>
                 <For each={g.peers}>{(p) => (
                   <button

@@ -33,7 +33,9 @@ function extractToolIntent(msg) {
     if (b?.type === 'tool_use') {
       const intent = typeof b.intent === 'string' && b.intent.trim()
         ? b.intent.trim()
-        : (typeof b.input?.i === 'string' && b.input.i.trim() ? b.input.i.trim() : '')
+        : (typeof b.input?.i === 'string' && b.input.i.trim()
+            ? b.input.i.trim()
+            : (typeof b.input?.toolSummary === 'string' && b.input.toolSummary.trim() ? b.input.toolSummary.trim() : ''))
       return intent || b.name || null
     }
   }
