@@ -1,0 +1,17 @@
+{
+  "name": "feather-v3",
+  "version": "3.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "build": "npm --prefix frontend run build",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "compression": "^1.8.1",
+    "croner": "^10.0.1",
+    "express": "^5.1.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.20.0"
+  }
+}

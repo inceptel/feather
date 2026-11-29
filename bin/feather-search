@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+// Fast CLI search across all Feather transcripts + ~/wiki via Feather v3's FTS5 index.
+const base = (process.env.FEATHER_V3_URL || 'http://127.0.0.1:4875').replace(/\/+$/, '')
+const query = process.argv.slice(2).join(' ').trim()
+if (!query) {
+  console.error('Usage: feather-search <query>')
+  process.exit(1)
+}
+const [sessRes, wikiRes] = await Promise.all([
+  fetch(`${base}/api/sessions?q=${encodeURIComponent(query)}&limit=10`).then(r => r.json()).catch(() => ({ sessions: [] })),
+  fetch(`${base}/api/wiki/search?q=${encodeURIComponent(query)}`).then(r => r.json()).catch(() => ({ results: [] })),
+])
+if (wikiRes.results?.length) {
+  console.log('=== WIKI ===')
+  for (const r of wikiRes.results.slice(0, 6)) {
+    console.log(`- ${r.page} (${r.title}): ${(r.snippet || []).map(p => p.text).join('')}`)
+  }
+}
+if (sessRes.sessions?.length) {
+  console.log('=== CHATS ===')
+  for (const s of sessRes.sessions.slice(0, 10)) {
+    const snip = s.match?.snippet ? s.match.snippet.map(p => p.text).join('') : ''
+    console.log(`- [${s.agent}] ${s.title} (${s.id.slice(0, 8)}): ${snip}`)
+  }
+}

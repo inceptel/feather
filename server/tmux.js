@@ -1,0 +1,137 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+
+export const ALLOWED_KEYS = new Set(['Enter', 'Escape', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'Space', 'Tab', 'C-c', 'M-a'])
+
+export function shellQuote(value) {
+  return "'" + String(value).replaceAll("'", "'\"'\"'") + "'"
+}
+
+export function tmuxName(sessionId) {
+  return `feather-${String(sessionId).slice(0, 8)}`
+}
+
+export function tmuxRun(args, opts = {}) {
+  return execFileSync('tmux', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...opts })
+}
+
+export function tmuxIsActive(sessionId) {
+  try { tmuxRun(['has-session', '-t', tmuxName(sessionId)]); return true }
+  catch { return false }
+}
+
+export function activeTmuxSessions() {
+  const active = new Map()
+  try {
+    const out = tmuxRun(['list-sessions', '-F', '#{session_name}|#{session_created}'])
+    for (const line of out.split('\n')) {
+      const [name, created] = line.split('|')
+      if (name?.startsWith('feather-')) active.set(name.slice(8), (Number(created) || 0) * 1000)
+    }
+  } catch { /* tmux server not running */ }
+  return active
+}
+
+export function tmuxCapture(target) {
+  try {
+    const screen = tmuxRun(['capture-pane', '-p', '-t', target])
+    return screen.trim() ? screen : null
+  } catch { return null }
+}
+
+export const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+export async function waitForPaneChange(target, before, timeoutMs, pollMs = 100) {
+  if (before === null) { await pause(Math.min(timeoutMs, 400)); return null }
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await pause(pollMs)
+    const now = tmuxCapture(target)
+    if (now === null) return null
+    if (now !== before) return true
+  }
+  return false
+}
+
+export async function waitForPaneSettled(target, { timeoutMs = 12_000, minMs = 1200, pollMs = 250 } = {}) {
+  const start = Date.now()
+  let previous
+  while (Date.now() - start < timeoutMs) {
+    await pause(pollMs)
+    const now = tmuxCapture(target)
+    if (now === null) { await pause(Math.max(0, 4000 - (Date.now() - start))); return null }
+    if (now === previous && Date.now() - start >= minMs) return true
+    previous = now
+  }
+  return false
+}
+
+export function launchInTmux(sessionId, command, cwd, { home = os.homedir(), dismissStartup = false } = {}) {
+  const name = tmuxName(sessionId)
+  try { tmuxRun(['kill-session', '-t', name]) } catch {}
+  const shellCmd = `bash --rcfile ~/.bashrc -ic ${shellQuote(command)}`
+  tmuxRun(['new-session', '-d', '-s', name, '-c', cwd || home, '-e', `HOME=${home}`, shellCmd])
+  tmuxRun(['set-option', '-t', name, 'prefix', 'M-a'])
+  if (dismissStartup) {
+    for (const delay of [3000, 6000]) {
+      const timer = setTimeout(() => { try { tmuxRun(['send-keys', '-t', name, 'Enter']) } catch {} }, delay)
+      timer.unref?.()
+    }
+  }
+  return name
+}
+
+export function tmuxPaste(target, text, bufferName) {
+  const tmp = path.join(os.tmpdir(), `feather3-send-${randomUUID()}.txt`)
+  fs.writeFileSync(tmp, text, { mode: 0o600 })
+  try {
+    tmuxRun(['load-buffer', '-b', bufferName, tmp])
+    tmuxRun(['paste-buffer', '-p', '-d', '-b', bufferName, '-t', target])
+  } finally {
+    try { fs.unlinkSync(tmp) } catch {}
+  }
+}
+
+export async function deliverToTmux(sessionId, text, { maySend = null } = {}) {
+  if (maySend && !maySend()) return { observed: false, cancelled: true }
+  const target = tmuxName(sessionId)
+  const buffer = `feather-${sessionId.slice(0, 8)}`
+  let before = tmuxCapture(target)
+  if (maySend && !maySend()) return { observed: false, cancelled: true }
+
+  tmuxPaste(target, text, buffer)
+  let pasted = await waitForPaneChange(target, before, 1500)
+  if (pasted === false && (!maySend || maySend())) {
+    before = tmuxCapture(target)
+    tmuxPaste(target, text, buffer)
+    pasted = await waitForPaneChange(target, before, 1500)
+  }
+  if (pasted === null) await pause(250)
+
+  let mid = tmuxCapture(target)
+  tmuxRun(['send-keys', '-t', target, 'Enter'])
+  let submitted = await waitForPaneChange(target, mid, 2000)
+  if (submitted === false) {
+    mid = tmuxCapture(target)
+    tmuxRun(['send-keys', '-t', target, 'Enter'])
+    submitted = await waitForPaneChange(target, mid, 2000)
+  }
+  return { observed: submitted === true, submitted: true }
+}
+
+export function sendTerminalKeys(sessionId, keys) {
+  const safe = keys.filter(k => ALLOWED_KEYS.has(k))
+  if (!safe.length) throw new Error('no valid terminal keys')
+  tmuxRun(['send-keys', '-t', tmuxName(sessionId), ...safe])
+}
+
+export function interruptTmux(sessionId) {
+  tmuxRun(['send-keys', '-t', tmuxName(sessionId), 'C-c'])
+}
+
+export function killTmux(sessionId) {
+  try { tmuxRun(['kill-session', '-t', tmuxName(sessionId)]) } catch {}
+}

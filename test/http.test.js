@@ -1,0 +1,133 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createFeatherServer } from '../server/index.js'
+
+test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki, inbox, quick-links, scheduler', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-v3-http-'))
+  const stateDir = path.join(root, 'state')
+  const wikiDir = path.join(root, 'wiki')
+  const projectsDir = path.join(root, 'projects')
+  fs.mkdirSync(projectsDir, { recursive: true })
+  const pageFile = path.join(projectsDir, 'demo', 'front.html')
+  fs.mkdirSync(path.dirname(pageFile), { recursive: true })
+  fs.writeFileSync(pageFile, '<!doctype html><h1>Hello Front Page</h1>')
+
+  const instance = createFeatherServer({
+    ...process.env,
+    HOST: '127.0.0.1',
+    PORT: '0',
+    HOME: root,
+    FEATHER_STATE_DIR: stateDir,
+    FEATHER_WIKI_DIR: wikiDir,
+    FEATHER_PROJECTS_DIR: projectsDir,
+    FEATHER_REAP_OWNED_ONLY: '1',
+  })
+
+  await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
+  const { port } = instance.server.address()
+  const base = `http://127.0.0.1:${port}`
+
+  try {
+    // Health
+    const health = await fetch(`${base}/api/health`).then(r => r.json())
+    assert.equal(health.status, 'ok')
+    assert.equal(health.version, '3.0.0')
+    assert.ok(Array.isArray(health.gateways))
+
+    // Agents
+    const agents = await fetch(`${base}/api/agents`).then(r => r.json())
+    assert.equal(agents.agents.length, 4)
+
+    // Quick Links (Proxy Links)
+    const setLinks = await fetch(`${base}/api/quick-links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([{ label: 'Feather v3', url: '/v3/' }, { label: 'Voice', url: '/voice/' }]),
+    })
+    assert.equal(setLinks.status, 200)
+    const gotLinks = await fetch(`${base}/api/quick-links`).then(r => r.json())
+    assert.equal(gotLinks.length, 2)
+    assert.equal(gotLinks[0].url, '/v3/')
+
+    // Live HTML page wildcard route (/api/page/{*filepath})
+    const pageRes = await fetch(`${base}/api/page/${pageFile.replace(/^\//, '')}`)
+    assert.equal(pageRes.status, 200)
+    assert.match(await pageRes.text(), /Hello Front Page/)
+
+    // Files listing & file read
+    const filesRes = await fetch(`${base}/api/files?dir=${encodeURIComponent(projectsDir)}`).then(r => r.json())
+    assert.ok(filesRes.entries.some(e => e.name === 'demo'))
+    const fileRes = await fetch(`${base}/api/file?path=${encodeURIComponent(pageFile)}`)
+    assert.equal(fileRes.status, 200)
+
+    // Idempotent upload
+    const up1 = await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'X-Filename': 'note.txt', 'X-Upload-Id': 'upload_test_12345' },
+      body: 'hello feather',
+    }).then(r => r.json())
+    assert.equal(up1.ok, true)
+    const up2 = await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'X-Filename': 'note.txt', 'X-Upload-Id': 'upload_test_12345' },
+      body: 'hello feather',
+    }).then(r => r.json())
+    assert.equal(up2.path, up1.path)
+    const conflict = await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'X-Filename': 'note.txt', 'X-Upload-Id': 'upload_test_12345' },
+      body: 'different payload',
+    })
+    assert.equal(conflict.status, 409)
+
+    // Wiki write, read, list, search
+    await fetch(`${base}/api/wiki/page`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: 'Home.md', content: '# Home\nFeather v3 rocks.' }),
+    })
+    const wikiPage = await fetch(`${base}/api/wiki/page?page=Home.md`).then(r => r.json())
+    assert.match(wikiPage.content, /Feather v3 rocks/)
+
+    // Unified Inbox digest + mark
+    const digest = await fetch(`${base}/api/inbox/digest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Build green', summary: 'All checks passed.', kind: 'digest' }),
+    }).then(r => r.json())
+    assert.equal(digest.headline, 'Build green')
+    const inbox = await fetch(`${base}/api/inbox`).then(r => r.json())
+    assert.equal(inbox.unread, 1)
+    await fetch(`${base}/api/inbox/${digest.id}/mark`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unread: false }),
+    })
+    const inboxAfter = await fetch(`${base}/api/inbox`).then(r => r.json())
+    assert.equal(inboxAfter.unread, 0)
+
+    // Scheduler command rule run + delete
+    const upsertRes = await fetch(`${base}/api/scheduler/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'echo-job', kind: 'command', cwd: root, every: '1h', enabled: false, command: '/bin/echo', args: ['hi-v3'] }),
+    })
+    assert.equal(upsertRes.status, 200)
+    const run = await fetch(`${base}/api/scheduler/rules/echo-job/run`, { method: 'POST' }).then(r => r.json())
+    assert.equal(run.ok, true)
+    assert.ok(run.runId)
+    await fetch(`${base}/api/scheduler/rules/echo-job`, { method: 'DELETE' })
+
+    // Static built SPA index + fallback route
+    const rootHtml = await fetch(`${base}/`).then(r => r.text())
+    assert.match(rootHtml, /<div id="root"><\/div>/)
+    const spaHtml = await fetch(`${base}/some/client/view`).then(r => r.text())
+    assert.match(spaHtml, /<div id="root"><\/div>/)
+  } finally {
+    instance.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

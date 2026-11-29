@@ -1,0 +1,152 @@
+import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
+import { addSidecarPeer, createSidecar, deleteSidecar, fetchSidecar, fetchSidecars, postSidecar, removeSidecarPeer, type AgentInfo, type SidecarGroup, type SidecarMessage } from '../api'
+import { apiUrl } from '../lib/path'
+
+export function SidecarTab(props: {
+  sessionId: string
+  cwd: string
+  agents: AgentInfo[]
+  onOpenChat: (id: string) => void
+  confirm: (title: string, msg?: string) => Promise<boolean>
+}) {
+  const [groups, setGroups] = createSignal<SidecarGroup[]>([])
+  const [activeId, setActiveId] = createSignal<string | null>(null)
+  const [thread, setThread] = createSignal<SidecarMessage[]>([])
+  const [role, setRole] = createSignal('peer')
+  const [agent, setAgent] = createSignal('codex')
+  const [task, setTask] = createSignal('')
+  const [toRole, setToRole] = createSignal('all')
+  const [msgText, setMsgText] = createSignal('')
+  const [error, setError] = createSignal('')
+
+  const myGroups = () => groups().filter(g => g.members.some(m => m.sessionId === props.sessionId))
+  const currentGroup = () => myGroups().find(g => g.id === activeId()) || myGroups()[0] || null
+
+  async function loadGroups() {
+    try {
+      const res = await fetchSidecars()
+      setGroups(res.groups)
+      const mine = res.groups.filter(g => g.members.some(m => m.sessionId === props.sessionId))
+      if (mine.length && (!activeId() || !mine.some(g => g.id === activeId()))) setActiveId(mine[0].id)
+    } catch (e: any) { setError(e?.message || 'Failed to load sidecars') }
+  }
+
+  createEffect(() => { props.sessionId; void loadGroups() })
+
+  createEffect(() => {
+    const g = currentGroup()
+    if (!g) { setThread([]); return }
+    void fetchSidecar(g.id).then(r => setThread(r.thread)).catch(() => {})
+    const es = new EventSource(apiUrl(`/api/sidecar/${g.id}/stream`))
+    es.addEventListener('message', (ev: MessageEvent) => {
+      try {
+        const m = JSON.parse(ev.data)
+        setThread(prev => prev.some(x => x.seq === m.seq) ? prev : [...prev, m])
+      } catch {}
+    })
+    onCleanup(() => es.close())
+  })
+
+  async function spawnOrAdd() {
+    setError('')
+    try {
+      const g = currentGroup()
+      if (g && g.status === 'active') {
+        await addSidecarPeer(g.id, { role: role().trim() || 'peer', agent: agent(), cwd: props.cwd, task: task().trim() })
+      } else {
+        const created = await createSidecar({
+          driverSessionId: props.sessionId,
+          cwd: props.cwd,
+          agent: agent(),
+          task: task().trim(),
+          peers: [{ role: role().trim() || 'peer', agent: agent(), task: task().trim() }],
+        })
+        setActiveId(created.group.id)
+      }
+      setRole('peer'); setTask('')
+      await loadGroups()
+    } catch (e: any) { setError(e?.message || 'Could not spawn peer') }
+  }
+
+  async function send() {
+    const g = currentGroup()
+    if (!g || !msgText().trim()) return
+    try {
+      await postSidecar(g.id, toRole(), msgText().trim())
+      setMsgText('')
+    } catch (e: any) { setError(e?.message || 'Send failed') }
+  }
+
+  return (
+    <div class="scroll-body">
+      <div class="page-wrap">
+        <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
+
+        <div class="card">
+          <strong>{currentGroup()?.status === 'active' ? 'Add Sidecar Peer' : 'Start Sidecar Group'}</strong>
+          <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+            <input class="search-input" style={{ flex: '1', 'min-width': '120px' }} placeholder="Role (e.g. reviewer, perf)" value={role()} onInput={e => setRole(e.currentTarget.value)} />
+            <select class="search-input" style={{ width: '170px' }} value={agent()} onChange={e => setAgent(e.currentTarget.value)}>
+              <For each={props.agents.filter(a => a.available)}>{(a) => <option value={a.id}>{a.label}</option>}</For>
+            </select>
+          </div>
+          <input class="search-input" placeholder="Initial task / brief (optional)" value={task()} onInput={e => setTask(e.currentTarget.value)} />
+          <div>
+            <button class="btn btn-primary" onClick={spawnOrAdd}>
+              {currentGroup()?.status === 'active' ? '+ Add Peer' : '+ Spawn Sidecar'}
+            </button>
+          </div>
+        </div>
+
+        <Show when={currentGroup()}>{(g) => (
+          <div class="card">
+            <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
+              <strong style={{ flex: '1' }}>Group · {g().status}</strong>
+              <button class="btn btn-danger" onClick={async () => {
+                if (!(await props.confirm('Close sidecar group?', 'Spawned peers will be stopped.'))) return
+                await deleteSidecar(g().id)
+                await loadGroups()
+              }}>Close group</button>
+            </div>
+            <div class="chip-row">
+              <For each={g().members}>{(m) => (
+                <span class="chip">
+                  <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', padding: '0' }} onClick={() => props.onOpenChat(m.sessionId)}>
+                    {m.role} <Show when={m.agent}><span class={`badge badge-${m.agent}`}>{m.agent}</span></Show>
+                  </button>
+                  <Show when={m.spawned}>
+                    <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
+                      onClick={async () => { await removeSidecarPeer(g().id, m.role); await loadGroups() }}>×</button>
+                  </Show>
+                </span>
+              )}</For>
+            </div>
+
+            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px', 'max-height': '45vh', 'overflow-y': 'auto', padding: '4px 0' }}>
+              <For each={thread()} fallback={<div style={{ color: 'var(--text-muted)', 'font-size': '13px' }}>No sidecar messages yet.</div>}>{(m) => (
+                <div style={{ padding: '8px 12px', 'border-radius': '8px', background: 'var(--bg-base)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ 'font-size': '11px', color: 'var(--text-muted)', 'margin-bottom': '4px' }}>
+                    <strong>{m.from}</strong> → {m.to} · #{m.seq}
+                  </div>
+                  <div style={{ 'white-space': 'pre-wrap', 'font-size': '13px' }}>{m.text}</div>
+                </div>
+              )}</For>
+            </div>
+
+            <Show when={g().status === 'active'}>
+              <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+                <select class="search-input" style={{ width: '130px' }} value={toRole()} onChange={e => setToRole(e.currentTarget.value)}>
+                  <option value="all">To: all</option>
+                  <For each={g().members.filter(m => m.role !== 'driver')}>{(m) => <option value={m.role}>To: {m.role}</option>}</For>
+                </select>
+                <input class="search-input" style={{ flex: '1', 'min-width': '160px' }} placeholder="Message sidecar…" value={msgText()}
+                  onInput={e => setMsgText(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Enter') void send() }} />
+                <button class="btn btn-primary" onClick={send}>Post</button>
+              </div>
+            </Show>
+          </div>
+        )}</Show>
+      </div>
+    </div>
+  )
+}
