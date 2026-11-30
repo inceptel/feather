@@ -194,6 +194,26 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     assert.equal(mobileMetrics.overflow, false, 'mobile has horizontal overflow')
     assert.ok(mobileMetrics.taHeight > 0 && mobileMetrics.taHeight <= 56, `mobile composer should be single-line, got height=${mobileMetrics.taHeight}`)
 
+    // Sent history popover (↑) items must not shrink vertically when overflowing
+    await mpage.evaluate(() => {
+      localStorage.setItem('feather3-input-history', JSON.stringify(Array.from({ length: 18 }, (_, i) => `History entry #${i + 1} with longer text`)))
+    })
+    await mpage.locator('button[aria-label="Sent message history"]').click()
+    await mpage.waitForSelector('.history-popover .history-item', { timeout: 5000 })
+    const histMetrics = await mpage.evaluate(() => {
+      const pop = document.querySelector('.history-popover')
+      const items = [...document.querySelectorAll('.history-item')]
+      return {
+        count: items.length,
+        minHeight: Math.min(...items.map(el => el.getBoundingClientRect().height)),
+        scrollable: pop ? pop.scrollHeight > pop.clientHeight : false,
+      }
+    })
+    assert.equal(histMetrics.count, 18)
+    assert.ok(histMetrics.minHeight >= 43.5, `history items crushed vertically: minHeight=${histMetrics.minHeight}`)
+    assert.equal(histMetrics.scrollable, true, 'history popover should scroll when overflowing')
+    await mpage.locator('button[aria-label="Sent message history"]').click()
+
     // BUG #6: Folder opens the chat folder and keeps it (also after a reload).
     const demoDir = path.join(projectsDir, 'demo')
     fs.mkdirSync(path.join(demoDir, 'only-in-demo'), { recursive: true })

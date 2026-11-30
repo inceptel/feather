@@ -246,6 +246,7 @@ export function Composer(props: Props) {
   }
 
   function handleKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && historyOpen()) { e.preventDefault(); setHistoryOpen(false); return }
     if (e.key === 'Escape' && expanded()) { e.preventDefault(); setExpanded(false); return }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); return }
     const el = taRef
@@ -345,7 +346,7 @@ export function Composer(props: Props) {
         <div class="composer-row">
           <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }} onChange={e => { void addFiles(e.currentTarget.files); e.currentTarget.value = '' }} />
           <button type="button" class="icon-btn" title="Attach files or images" aria-label="Attach files" onClick={() => fileInputRef?.click()}>+</button>
-          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" onClick={() => setHistoryOpen(v => !v)}>↑</button>
+          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}>↑</button>
           <textarea
             ref={taRef}
             class="composer-input"
