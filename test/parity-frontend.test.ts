@@ -9,6 +9,7 @@ import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
 import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/lib/tools.ts'
 import { mergeSnapshotWithPending } from '../frontend/src/lib/delivery.ts'
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
+import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
   assert.equal(agentNotice('Hello there'), null)
@@ -111,4 +112,11 @@ test('mergeSnapshotWithPending keeps a bubble sent while the snapshot loaded, wi
   assert.deepEqual(mergeSnapshotWithPending([landed], [opt]).map(m => m.uuid), ['agy:2'])
   const other = { uuid: 'agy:1', role: 'user' as const, timestamp: now, content: [{ type: 'text', text: 'older' }] }
   assert.deepEqual(mergeSnapshotWithPending([other], [opt]).map(m => m.uuid), ['agy:1', 'opt-1'])
+})
+
+test('pageTitle uses the open chat title and falls back to the app name', () => {
+  assert.equal(pageTitle('Fix the  login\n bug '), 'Fix the login bug')
+  assert.equal(pageTitle(''), DEFAULT_PAGE_TITLE)
+  assert.equal(pageTitle(null), DEFAULT_PAGE_TITLE)
+  assert.equal(pageTitle(undefined), DEFAULT_PAGE_TITLE)
 })
