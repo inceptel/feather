@@ -34,17 +34,9 @@ export function allocateChatFolder(root, name) {
 }
 
 export function createChatService({
-  config,
-  chatsState,
-  receiptsState,
-  streamHub,
-  searchIndex,
-  linksService,
-  listSidecarGroups = () => [],
-  readMemorySummary = () => '',
-  tmuxIsActiveImpl = tmuxIsActive,
-  deliverToTmuxImpl = deliverToTmux,
-  waitForPaneSettledImpl = waitForPaneSettled,
+  config, chatsState, receiptsState, streamHub, searchIndex, linksService,
+  listSidecarGroups = () => [], readMemorySummary = () => '',
+  tmuxIsActiveImpl = tmuxIsActive, deliverToTmuxImpl = deliverToTmux, waitForPaneSettledImpl = waitForPaneSettled,
 }) {
   const sendLock = createKeyedLock()
   const bridgeTokens = createBridgeTokenStore({ tokensDir: path.join(config.stateDir, 'tokens'), port: config.port })
@@ -196,11 +188,12 @@ export function createChatService({
         if (!ok || !tmuxIsActiveImpl(id)) throw new Error(`standby ${config.defaultAgent} did not become ready`)
         return { id, cwd: folder, agent: config.defaultAgent }
       },
-      healthy: (e) => tmuxIsActiveImpl(e.id) && Boolean(chatsState.read()[e.id]?.standby),
-      claim: (e) => e,
-      retire: (e) => {
-        try { deleteChat(e.id) } catch {}
+      healthy: (e) => {
+        const a = getAdapter(e.agent)
+        return tmuxIsActiveImpl(e.id) && Boolean(chatsState.read()[e.id]?.standby) && (!a?.isStandbyHealthy || a.isStandbyHealthy(e.id))
       },
+      claim: (e) => e,
+      retire: (e) => { try { deleteChat(e.id) } catch {} },
       onError: (err) => console.warn(`[chat-pool] ${err.message}`),
     })
     void standbyPool.refill()
@@ -293,6 +286,9 @@ export function createChatService({
         }
         if (maySend && !maySend()) return { ok: false, cancelled: true }
       }
+      const adapter = resolveAdapter(id)
+      if (adapter?.ensureInputReady && !(await adapter.ensureInputReady(id))) throw httpError(503, 'Chat agent is waiting on a startup prompt — please retry')
+      if (maySend && !maySend()) return { ok: false, cancelled: true }
       watchWhenReady(id, { fromEnd: true })
       const res = await deliverToTmuxImpl(id, clean, { maySend })
       if (res.cancelled) return { ok: false, cancelled: true }

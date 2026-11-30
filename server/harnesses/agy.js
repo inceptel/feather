@@ -122,6 +122,25 @@ export function isAgyReadyInTranscript(fpath) {
 
 const acceptTrustDialog = (id) => tmuxRun(['send-keys', '-t', tmuxPaneTarget(id), 'Enter'])
 
+// Clear any blocking folder-trust dialog BEFORE pasting user input into the pane.
+export async function ensureAgyInputReady(id, {
+  timeoutMs = 8_000, pollMs = 200,
+  captureImpl = tmuxCapture, acceptTrustImpl = acceptTrustDialog, pauseImpl = pause,
+} = {}) {
+  if (!agyTrustDialogShown(captureImpl(id))) return true
+  const deadline = Date.now() + timeoutMs
+  let acceptedAt = 0
+  while (Date.now() < deadline) {
+    if (!agyTrustDialogShown(captureImpl(id))) { await pauseImpl(300); return !agyTrustDialogShown(captureImpl(id)) }
+    if (Date.now() - acceptedAt > 1500) {
+      try { acceptTrustImpl(id) } catch {}
+      acceptedAt = Date.now()
+    }
+    await pauseImpl(pollMs)
+  }
+  return !agyTrustDialogShown(captureImpl(id))
+}
+
 // Ready = FEATHER_READY is in the transcript AND the pane is not behind the trust dialog.
 export async function waitForAgyReady({
   id, entry, config, timeoutMs = 45_000, pollMs = 250, settleMs = 600,
@@ -130,7 +149,7 @@ export async function waitForAgyReady({
   const existingUuid = entry?.externalId || entry?.agyUuid || ''
   if (existingUuid) {
     await waitForPaneSettled(tmuxName(id))
-    return true
+    return ensureAgyInputReady(id, { captureImpl, acceptTrustImpl, pauseImpl })
   }
   const logFile = path.join(config.harness.agySessionsDir, id, 'cli.log')
   const deadline = Date.now() + timeoutMs
@@ -177,6 +196,8 @@ export default {
   spawn(opts) { launchAgy(opts) },
   resume(opts) { launchAgy(opts) },
   waitUntilReady: waitForAgyReady,
+  ensureInputReady: ensureAgyInputReady,
+  isStandbyHealthy: (id) => !agyTrustDialogShown(tmuxCapture(id)),
 
   parseLine(line) {
     try {

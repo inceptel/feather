@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import claude from '../server/harnesses/claude.js'
 import codex from '../server/harnesses/codex.js'
 import omp from '../server/harnesses/omp.js'
-import agy, { agyTranscriptPath, agyTrustDialogShown, ensureAgyTrust, waitForAgyReady } from '../server/harnesses/agy.js'
+import agy, { agyTranscriptPath, agyTrustDialogShown, ensureAgyInputReady, ensureAgyTrust, waitForAgyReady } from '../server/harnesses/agy.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -139,4 +139,29 @@ test('waitForAgyReady is not ready while the trust dialog covers the TUI, and ac
     })
     assert.equal(ok, true)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ensureAgyInputReady clears a lingering trust dialog before paste and fails closed if stuck', async () => {
+  const id = '66666666-6666-4666-8666-666666666666'
+  const fastPause = (ms) => new Promise(r => setTimeout(r, Math.min(ms, 5)))
+  // Fast path: no trust dialog -> immediate true without pressing Enter
+  let accepts = 0
+  assert.equal(await ensureAgyInputReady(id, {
+    captureImpl: () => '> Auto mode', acceptTrustImpl: () => { accepts++ }, pauseImpl: fastPause,
+  }), true)
+  assert.equal(accepts, 0)
+
+  // Stale standby or resumed chat stuck behind trust dialog -> accepts dialog and waits until clear
+  let screen = TRUST_SCREEN
+  assert.equal(await ensureAgyInputReady(id, {
+    timeoutMs: 200, pollMs: 5,
+    captureImpl: () => screen, acceptTrustImpl: () => { accepts++; screen = '> Auto mode' }, pauseImpl: fastPause,
+  }), true)
+  assert.equal(accepts, 1)
+
+  // Dialog refuses to close -> returns false so sendToChat aborts with 503 instead of swallowing user text
+  assert.equal(await ensureAgyInputReady(id, {
+    timeoutMs: 40, pollMs: 5,
+    captureImpl: () => TRUST_SCREEN, acceptTrustImpl: () => {}, pauseImpl: fastPause,
+  }), false)
 })
