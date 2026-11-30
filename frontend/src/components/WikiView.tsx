@@ -1,6 +1,8 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
-import { consolidateMemory, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
+import { consolidateMemory, deleteWikiPage, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
+
+const PROTECTED_PAGES = new Set(['Home.md', 'MEMORY.md', 'memory_summary.md', 'PREFS.md'])
 
 function wikiAge(iso?: string): string {
   if (!iso) return ''
@@ -10,7 +12,7 @@ function wikiAge(iso?: string): string {
   return `${d} days ago`
 }
 
-export function WikiView(props: { initialPage?: string }) {
+export function WikiView(props: { initialPage?: string; confirm?: (title: string, msg?: string) => Promise<boolean> }) {
   const [pages, setPages] = createSignal<Array<{ page: string; title: string; updatedAt: string; stale?: boolean }>>([])
   const [selected, setSelected] = createSignal(props.initialPage || 'Home.md')
   const [content, setContent] = createSignal('')
@@ -87,6 +89,23 @@ export function WikiView(props: { initialPage?: string }) {
     await loadList()
   }
 
+  async function removeCurrent() {
+    const page = selected()
+    if (PROTECTED_PAGES.has(page)) return
+    const ok = props.confirm
+      ? await props.confirm(`Delete "${page}"?`, 'Removes the page from ~/wiki and commits the deletion to git (recoverable from git history).')
+      : false
+    if (!ok) return
+    try {
+      await deleteWikiPage(page)
+      setMemMsg(`Deleted ${page}`)
+      await loadList()
+      await openPage('Home.md')
+    } catch (e: any) {
+      setMemMsg(e?.message || `Failed to delete ${page}`)
+    }
+  }
+
   function onLinkClick(e: MouseEvent) {
     const a = (e.target as HTMLElement).closest('a') as HTMLAnchorElement | null
     if (!a) return
@@ -111,6 +130,9 @@ export function WikiView(props: { initialPage?: string }) {
           <button class="btn" onClick={() => setShowHistory(!showHistory())}>History ({commits().length})</button>
           <button class="btn btn-primary" onClick={() => editing() ? void save() : setEditing(true)}>{editing() ? 'Save' : 'Edit'}</button>
           <Show when={editing()}><button class="btn" onClick={() => setEditing(false)}>Cancel</button></Show>
+          <Show when={!editing() && !PROTECTED_PAGES.has(selected())}>
+            <button class="btn btn-danger" onClick={() => void removeCurrent()}>🗑 Delete</button>
+          </Show>
         </div>
 
         <Show when={memMsg()}><div style={{ 'font-size': '12px', color: 'var(--accent)' }}>{memMsg()}</div></Show>

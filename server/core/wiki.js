@@ -163,6 +163,8 @@ export function createWikiService({ wikiDir }) {
     }
   }
 
+  const CORE_PAGES = new Set(['Home.md', 'MEMORY.md', 'memory_summary.md', 'PREFS.md'])
+
   function writePage(name, content) {
     const { name: clean, full } = resolveSafePage(name, { forWrite: true })
     if (typeof content !== 'string') throw httpError(400, 'content must be a string')
@@ -170,6 +172,21 @@ export function createWikiService({ wikiDir }) {
     fs.writeFileSync(full, content, 'utf8')
     void commitIfDirty()
     return readPage(clean)
+  }
+
+  async function deletePage(name) {
+    const { name: clean, full } = resolveSafePage(name)
+    if (CORE_PAGES.has(clean)) throw httpError(403, `cannot delete protected wiki page: ${clean}`)
+    if (!fs.existsSync(full)) throw httpError(404, 'wiki page not found')
+    fs.unlinkSync(full)
+    // Remove now-empty subdirectory inside wikiDir (never wikiDir itself)
+    const dir = path.dirname(full)
+    if (dir !== path.resolve(wikiDir)) {
+      try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir) } catch {}
+    }
+    try { await ready; stmts.delDoc.run(clean); stmts.delMeta.run(clean) } catch {}
+    await commitIfDirty({ force: true })
+    return { ok: true, deleted: clean }
   }
 
   async function search(query, limit = 30) {
@@ -238,5 +255,5 @@ export function createWikiService({ wikiDir }) {
     }
   }
 
-  return { listPages, readPage, writePage, search, history, commitIfDirty }
+  return { listPages, readPage, writePage, deletePage, search, history, commitIfDirty }
 }

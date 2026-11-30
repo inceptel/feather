@@ -318,7 +318,7 @@ export default function App() {
         <Show when={route().kind === 'brief'}>
           <BriefView refreshTick={briefTick()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} confirm={askConfirm} />
         </Show>
-        <Show when={route().kind === 'wiki'}><WikiView /></Show>
+        <Show when={route().kind === 'wiki'}><WikiView confirm={askConfirm} /></Show>
         <Show when={route().kind === 'files'}>
           <FilesView
             initialDir={(route() as Extract<RouteView, { kind: 'files' }>).dir}

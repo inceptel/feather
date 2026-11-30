@@ -216,6 +216,7 @@ export const deleteSidecar = (groupId: string) => post(`/api/sidecar/${encodeURI
 export const fetchWikiList = () => req<{ pages: Array<{ page: string; title: string; size: number; mtimeMs?: number; updatedAt: string; stale?: boolean }> }>('/api/wiki')
 export const fetchWikiPage = (page: string) => req<{ page: string; content: string; mtimeMs?: number; updatedAt: string; stale?: boolean }>(`/api/wiki/page?page=${encodeURIComponent(page)}`)
 export const saveWikiPage = (page: string, content: string) => post('/api/wiki/page', { page, content })
+export const deleteWikiPage = (page: string) => req<{ ok: boolean; deleted: string }>(`/api/wiki/page?page=${encodeURIComponent(page)}`, { method: 'DELETE' })
 export const searchWiki = (q: string) => req<{ results: Array<{ page: string; title: string; snippet: Array<{ text: string; match: boolean }> }> }>(`/api/wiki/search?q=${encodeURIComponent(q)}`)
 export const fetchWikiHistory = (page?: string) => req<{ commits: Array<{ hash: string; at: string; subject: string }> }>(`/api/wiki/history${page ? `?page=${encodeURIComponent(page)}` : ''}`)
 export const consolidateMemory = (force = false) => post<{ ok: boolean; extractedCount?: number; consolidated?: boolean; rawCount?: number }>('/api/memory/consolidate', { force })

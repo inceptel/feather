@@ -252,6 +252,17 @@ test('createWikiService blocks symlink escapes, indexes page filenames, and comm
     const res = await wiki.commitIfDirty({ force: true })
     assert.equal(res.committed, true)
     assert.match(res.subject, /My Guide/)
+
+    // Protected core pages cannot be deleted; regular pages delete + remove from FTS + git commit
+    wiki.writePage('Home.md', '# Home\n')
+    await assert.rejects(() => wiki.deletePage('Home.md'), err => err.status === 403)
+    await assert.rejects(() => wiki.deletePage('MEMORY.md'), err => err.status === 403)
+    const del = await wiki.deletePage('notes/My Guide.md')
+    assert.deepEqual(del, { ok: true, deleted: 'notes/My Guide.md' })
+    assert.equal(fs.existsSync(path.join(wikiDir, 'notes/My Guide.md')), false)
+    assert.equal((await wiki.search('Guide')).some(h => h.page === 'notes/My Guide.md'), false)
+    const statusAfter = execFileSync('git', ['status', '--porcelain', '--', 'notes/My Guide.md'], { cwd: wikiDir, encoding: 'utf8' }).trim()
+    assert.equal(statusAfter, '', 'deletion should be committed to git')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
