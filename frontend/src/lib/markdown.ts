@@ -182,6 +182,15 @@ function linkifyPathsInNode(container: HTMLElement) {
       if (res.line) a.setAttribute('data-local-line', String(res.line))
       a.textContent = fullPath
       frag.appendChild(a)
+      if (/\.(?:png|jpe?g|gif|webp)$/i.test(res.path)) {
+        const img = document.createElement('img')
+        img.className = 'md-inline-img'
+        img.src = fileUrl(res.path)
+        img.alt = fullPath.split('/').pop() || 'image'
+        img.loading = 'lazy'
+        img.setAttribute('data-local-src', res.path)
+        frag.appendChild(img)
+      }
       last = start + fullPath.length
     }
     if (frag) {
@@ -210,13 +219,32 @@ export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml:
       img.parentNode.replaceChild(a, img)
     })
   }
-  for (const pre of root.querySelectorAll('.markdown pre')) {
-    if (pre.querySelector('.code-copy-btn')) continue
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'code-copy-btn'
-    btn.textContent = 'Copy'
-    pre.appendChild(btn)
+  for (const pre of root.querySelectorAll<HTMLElement>('.markdown pre')) {
+    if (!pre.querySelector('.code-copy-btn')) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'code-copy-btn'
+      btn.textContent = 'Copy'
+      pre.appendChild(btn)
+    }
+    if (!pre.dataset.featherCollapseInit) {
+      pre.dataset.featherCollapseInit = '1'
+      const raw = pre.querySelector('code')?.textContent || ''
+      const lineCount = raw ? raw.replace(/\n$/, '').split('\n').length : 0
+      if (lineCount >= 25) {
+        const extra = Math.max(1, lineCount - 16)
+        pre.classList.add('code-collapsed')
+        const toggle = document.createElement('button')
+        toggle.type = 'button'
+        toggle.className = 'code-expand-btn'
+        toggle.textContent = `Show ${extra} more lines (${lineCount} total)`
+        toggle.addEventListener('click', () => {
+          const collapsed = pre.classList.toggle('code-collapsed')
+          toggle.textContent = collapsed ? `Show ${extra} more lines (${lineCount} total)` : 'Collapse code'
+        })
+        pre.parentNode?.insertBefore(toggle, pre.nextSibling)
+      }
+    }
   }
   for (const table of root.querySelectorAll<HTMLTableElement>('.markdown table:not([data-feather-table])')) {
     table.dataset.featherTable = 'true'

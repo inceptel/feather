@@ -170,7 +170,7 @@ export const fetchSessions = (q = '', limit = 300, { includeArchived = false, si
     `/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}${includeArchived ? '&includeArchived=1' : ''}`,
     { signal },
   )
-export const createChat = (body: { agent?: string; name?: string; cwd?: string; prompt?: string; model?: string; requestId?: string }) =>
+export const createChat = (body: { agent?: string; name?: string; title?: string; cwd?: string; prompt?: string; model?: string; requestId?: string }) =>
   post<{ id: string; cwd: string; agent: string; title: string; fromPool?: boolean }>('/api/chats', body)
 export const fetchMessages = (id: string, limit = 120, before = 0) =>
   req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?limit=${limit}&before=${before}`)

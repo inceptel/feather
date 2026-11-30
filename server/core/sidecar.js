@@ -58,11 +58,23 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     return true
   }
 
+  const boundErrors = new WeakSet()
+
+  function safeWrite(res, chunk, clients) {
+    if (!res || res.writableEnded || res.destroyed) { clients?.delete(res); return false }
+    if (!boundErrors.has(res)) {
+      boundErrors.add(res)
+      res.on?.('error', () => clients?.delete(res))
+    }
+    try { res.write(chunk); return true }
+    catch { clients?.delete(res); return false }
+  }
+
   function broadcast(groupId, msg) {
     const clients = sseClients.get(groupId)
     if (!clients?.size) return
     const chunk = `event: message\ndata: ${JSON.stringify(msg)}\n\n`
-    for (const res of clients) { try { res.write(chunk) } catch { clients.delete(res) } }
+    for (const res of clients) safeWrite(res, chunk, clients)
   }
 
   function primingPrompt({ groupId, selfRole, roster, task }) {
@@ -200,13 +212,18 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
   function handleStream(req, res) {
     const id = req.params.id
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
-    res.write('event: connected\ndata: {}\n\n')
-    for (const m of readThread(id)) res.write(`event: message\ndata: ${JSON.stringify(m)}\n\n`)
     if (!sseClients.has(id)) sseClients.set(id, new Set())
     const clients = sseClients.get(id)
     clients.add(res)
-    const hb = setInterval(() => { try { res.write('event: heartbeat\ndata: {}\n\n') } catch { clearInterval(hb); clients.delete(res) } }, 15_000)
+    if (safeWrite(res, 'event: connected\ndata: {}\n\n', clients)) {
+      for (const m of readThread(id)) {
+        if (!safeWrite(res, `event: message\ndata: ${JSON.stringify(m)}\n\n`, clients)) break
+      }
+    }
+    const hb = setInterval(() => { if (!safeWrite(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 15_000)
+    hb.unref?.()
     res.on('close', () => { clearInterval(hb); clients.delete(res) })
+    res.on('error', () => { clearInterval(hb); clients.delete(res) })
   }
 
   return { listGroups, getGroup, readThread, createGroup, addPeer, removePeer, deleteGroup, postMessage, handleStream, driverForPeer, gcIfDriverGone }

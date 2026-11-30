@@ -29,7 +29,7 @@ declare const __BUILD_TIME__: string | undefined
 const Terminal = lazy(() => import('./components/Terminal').then(m => ({ default: m.Terminal })))
 
 export default function App() {
-  const [route, setRouteSignal] = createSignal<RouteView>({ kind: 'inbox' })
+  const [route, setRouteSignal] = createSignal<RouteView>(routeFromHash(window.location.hash))
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [agents, setAgents] = createSignal<AgentInfo[]>([])
   const [sessions, setSessions] = createSignal<SessionItem[]>([])
@@ -100,6 +100,8 @@ export default function App() {
   })
 
   onMount(async () => {
+    const onHash = () => setRouteSignal(routeFromHash(window.location.hash))
+    window.addEventListener('hashchange', onHash)
     const [ag, pl, ql, ib] = await Promise.all([
       fetchAgents().catch(() => ({ agents: [], defaultAgent: 'agy' })),
       fetchPins().catch(() => ({})),
@@ -111,13 +113,11 @@ export default function App() {
     setQuickLinks(ql)
     setInboxUnread(ib.unread)
     await refreshSessions('')
-    setRouteSignal(routeFromHash(window.location.hash))
 
     // Idle-prefetch Terminal WASM bundle
     const ric = (window as any).requestIdleCallback
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
-    const onHash = () => setRouteSignal(routeFromHash(window.location.hash))
     const onVis = () => { if (!document.hidden) { void refreshSessions(); void checkBuildVersion() } }
     const onGlobalKey = (e: KeyboardEvent) => {
       if (modalSpec() || preview()) return
@@ -152,7 +152,6 @@ export default function App() {
       touchStart = null
     }
 
-    window.addEventListener('hashchange', onHash)
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('keydown', onGlobalKey)
     window.addEventListener('touchstart', onTouchStart, { passive: true })

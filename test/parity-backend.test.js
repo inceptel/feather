@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { createJsonState, isRecord } from '../server/state.js'
 import { retrySpawnCapacitySync } from '../server/process-retry.js'
@@ -347,5 +348,65 @@ test('readLatestMessages folds Codex task_complete into authoritative working st
     const doneSnap = readLatestMessages(fpath, codex, 50, 0)
     assert.equal(doneSnap.working, false)
     assert.equal(doneSnap.activeToolIntent, null)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('readLatestMessages terminates cleanly when transcript starts with leading blank lines', () => {
+  const root = mkTmp('feather-stream-blank-')
+  try {
+    const fpath = path.join(root, 'leading-blank.jsonl')
+    const line = JSON.stringify({ type: 'response_item', timestamp: '2026-11-29T10:00:00Z', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello after blanks' }] } })
+    fs.writeFileSync(fpath, `\n\n\n${line}\n`)
+    const snap = readLatestMessages(fpath, codex, 50, 0)
+    assert.equal(snap.messages.length, 1)
+    assert.equal(snap.messages[0].content[0].text, 'hello after blanks')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('SSE streams skip ended/destroyed responses and absorb async error events without crashing', async () => {
+  const root = mkTmp('feather-sse-guard-')
+  try {
+    function fakeRes() {
+      const ee = new EventEmitter()
+      ee.writableEnded = false
+      ee.destroyed = false
+      ee.writes = []
+      ee.writeHead = () => {}
+      ee.write = (chunk) => {
+        if (ee.writableEnded || ee.destroyed) throw new Error('ERR_STREAM_WRITE_AFTER_END')
+        ee.writes.push(chunk)
+        return true
+      }
+      return ee
+    }
+
+    const hub = createStreamHub({ resolveAdapter: () => null, resolvePath: () => null })
+    const res = fakeRes()
+    hub.handleSessionSse({ params: { id: 's1' }, headers: {}, query: {} }, res)
+    assert.equal(res.writes.length, 1)
+    // Async error event on socket must not throw uncaught
+    assert.doesNotThrow(() => res.emit('error', new Error('EPIPE')))
+    // Writing after ended must be a safe no-op (not call res.write)
+    const res2 = fakeRes()
+    hub.handleSessionSse({ params: { id: 's2' }, headers: {}, query: {} }, res2)
+    res2.writableEnded = true
+    assert.doesNotThrow(() => hub.broadcastSession('s2', 'message', { hello: 1 }))
+    assert.equal(res2.writes.length, 1)
+    res.emit('close')
+    res2.emit('close')
+    hub.closeAll()
+
+    // Sidecar stream SSE has the same guard
+    const sidecar = createSidecarService({
+      dir: path.join(root, 'sidecars'),
+      spawnPeer: async () => {}, sendToChat: async () => {}, killPeer: () => {},
+    })
+    const { group } = await sidecar.createGroup({ driverSessionId: 'drv-22222222', cwd: root, peers: [{ role: 'p1', agent: 'claude' }] })
+    const sres = fakeRes()
+    sidecar.handleStream({ params: { id: group.id } }, sres)
+    assert.doesNotThrow(() => sres.emit('error', new Error('ECONNRESET')))
+    sres.writableEnded = true
+    assert.doesNotThrow(() => sidecar.postMessage({ groupId: group.id, from: 'driver', to: 'p1', text: 'ping' }))
+    sres.emit('close')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

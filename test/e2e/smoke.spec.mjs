@@ -49,6 +49,10 @@ function seedAgyConversation(homeDir, stateDir, projectsDir, sid) {
         'export function answer() { return 42 }',
         '```',
         '',
+        '```txt',
+        ...Array.from({ length: 30 }, (_, i) => `log line ${i + 1}`),
+        '```',
+        '',
         '| Service | Port | Owner | Health | Latency | Notes |',
         '| --- | --- | --- | --- | --- | --- |',
         '| feather-v3 | 4875 | v3 | ok | 12ms | Isolated E2E smoke test row |',
@@ -126,9 +130,16 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     assert.match(await page.locator('.tool-steps').first().innerText(), /Build frontend/)
     assert.match(await page.locator('.tool-file-link').first().innerText(), /README\.md\s*·\s*L1–40/)
 
-    // Syntax highlighting (hljs) + KaTeX math
+    // Syntax highlighting (hljs) + KaTeX math + collapsible >=25-line code blocks (PR #3) + page title (PR #11)
     assert.ok((await page.locator('.hljs-keyword').count()) >= 1, 'hljs syntax tokens missing')
     assert.ok((await page.locator('.katex').count()) >= 1, 'KaTeX math rendering missing')
+    await page.waitForFunction(() => document.title === 'E2E Demo Chat', { timeout: 5000 })
+    assert.equal(await page.title(), 'E2E Demo Chat', 'document.title should follow open chat title')
+    await page.waitForSelector('.code-expand-btn', { timeout: 5000 })
+    assert.equal(await page.locator('.markdown pre.code-collapsed').count(), 1, 'long >=25-line code block should start collapsed')
+    await page.locator('.code-expand-btn').first().click()
+    assert.equal(await page.locator('.markdown pre.code-collapsed').count(), 0, 'long code block should expand on click')
+    assert.match(await page.locator('.code-expand-btn').first().innerText(), /Collapse code/)
 
     // Smart Markdown table wrapper + expand modal + Escape close
     await page.waitForSelector('.md-table-frame', { timeout: 5000 })

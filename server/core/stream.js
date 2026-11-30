@@ -78,7 +78,7 @@ export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
       fs.readSync(fd, chunk, 0, len, pos)
       const data = suffix.length ? Buffer.concat([chunk, suffix]) : chunk
       let end = data.length
-      while (reverse.length <= wanted) {
+      while (end > 0 && reverse.length <= wanted) {
         const nl = data.lastIndexOf(10, end - 1)
         if (nl < 0) break
         const line = data.subarray(nl + 1, end)
@@ -159,9 +159,16 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
   const dirWatchers = new Map()     // dirPath -> FSWatcher
   const lastAssistantText = new Map() // sessionId -> latest assistant text (for Codex task_complete)
 
+  const boundSseErrors = new WeakSet()
+
   function writeSse(res, chunk, cleanupSet) {
+    if (!res || res.writableEnded || res.destroyed) { cleanupSet?.delete(res); return false }
+    if (!boundSseErrors.has(res)) {
+      boundSseErrors.add(res)
+      res.on?.('error', () => cleanupSet?.delete(res))
+    }
     try { res.write(chunk); return true }
-    catch { cleanupSet.delete(res); return false }
+    catch { cleanupSet?.delete(res); return false }
   }
 
   function broadcastSession(sessionId, event, data, id = null) {
@@ -288,8 +295,11 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
               let msg = null
               try { msg = line ? adapter.parseLine(line) : null } catch {}
               if (!msg) continue
-              if (!msg.internal) writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)
-              else if (msg.turnEnd) writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)
+              if (!msg.internal) {
+                if (!writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)) break
+              } else if (msg.turnEnd) {
+                if (!writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)) break
+              }
             }
           }
           fs.closeSync(fd)
