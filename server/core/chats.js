@@ -35,7 +35,7 @@ export function allocateChatFolder(root, name) {
 
 export function createChatService({
   config, chatsState, receiptsState, streamHub, searchIndex, linksService,
-  listSidecarGroups = () => [], readMemorySummary = () => '',
+  listSidecarGroups = () => [], readUserPrefs = () => '', readMemorySummary = () => '',
   tmuxIsActiveImpl = tmuxIsActive, deliverToTmuxImpl = deliverToTmux, waitForPaneSettledImpl = waitForPaneSettled,
 }) {
   const sendLock = createKeyedLock()
@@ -69,6 +69,7 @@ export function createChatService({
       title: entry.title || 'New chat',
       port: config.port,
       wikiDir: config.wikiDir,
+      userPrefs: sidecar ? '' : readUserPrefs(),
       memorySummary: sidecar ? '' : readMemorySummary(),
       autopilot: entry.autopilot,
       sidecar,

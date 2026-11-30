@@ -1,6 +1,7 @@
 // Route group for Wiki, Memory, Scheduler, Sidecar, Inbox, Costs, Quick Links, and Pins.
 export function installWorkspaceRoutes(app, {
   wrap,
+  config,
   inbox,
   sidecar,
   wiki,
@@ -12,6 +13,9 @@ export function installWorkspaceRoutes(app, {
   usage,
   quickLinksState,
   pinsState,
+  prefs,
+  brief,
+  intake,
 }) {
   // Unified Inbox
   app.get('/api/inbox', wrap(req => ({ cards: inbox.list({ includeArchived: req.query.archived === '1' }), unread: inbox.unreadCount() })))
@@ -73,5 +77,42 @@ export function installWorkspaceRoutes(app, {
       return next
     })
     return pinsState.read()
+  }))
+
+  // Personal OS: PREFS.md, Brief (Read/Buy/Watch + Scratchpad), and Intake auto-router
+  app.get('/api/prefs', wrap(() => ({ path: prefs.filePath, content: prefs.readRaw() })))
+  app.post('/api/prefs', wrap(req => {
+    const saved = prefs.write(req.body?.content)
+    void wiki.commitIfDirty().catch(() => {})
+    return saved
+  }))
+
+  app.get('/api/brief', wrap(req => ({
+    items: brief.list({ bucket: String(req.query.bucket || 'all'), status: String(req.query.status || 'open') }),
+    counts: brief.counts(),
+  })))
+  app.post('/api/brief', wrap(req => ({ item: brief.add(req.body || {}), counts: brief.counts() })))
+  app.get('/api/brief/scratchpad', wrap(() => brief.readScratchpad()))
+  app.post('/api/brief/scratchpad', wrap(req => {
+    const saved = brief.writeScratchpad(req.body?.content)
+    void wiki.commitIfDirty().catch(() => {})
+    return saved
+  }))
+  app.patch('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
+  app.post('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
+  app.delete('/api/brief/:id', wrap(req => ({ ...brief.remove(req.params.id), counts: brief.counts() })))
+  app.post('/api/brief/:id/discuss', wrap(req => brief.discuss(req.params.id, req.body?.prompt || '')))
+
+  app.get('/api/intake/config', wrap(() => ({
+    token: intake.ensureToken(),
+    publicUrl: config?.publicOrigin ? `${config.publicOrigin}/public/v3-intake` : '',
+    localUrl: `http://127.0.0.1:${config?.port || 4875}/api/intake`,
+  })))
+  app.post('/api/intake/rotate', wrap(() => ({ token: intake.rotateToken() })))
+  app.post('/api/intake', wrap(req => intake.capture(req.body || {})))
+  app.post('/api/public/intake', wrap(req => {
+    const provided = req.get('X-Feather-Intake-Token') || req.get('Authorization') || ''
+    if (!intake.validateToken(provided)) throw Object.assign(new Error('invalid intake token'), { status: 401 })
+    return intake.capture(req.body || {})
   }))
 }

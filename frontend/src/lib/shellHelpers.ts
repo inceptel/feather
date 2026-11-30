@@ -9,6 +9,7 @@ function safeDecode(s: string): string {
 
 export function routeFromHash(rawHash: string): RouteView {
   const hash = rawHash.replace(/^#/, '')
+  if (hash === 'brief') return { kind: 'brief' }
   if (hash === 'wiki') return { kind: 'wiki' }
   if (hash === 'costs') return { kind: 'costs' }
   if (hash === 'scheduler' || hash === 'autopilot') return { kind: 'scheduler' }

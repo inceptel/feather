@@ -24,6 +24,7 @@ import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
 import { installFileRoutes } from './core/files.js'
 import { startVoiceProcess } from './core/voice-process.js'
+import { createPersonalServices } from './core/personal.js'
 
 export function createFeatherServer(env = process.env) {
   const config = loadConfig(env)
@@ -90,9 +91,12 @@ export function createFeatherServer(env = process.env) {
     resolveDriverForPeer: (peerId) => sidecar?.driverForPeer(peerId) || null,
   })
 
+  const { prefs, brief, intake } = createPersonalServices({ config, llm, streamHub, getInbox: () => inbox, getChats: () => chats })
+
   chats = createChatService({
     config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
     listSidecarGroups: () => sidecar?.listGroups() || [],
+    readUserPrefs: () => prefs.readForPrompt(),
     readMemorySummary: () => memory?.readSummary() || '',
   })
 
@@ -281,7 +285,7 @@ export function createFeatherServer(env = process.env) {
   }))
 
   installWorkspaceRoutes(app, {
-    wrap, inbox, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState,
+    wrap, config, inbox, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })
@@ -377,7 +381,7 @@ export function createFeatherServer(env = process.env) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief, intake } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

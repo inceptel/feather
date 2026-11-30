@@ -119,6 +119,30 @@ export interface QuickLink {
   url: string
 }
 
+export interface BriefItem {
+  id: string
+  bucket: 'read' | 'buy' | 'watch'
+  status: 'open' | 'archived'
+  title: string
+  url: string
+  summary: string
+  takeaways: string[]
+  note: string
+  price: string | null
+  source: string
+  chatId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface BriefCounts {
+  read: number
+  buy: number
+  watch: number
+  archived: number
+  totalOpen: number
+}
+
 export interface PinMeta {
   pinned: boolean
   openPage?: boolean
@@ -215,6 +239,24 @@ export const fetchQuickLinks = () => req<QuickLink[]>('/api/quick-links')
 export const saveQuickLinks = (links: QuickLink[]) => post('/api/quick-links', links)
 export const fetchPins = () => req<Record<string, PinMeta>>('/api/chat-pins')
 export const setPin = (id: string, pinned: boolean, openPage = false) => post<Record<string, PinMeta>>(`/api/chat-pins/${encodeURIComponent(id)}`, { pinned, openPage })
+
+// Personal OS: Brief, Intake, Scratchpad, PREFS.md
+export const fetchBrief = (bucket = 'all', status = 'open') =>
+  req<{ items: BriefItem[]; counts: BriefCounts }>(`/api/brief?bucket=${encodeURIComponent(bucket)}&status=${encodeURIComponent(status)}`)
+export const captureIntake = (body: { url?: string; text?: string; note?: string; bucket?: string; spawnChat?: boolean; notifyInbox?: boolean }) =>
+  post<{ ok: boolean; item: BriefItem; chatId: string | null }>('/api/intake', body)
+export const updateBriefItem = (id: string, patch: Partial<Pick<BriefItem, 'status' | 'bucket' | 'title' | 'summary' | 'note' | 'price'>>) =>
+  post<{ item: BriefItem; counts: BriefCounts }>(`/api/brief/${encodeURIComponent(id)}`, patch)
+export const deleteBriefItem = (id: string) =>
+  req<{ ok: boolean; counts: BriefCounts }>(`/api/brief/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const discussBriefItem = (id: string, prompt = '') =>
+  post<{ ok: boolean; item: BriefItem; session: { id: string } }>(`/api/brief/${encodeURIComponent(id)}/discuss`, { prompt })
+export const fetchScratchpad = () => req<{ path: string; content: string }>('/api/brief/scratchpad')
+export const saveScratchpad = (content: string) => post<{ path: string; bytes: number }>('/api/brief/scratchpad', { content })
+export const fetchPrefs = () => req<{ path: string; content: string }>('/api/prefs')
+export const savePrefs = (content: string) => post<{ path: string; bytes: number }>('/api/prefs', { content })
+export const fetchIntakeConfig = () => req<{ token: string; publicUrl: string; localUrl: string }>('/api/intake/config')
+export const rotateIntakeToken = () => post<{ token: string }>('/api/intake/rotate')
 
 export async function uploadFile(
   file: File | Blob,

@@ -3,6 +3,7 @@ import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
 
 export type RouteView =
   | { kind: 'inbox' }
+  | { kind: 'brief' }
   | { kind: 'chat'; id: string; tab?: 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal' }
   | { kind: 'wiki'; page?: string }
   | { kind: 'files'; dir?: string }
@@ -196,6 +197,7 @@ export function Sidebar(props: {
             <button class={`nav-btn ${props.route.kind === 'inbox' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'inbox' }); props.onClose() }}>
               Inbox <Show when={props.inboxUnread > 0}><span class="badge badge-alert">{props.inboxUnread}</span></Show>
             </button>
+            <button class={`nav-btn ${props.route.kind === 'brief' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'brief' }); props.onClose() }}>Brief</button>
             <button class={`nav-btn ${props.route.kind === 'wiki' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'wiki' }); props.onClose() }}>Wiki</button>
             <button class={`nav-btn ${props.route.kind === 'files' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'files' }); props.onClose() }}>Files</button>
             <button class={`nav-btn ${props.route.kind === 'scheduler' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'scheduler' }); props.onClose() }}>Jobs</button>

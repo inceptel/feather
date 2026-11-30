@@ -1,12 +1,15 @@
 // Crisp, non-contradicting system prompts (~600 tokens vs 3,100+ in v2).
 // Never append "This supersedes earlier instructions" — edit the source line.
 
-export function buildSystemPrompt({ id, cwd, title = 'New chat', port, wikiDir, memorySummary = '', autopilot = null, sidecar = null, automated = false }) {
+export function buildSystemPrompt({ id, cwd, title = 'New chat', port, wikiDir, userPrefs = '', memorySummary = '', autopilot = null, sidecar = null, automated = false }) {
   const parts = [
     `[Feather chat ${id}]`,
     `Workspace: ${cwd}. Keep drafts, scripts, and outputs here.`,
     wikiDir
       ? `Shared wiki: ${wikiDir}. Read ${wikiDir}/Home.md first when prior context helps. Publish only verified, lasting knowledge; preserve unrelated edits.`
+      : '',
+    userPrefs
+      ? `User preferences (human-edited in ${wikiDir}/PREFS.md — follow these defaults unless explicit instructions say otherwise):\n${userPrefs}`
       : '',
     memorySummary
       ? `Memory summary (advisory heuristics — current repo state and explicit user instructions always win; full log in ${wikiDir}/MEMORY.md):\n${memorySummary}`

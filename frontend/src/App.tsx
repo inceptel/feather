@@ -15,6 +15,7 @@ import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
 import { InboxView } from './components/InboxView'
+import { BriefView } from './components/BriefView'
 import { SidecarTab } from './components/SidecarTab'
 import { WikiView } from './components/WikiView'
 import { DiffTab, FilePreviewDrawer, FilesView } from './components/FilesView'
@@ -36,6 +37,7 @@ export default function App() {
   const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>([])
   const [inboxUnread, setInboxUnread] = createSignal(0)
   const [inboxTick, setInboxTick] = createSignal(0)
+  const [briefTick, setBriefTick] = createSignal(0)
   const [frontTick, setFrontTick] = createSignal(0)
   const [searchQuery, setSearchQuery] = createSignal('')
   const [showArchived, setShowArchived] = createSignal(false)
@@ -161,6 +163,7 @@ export default function App() {
 
     const es = new EventSource(apiUrl('/api/events'))
     es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.unread)).catch(() => {}) })
+    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
     es.addEventListener('sessions_changed', () => void refreshSessions())
 
     onCleanup(() => {
@@ -312,6 +315,9 @@ export default function App() {
 
         <Show when={route().kind === 'inbox'}>
           <InboxView refreshTick={inboxTick()} onUnreadChange={setInboxUnread} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
+        </Show>
+        <Show when={route().kind === 'brief'}>
+          <BriefView refreshTick={briefTick()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} confirm={askConfirm} />
         </Show>
         <Show when={route().kind === 'wiki'}><WikiView /></Show>
         <Show when={route().kind === 'files'}>

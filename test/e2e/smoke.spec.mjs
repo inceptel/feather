@@ -236,6 +236,22 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.goto(`${base}/#costs`, { waitUntil: 'domcontentloaded' })
     await mpage.locator('.pill', { hasText: '24h' }).waitFor()
     assert.deepEqual(await smallTargets(), [], 'Costs view has touch targets under 44px')
+
+    // Brief view: capture item, check Write/Prefs/iOS Shortcut tabs, verify >=44px touch targets
+    await mpage.goto(`${base}/#brief`, { waitUntil: 'domcontentloaded' })
+    await mpage.locator('button.pill', { hasText: /^Read/ }).waitFor()
+    await mpage.locator('input[placeholder*="Paste any URL"]').fill('Watch Severance Season 2')
+    await mpage.locator('select[aria-label="Capture bucket"]').selectOption('watch')
+    await mpage.locator('button', { hasText: 'Capture' }).click()
+    await mpage.locator('article.card', { hasText: 'Severance' }).waitFor()
+    assert.deepEqual(await smallTargets(), [], 'Brief view has touch targets under 44px')
+    await mpage.locator('button.pill', { hasText: 'Write' }).click()
+    await mpage.locator('textarea[placeholder*="Write freely"]').waitFor()
+    await mpage.locator('button.pill', { hasText: 'Prefs' }).click()
+    await mpage.locator('button', { hasText: /Save PREFS|Saved/ }).waitFor()
+    await mpage.locator('button.pill', { hasText: 'iOS Shortcut' }).click()
+    await mpage.locator('button', { hasText: 'Copy Bearer Header' }).waitFor()
+
     await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
