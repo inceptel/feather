@@ -6,6 +6,7 @@ import {
 } from './api'
 import { apiUrl } from './lib/path'
 import { checkStaleBuildVersion, hashForRoute, routeFromHash, updateFavicon } from './lib/shellHelpers'
+import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
 import { createTypeAhead, isEditableFocused } from './lib/typeAhead'
 import { Sidebar, type RouteView } from './components/Sidebar'
@@ -85,6 +86,8 @@ export default function App() {
 
   const checkBuildVersion = () =>
     checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
+
+  createEffect(() => { document.title = pageTitle(currentSession()?.title) })
 
   // Dynamic active/idle favicon
   createEffect(() => {
