@@ -106,16 +106,9 @@ export function createFeatherServer(env = process.env) {
     llm,
     listRecentSessions: () => chats.listSessions({ limit: 20 }).filter(s => !chatsState.read()[s.id]?.isSidecarPeer),
     getMessages: (id, limit, before) => chats.getMessages(id, limit, before),
-    onConsolidated: ({ extractedCount }) => {
+    onConsolidated: () => {
+      // Background housekeeping: auto-commit wiki changes silently without spamming Inbox.
       void wiki.commitIfDirty().catch(() => {})
-      if (extractedCount > 0) {
-        void inbox.addDigest({
-          title: 'Memory consolidated',
-          summary: `Updated ~/wiki/MEMORY.md and memory_summary.md from ${extractedCount} recent chat${extractedCount === 1 ? '' : 's'}.`,
-          links: [{ label: 'MEMORY.md', target: path.join(config.wikiDir, 'MEMORY.md') }],
-          kind: 'digest',
-        }).catch(() => {})
-      }
     },
   })
 
@@ -166,12 +159,14 @@ export function createFeatherServer(env = process.env) {
     },
     isSessionIdle: (id) => !tmuxIsActive(id),
     onRunFinished: (record) => {
-      if (record.outcome !== 'done' || record.detail) {
+      // Only surface failures/timeouts in Inbox; successful chat runs already post via recordTurnEnd,
+      // and command jobs (e.g. mail-digest) post their own structured cards when warranted.
+      if (record.outcome !== 'done' && record.outcome !== 'stopped') {
         void inbox.addDigest({
-          title: `Schedule: ${record.ruleId} (${record.outcome})`,
+          title: `Schedule failed: ${record.ruleId} (${record.outcome})`,
           summary: record.detail || `Finished with status: ${record.outcome}`,
           sessionId: record.sessionId || null,
-          kind: record.outcome === 'done' ? 'digest' : 'needs_you',
+          kind: 'needs_you',
         }).catch(() => {})
       }
     },

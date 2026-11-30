@@ -313,7 +313,8 @@ export function createScheduler({
       if (outcome === 'done' && rule) {
         const latest = state.read()
         for (const dep of Object.values(latest.rules)) {
-          if (dep.enabled && dep.after === rule.id && !(latest.runtime?.[dep.id]?.paused)) {
+          const depRt = latest.runtime?.[dep.id] || {}
+          if (dep.enabled && dep.after === rule.id && !depRt.paused && checkWhenCriteria(dep, depRt)) {
             void runNow(dep.id, `after ${rule.id}`).catch(e => console.warn(`[scheduler] chain ${dep.id}: ${e.message}`))
           }
         }

@@ -305,6 +305,30 @@ test('createScheduler rejects ../ command traversal, detects chain cycles, fence
     assert.equal(receivedMaySend(), true)
     sched.onSessionTurnEnd('fresh-chat-1', 'all done')
     assert.deepEqual(killed, ['fresh-chat-1'])
+
+    // Downstream "after" chain must honor when.fileChanged (prevents hourly spam when nothing is pending)
+    let triggeredB = 0
+    const pendingFile = path.join(root, 'pending.json')
+    const sched2 = createScheduler({
+      file: path.join(root, 'sched2.json'),
+      runsFile: path.join(root, 'runs2.jsonl'),
+      logsDir: path.join(root, 'logs2'),
+      runChatRule: async (rule) => {
+        if (rule.id === 'job-b') triggeredB++
+        return { sessionId: `${rule.id}-chat` }
+      },
+    })
+    sched2.upsertRule({ id: 'job-a', kind: 'chat', cwd: root, every: '1h', agent: 'claude', prompt: 'poll' })
+    sched2.upsertRule({ id: 'job-b', kind: 'chat', cwd: root, after: 'job-a', when: { fileChanged: pendingFile }, agent: 'claude', prompt: 'triage' })
+    await sched2.runNow('job-a', 'manual')
+    sched2.onSessionTurnEnd('job-a-chat', 'done')
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(triggeredB, 0, 'after-chain must NOT run when when.fileChanged target does not exist')
+    fs.writeFileSync(pendingFile, '{"prs":[12]}')
+    await sched2.runNow('job-a', 'manual')
+    sched2.onSessionTurnEnd('job-a-chat', 'done')
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(triggeredB, 1, 'after-chain MUST run once when.fileChanged target is written')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 

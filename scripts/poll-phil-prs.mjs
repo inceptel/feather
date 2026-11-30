@@ -39,7 +39,7 @@ const seen = ledger && typeof ledger.seen === 'object' ? ledger.seen : {}
 
 const untriaged = philPrs.filter(pr => seen[String(pr.number)] !== pr.headRefOid)
 if (!untriaged.length) {
-  console.log(`no untriaged ${AUTHOR} PRs on ${REPO} (${BASE}); ${philPrs.length} open`)
+  try { fs.unlinkSync(PENDING_FILE) } catch (e) { if (e.code !== 'ENOENT') throw e }
   process.exit(0)
 }
 
