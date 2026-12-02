@@ -13,6 +13,7 @@ import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader } from './components/ChatHeader'
 import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
+import { MocapButton } from './components/VoiceMotionBar'
 import { FrontPageTab } from './components/FrontPageTab'
 import { InboxView } from './components/InboxView'
 import { BriefView } from './components/BriefView'
@@ -309,6 +310,7 @@ export default function App() {
             <Show when={currentSession()?.cwd}>
               <button class="pill" onClick={() => navigate({ kind: 'files', dir: currentSession()!.cwd })}>Folder</button>
             </Show>
+            <MocapButton />
           </div>
         </Show>
 

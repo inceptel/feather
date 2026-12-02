@@ -10,6 +10,7 @@ import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/l
 import { mergeSnapshotWithPending } from '../frontend/src/lib/delivery.ts'
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
+import { createMotionController } from '../frontend/src/lib/motionPermission.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
   assert.equal(agentNotice('Hello there'), null)
@@ -119,4 +120,46 @@ test('pageTitle uses the open chat title and falls back to the app name', () => 
   assert.equal(pageTitle(''), DEFAULT_PAGE_TITLE)
   assert.equal(pageTitle(null), DEFAULT_PAGE_TITLE)
   assert.equal(pageTitle(undefined), DEFAULT_PAGE_TITLE)
+})
+
+test('motionPermission caches iOS grant for the session, toggles without re-prompting, and supports orientation fallback', async () => {
+  const mem = new Map<string, string>()
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
+  let promptCalls = 0
+  const ios = createMotionController({
+    isSecureContext: true,
+    DeviceMotionEvent: { requestPermission: async () => { promptCalls++; return 'granted' } },
+    storage,
+  })
+  assert.deepEqual(ios.getSnapshot(), { supported: true, permission: 'unknown', enabled: true, armed: false })
+  assert.equal(await ios.toggleMocap(), 'granted')
+  assert.equal(promptCalls, 1)
+  assert.equal(ios.getSnapshot().armed, true)
+
+  // Toggling off and back on must NOT re-prompt iOS during the same page session
+  await ios.toggleMocap()
+  assert.equal(ios.getSnapshot().enabled, false)
+  assert.equal(ios.getSnapshot().armed, false)
+  await ios.toggleMocap()
+  assert.equal(ios.getSnapshot().armed, true)
+  assert.equal(await ios.requestPermission(), 'granted')
+  assert.equal(promptCalls, 1)
+
+  // Orientation fallback when DeviceMotionEvent.requestPermission is absent
+  let orientCalls = 0
+  const fallback = createMotionController({
+    isSecureContext: true,
+    DeviceMotionEvent: {},
+    DeviceOrientationEvent: { requestPermission: async () => { orientCalls++; return 'denied' } },
+  })
+  assert.equal(await fallback.toggleMocap(), 'denied')
+  assert.equal(orientCalls, 1)
+  assert.equal(fallback.getSnapshot().permission, 'denied')
+
+  // Non-iOS secure context starts granted and insecure context is unsupported
+  const android = createMotionController({ isSecureContext: true, DeviceMotionEvent: {} })
+  assert.equal(android.getSnapshot().armed, true)
+  const insecure = createMotionController({ isSecureContext: false, DeviceMotionEvent: {} })
+  assert.equal(insecure.getSnapshot().supported, false)
+  assert.equal(insecure.getSnapshot().permission, 'unsupported')
 })

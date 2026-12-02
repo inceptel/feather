@@ -1,6 +1,7 @@
-import { createSignal } from 'solid-js'
+import { createEffect, createSignal } from 'solid-js'
 import { createSpinGestureDetector, motionEventToSpinSample } from './spinGesture'
-import type { MotionChartPoint, TossCalibrationStats } from '../components/VoiceMotionBar'
+import { motionController } from './motionPermission'
+import type { MotionChartPoint, SpinUiState, TossCalibrationStats } from '../components/VoiceMotionBar'
 
 const AUDIO_MIMES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
 
@@ -17,12 +18,13 @@ export function createVoiceRecorder(opts: {
   const [recording, setRecording] = createSignal(false)
   const [recSec, setRecSec] = createSignal(0)
   const [audioLevel, setAudioLevel] = createSignal(0)
-  const [spinState, setSpinState] = createSignal<'off' | 'calibrating' | 'armed' | 'denied' | 'unsupported'>('off')
+  const [spinState, setSpinState] = createSignal<SpinUiState>('off')
   const [motionPeakDps, setMotionPeakDps] = createSignal(0)
   const [motionDegrees, setMotionDegrees] = createSignal(0)
   const [motionSeries, setMotionSeries] = createSignal<MotionChartPoint[]>([])
   const [tossCal, setTossCal] = createSignal(false)
   const [calStats, setCalStats] = createSignal<TossCalibrationStats>({ maxPeakDps: 0, maxDegrees: 0, hits: 0 })
+  const [mocap, setMocap] = createSignal(motionController.getSnapshot())
 
   let recorder: MediaRecorder | null = null
   let recChunks: Blob[] = []
@@ -35,41 +37,22 @@ export function createVoiceRecorder(opts: {
   let motionListener: ((ev: DeviceMotionEvent) => void) | null = null
   let calHitActive = false
 
-  function stopMotion() {
+  const unsubMotion = motionController.subscribe(setMocap)
+
+  function detachMotion(nextState: SpinUiState = 'off') {
     if (motionListener) { window.removeEventListener('devicemotion', motionListener); motionListener = null }
     spinDetector.reset()
     calHitActive = false
-    setSpinState('off')
+    setSpinState(nextState)
     setMotionSeries([])
     setMotionPeakDps(0)
     setMotionDegrees(0)
   }
 
-  function stopAudioMeter() {
-    if (levelRaf) { cancelAnimationFrame(levelRaf); levelRaf = 0 }
-    if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null }
-    setAudioLevel(0)
-  }
-
-  function stopAndSend() {
-    sendAfterStop = true
-    stopMotion()
-    stopAudioMeter()
-    setRecording(false)
-    clearInterval(recTimer)
-    try { recorder?.stop() } catch {}
-  }
-
-  async function startMotion() {
-    if (!window.isSecureContext || !('DeviceMotionEvent' in window)) { setSpinState('unsupported'); return }
-    const Ctor = window.DeviceMotionEvent as typeof DeviceMotionEvent & { requestPermission?: () => Promise<PermissionState> }
-    if (typeof Ctor.requestPermission === 'function') {
-      try {
-        const perm = await Ctor.requestPermission()
-        if (perm !== 'granted') { setSpinState('denied'); return }
-      } catch { setSpinState('denied'); return }
-    }
+  function attachMotion() {
+    if (motionListener) return
     spinDetector.reset()
+    calHitActive = false
     setSpinState('calibrating')
     motionListener = (ev: DeviceMotionEvent) => {
       const calibratingToss = tossCal()
@@ -90,7 +73,33 @@ export function createVoiceRecorder(opts: {
         stopAndSend()
       }
     }
-    window.addEventListener('devicemotion', motionListener)
+    window.addEventListener('devicemotion', motionListener, { passive: true })
+  }
+
+  createEffect(() => {
+    const isRec = recording()
+    const snap = mocap()
+    if (!isRec) { detachMotion('off'); return }
+    if (!snap.supported) { detachMotion('unsupported'); return }
+    if (!snap.enabled) { detachMotion('off'); return }
+    if (snap.permission === 'unknown') { detachMotion('needs-permission'); return }
+    if (snap.permission === 'denied') { detachMotion('denied'); return }
+    attachMotion()
+  })
+
+  function stopAudioMeter() {
+    if (levelRaf) { cancelAnimationFrame(levelRaf); levelRaf = 0 }
+    if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null }
+    setAudioLevel(0)
+  }
+
+  function stopAndSend() {
+    sendAfterStop = true
+    detachMotion('off')
+    stopAudioMeter()
+    setRecording(false)
+    clearInterval(recTimer)
+    try { recorder?.stop() } catch {}
   }
 
   function startAudioMeter(stream: MediaStream) {
@@ -117,7 +126,7 @@ export function createVoiceRecorder(opts: {
   async function toggleMic() {
     if (recording()) {
       sendAfterStop = false
-      stopMotion()
+      detachMotion('off')
       stopAudioMeter()
       setRecording(false)
       clearInterval(recTimer)
@@ -135,7 +144,7 @@ export function createVoiceRecorder(opts: {
       recorder.onerror = () => { try { recorder?.stop() } catch {} }
       recorder.onstop = async () => {
         stream.getTracks().forEach(t => t.stop())
-        stopMotion()
+        detachMotion('off')
         stopAudioMeter()
         const autoSend = sendAfterStop
         sendAfterStop = false
@@ -148,7 +157,6 @@ export function createVoiceRecorder(opts: {
       recTimer = setInterval(() => setRecSec(Math.floor((Date.now() - started) / 1000)), 250)
       setRecording(true)
       startAudioMeter(stream)
-      void startMotion()
     } catch (err: any) {
       opts.onError(err?.message || 'Mic unavailable')
     }
@@ -161,8 +169,9 @@ export function createVoiceRecorder(opts: {
   }
 
   function cleanup() {
+    unsubMotion()
     clearInterval(recTimer)
-    stopMotion()
+    detachMotion('off')
     stopAudioMeter()
   }
 

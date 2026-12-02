@@ -90,6 +90,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
 }
 .pill.active { background: var(--bg-elevated); color: var(--text); border-color: var(--border); }
+.pill-mocap { margin-left: auto; border-color: var(--border-subtle); }
+.pill-mocap .mocap-dot { background: var(--text-muted); }
+.pill-mocap.mocap-on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+.pill-mocap.mocap-on .mocap-dot { background: var(--accent); }
+.pill-mocap.mocap-prompt { color: var(--warn); border-color: var(--warn); }
+.pill-mocap.mocap-prompt .mocap-dot { background: var(--warn); }
+.pill-mocap.mocap-denied { color: var(--danger); border-color: var(--danger); }
+.pill-mocap.mocap-denied .mocap-dot { background: var(--danger); }
 .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; }
 .badge-claude { background: rgba(74, 186, 106, 0.18); color: var(--accent); }
 .badge-codex { background: rgba(192, 132, 252, 0.18); color: var(--purple); }
