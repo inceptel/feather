@@ -2,6 +2,7 @@ import { Show } from 'solid-js'
 import type { PinMeta, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import type { RouteView } from './Sidebar'
+import { MocapMenuItem } from './VoiceMotionBar'
 
 export function ChatHeader(props: {
   route: RouteView
@@ -48,6 +49,7 @@ export function ChatHeader(props: {
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); window.open(apiUrl(`/api/sessions/${props.currentChatId}/export`), '_blank') }}>⬇ Export Markdown</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onInterrupt() }}>⏹ Interrupt (Ctrl+C)</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onResume() }}>↻ Resume tmux</button>
+              <MocapMenuItem onDone={props.onCloseOverflow} />
               <div class="overflow-sep" />
               <button class="overflow-item danger" onClick={() => { props.onCloseOverflow(); void props.onArchive() }}>🗑 Archive chat</button>
             </div>

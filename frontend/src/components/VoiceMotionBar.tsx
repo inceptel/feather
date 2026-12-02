@@ -37,12 +37,20 @@ function polyline(series: MotionChartPoint[], pick: (p: MotionChartPoint) => num
   }).join(' ')
 }
 
-export function MocapButton() {
+export function MocapMenuItem(props: { onDone: () => void }) {
   const [snap, setSnap] = createSignal(motionController.getSnapshot())
   const unsub = motionController.subscribe(setSnap)
   onCleanup(unsub)
 
-  const stateClass = () => {
+  const statusText = () => {
+    const s = snap()
+    if (s.armed) return 'On'
+    if (s.permission === 'denied') return 'Denied'
+    if (s.permission === 'unknown') return 'Enable'
+    return 'Off'
+  }
+
+  const dotClass = () => {
     const s = snap()
     if (s.armed) return 'mocap-on'
     if (s.permission === 'denied') return 'mocap-denied'
@@ -50,32 +58,19 @@ export function MocapButton() {
     return ''
   }
 
-  const label = () => {
-    const s = snap()
-    if (s.permission === 'denied') return 'Mocap denied'
-    if (s.permission === 'granted' && !s.enabled) return 'Mocap off'
-    return 'Mocap'
-  }
-
-  const title = () => {
-    const s = snap()
-    if (s.armed) return 'Mocap armed (spin phone to send voice memo) — tap to turn off'
-    if (s.permission === 'unknown') return 'Tap once to allow motion access for this session (spin-to-send)'
-    if (s.permission === 'denied') return 'Motion permission denied — reload tab to allow'
-    return 'Mocap paused — tap to re-enable (no permission prompt)'
-  }
-
   return (
     <Show when={snap().supported}>
       <button
         type="button"
-        class={`pill pill-mocap ${stateClass()}`}
-        aria-pressed={snap().armed}
-        title={title()}
-        onClick={() => void motionController.toggleMocap()}
+        class={`overflow-item overflow-mocap ${dotClass()}`}
+        onClick={() => {
+          void motionController.toggleMocap()
+          props.onDone()
+        }}
       >
         <span class="dot mocap-dot" aria-hidden="true" />
-        {label()}
+        <span style={{ flex: '1' }}>Mocap (spin)</span>
+        <span class="mocap-state">{statusText()}</span>
       </button>
     </Show>
   )
@@ -83,51 +78,30 @@ export function MocapButton() {
 
 export function VoiceMotionBar(props: Props) {
   return (
-    <Show when={props.active && props.spinState !== 'unsupported' && props.spinState !== 'off'}>
+    <Show when={props.active && (props.spinState === 'calibrating' || props.spinState === 'armed')}>
       <div class="voice-motion-bar">
-        <Show
-          when={props.spinState === 'calibrating' || props.spinState === 'armed'}
-          fallback={
-            <div class="voice-motion-meta">
-              <span>
-                {props.spinState === 'denied'
-                  ? 'Mocap denied — reload tab to allow'
-                  : 'Mocap paused — tap once to arm spin-to-send'}
-              </span>
-              <button
-                type="button"
-                class="btn btn-primary"
-                style={{ 'min-height': '30px', padding: '3px 10px', 'font-size': '11.5px' }}
-                onClick={() => void motionController.toggleMocap()}
-              >
-                {props.spinState === 'denied' ? 'Retry' : 'Enable Mocap'}
-              </button>
-            </div>
-          }
-        >
-          <svg viewBox="0 0 180 36" class="voice-motion-svg" aria-hidden="true">
-            <polyline fill="none" stroke="var(--ok)" stroke-width="1.5" points={polyline(props.series, p => p.peakDps, 900)} />
-            <polyline fill="none" stroke="var(--warn)" stroke-width="1.5" points={polyline(props.series, p => p.degrees, 1000)} />
-          </svg>
-          <div class="voice-motion-meta">
-            <span>
-              {props.calibrating
-                ? `Toss cal · max ${Math.round(props.calStats.maxPeakDps)}dps / ${Math.round(props.calStats.maxDegrees)}° (${props.calStats.hits} hits)`
-                : props.spinState === 'calibrating'
-                  ? 'Motion calibrating…'
-                  : `Toss to send · p${Math.round(props.peakDps)} d${Math.round(props.degrees)}°`}
-            </span>
-            <button
-              type="button"
-              class={`btn ${props.calibrating ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ 'min-height': '26px', padding: '2px 8px', 'font-size': '11px' }}
-              onClick={() => props.onToggleCal()}
-              title="Test toss/spin threshold without sending"
-            >
-              Cal
-            </button>
-          </div>
-        </Show>
+        <svg viewBox="0 0 180 36" class="voice-motion-svg" aria-hidden="true">
+          <polyline fill="none" stroke="var(--ok)" stroke-width="1.5" points={polyline(props.series, p => p.peakDps, 900)} />
+          <polyline fill="none" stroke="var(--warn)" stroke-width="1.5" points={polyline(props.series, p => p.degrees, 1000)} />
+        </svg>
+        <div class="voice-motion-meta">
+          <span>
+            {props.calibrating
+              ? `Toss cal · max ${Math.round(props.calStats.maxPeakDps)}dps / ${Math.round(props.calStats.maxDegrees)}° (${props.calStats.hits} hits)`
+              : props.spinState === 'calibrating'
+                ? 'Motion calibrating…'
+                : `Toss to send · p${Math.round(props.peakDps)} d${Math.round(props.degrees)}°`}
+          </span>
+          <button
+            type="button"
+            class={`btn ${props.calibrating ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ 'min-height': '26px', padding: '2px 8px', 'font-size': '11px' }}
+            onClick={() => props.onToggleCal()}
+            title="Test toss/spin threshold without sending"
+          >
+            Cal
+          </button>
+        </div>
       </div>
     </Show>
   )
