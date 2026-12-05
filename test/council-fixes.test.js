@@ -10,7 +10,7 @@ import { createScheduler } from '../server/core/scheduler.js'
 import { createFeatherServer } from '../server/index.js'
 import { createMemoryService, redactMemorySecrets } from '../server/core/memory.js'
 import { isAgyReadyInTranscript } from '../server/harnesses/agy.js'
-import { deliverToTmux, killTmux, launchInTmux, sendTerminalKeys, tmuxCapture, tmuxIsActive } from '../server/tmux.js'
+import { deliverToTmux, killTmux, launchInTmux, sendTerminalKeys, tmuxCapture, tmuxCaptureText, tmuxIsActive } from '../server/tmux.js'
 
 test('origin guard blocks DNS rebinding Host, Origin: null, and cross-origin while allowing loopback, publicOrigin, and CLI', () => {
   const guard = createOriginGuard({ publicOrigin: 'https://allan.feather-cloud.dev' })
@@ -157,6 +157,27 @@ test('launchInTmux, deliverToTmux, tmuxCapture, and sendTerminalKeys work on tmu
   } finally {
     killTmux(sid)
     assert.equal(tmuxIsActive(sid), false)
+  }
+})
+
+// The terminal tab's select view copies from this text. A phone-width pane wraps long lines, so a URL
+// copied from it must come back as one line, and lines already scrolled off the screen must be included.
+test('tmuxCaptureText returns scrolled-off history with wrapped lines joined', async () => {
+  const sid = `tmc${Date.now().toString(36).slice(-5)}0000`
+  const url = 'https://example.com/' + 'x'.repeat(150)
+  launchInTmux(sid, `for i in $(seq 1 60); do echo row-$i; done; echo ${url}; sleep 30`, '/tmp')
+  try {
+    let text = ''
+    for (let i = 0; i < 30 && !text.includes('row-60'); i++) {
+      await new Promise(r => setTimeout(r, 100))
+      text = tmuxCaptureText(sid, 2000)
+    }
+    assert.match(text, /^row-1$/m)
+    assert.doesNotMatch(tmuxCapture(sid) || '', /^row-1$/m)
+    assert.ok(text.split('\n').includes(url), 'wrapped URL should come back as one line')
+    assert.doesNotMatch(text, /[ \t]+$/m)
+  } finally {
+    killTmux(sid)
   }
 })
 

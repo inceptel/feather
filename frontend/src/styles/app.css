@@ -295,6 +295,27 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .terminal-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #000; }
 .terminal-host { flex: 1; min-height: 0; overflow: hidden; }
 .terminal-keys { display: flex; gap: 6px; padding: 6px 10px; background: var(--bg-panel); border-top: 1px solid var(--border); overflow-x: auto; }
+/* On-screen keys: tap fires on press, arrows repeat while held, no text callout or double-tap zoom */
+.terminal-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.terminal-keys { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.term-key { min-width: 44px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.term-key:active { background: var(--bg-hover); border-color: var(--accent); }
+.term-key-arrow { font-size: 17px; }
+.term-key-select.active { color: var(--accent); border-color: var(--accent); }
+@media (max-width: 600px) {
+  .terminal-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 6px 8px max(6px, env(safe-area-inset-bottom)); overflow: visible; }
+  .term-key { min-width: 0; min-height: 42px; padding: 0 4px; }
+  .term-key-arrow { font-size: 19px; }
+}
+/* Select view: the terminal is a canvas, so selectable text is shown as plain text on top of it */
+.terminal-select { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: #05080d; }
+.terminal-select-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg-panel); border-bottom: 1px solid var(--border); }
+.terminal-select-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.terminal-select-text {
+  flex: 1; min-height: 0; margin: 0; padding: 10px 12px; overflow: auto; -webkit-overflow-scrolling: touch;
+  font-family: 'SF Mono', Menlo, Consolas, ui-monospace, monospace; font-size: 13px; line-height: 1.45; color: #e8edf5;
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
 
 /* Collapsible agent notices, grouped Activity, reconnect banner, nested sidecars, breadcrumbs, code preview */
 .agent-notice { align-self: flex-end; max-width: 92%; font-size: 12px; color: var(--text-muted); }

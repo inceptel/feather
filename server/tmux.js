@@ -55,6 +55,14 @@ export function tmuxCapture(target) {
   } catch { return null }
 }
 
+// Plain text of a session pane plus up to `lines` rows of tmux history, wrapped rows joined,
+// trailing blanks trimmed. Used by the terminal tab's select-text view (a canvas has no native selection).
+export function tmuxCaptureText(sessionId, lines = 2000) {
+  const n = Math.max(0, Math.min(10000, Math.floor(Number(lines)) || 0))
+  const out = tmuxRun(['capture-pane', '-p', '-J', '-S', `-${n}`, '-t', tmuxPaneTarget(sessionId)])
+  return out.split('\n').map(l => l.trimEnd()).join('\n').replace(/\s+$/, '')
+}
+
 export const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
 export async function waitForPaneChange(target, before, timeoutMs, pollMs = 100) {
