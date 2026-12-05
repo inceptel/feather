@@ -184,6 +184,8 @@ export const unarchiveChat = (id: string) => post(`/api/sessions/${encodeURIComp
 export const setAutopilot = (id: string, enabled: boolean, objective?: string) =>
   post<AutopilotState>(`/api/sessions/${encodeURIComponent(id)}/autopilot`, { enabled, objective })
 export const sendKeys = (id: string, keys: string[]) => post(`/api/sessions/${encodeURIComponent(id)}/keys`, { keys })
+export const fetchScreenText = (id: string, lines = 2000) =>
+  req<{ text: string }>(`/api/sessions/${encodeURIComponent(id)}/screen?lines=${lines}`)
 export const fetchDiff = (id: string) => req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${encodeURIComponent(id)}/diff`)
 
 // Links & Front Page
