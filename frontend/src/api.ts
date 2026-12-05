@@ -81,9 +81,20 @@ export interface ChatLink {
   missing?: boolean
 }
 
+export interface InboxCounts {
+  action: number
+  updates: number
+  email: number
+  chat: number
+  alert: number
+  snoozed: number
+  unread: number
+}
+
 export interface InboxCard {
   id: string
   kind: 'needs_you' | 'update' | 'digest'
+  source?: 'email' | 'chat' | 'alert' | 'digest'
   sessionId: string | null
   agent?: string
   chatTitle: string
@@ -93,8 +104,10 @@ export interface InboxCard {
   rawText?: string
   unread: boolean
   archived: boolean
+  snoozedUntil?: number | null
   updatedAt: number
   lastReply?: { text: string; at: number }
+  meta?: { from?: string; subject?: string; emailId?: string | null }
 }
 
 export interface SidecarGroup {
@@ -198,9 +211,16 @@ export const reorderChatLinks = (id: string, targets: string[]) =>
   post<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links/order`, { targets })
 
 // Unified Inbox
-export const fetchInbox = (archived = false) => req<{ cards: InboxCard[]; unread: number }>(`/api/inbox${archived ? '?archived=1' : ''}`)
-export const replyInbox = (id: string, text: string) => post<{ ok: boolean; sessionId: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/reply`, { text })
-export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean }) => post<InboxCard>(`/api/inbox/${encodeURIComponent(id)}/mark`, patch)
+export const fetchInbox = (archived = false) =>
+  req<{ cards: InboxCard[]; unread: number; actionCount?: number; counts?: InboxCounts }>(`/api/inbox${archived ? '?archived=1' : ''}`)
+export const replyInbox = (id: string, text: string) =>
+  post<{ ok: boolean; sessionId: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/reply`, { text })
+export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean; snoozedUntil?: number | null }) =>
+  post<InboxCard>(`/api/inbox/${encodeURIComponent(id)}/mark`, patch)
+export const bulkMarkInbox = (body: { ids?: string[]; scope?: 'updates' | 'older_than' | 'source' | 'all_active'; olderThanHours?: number; source?: string; patch?: { unread?: boolean; archived?: boolean; snoozedUntil?: number | null } }) =>
+  post<{ ok: boolean; count: number; ids: string[]; unread: number; actionCount: number; counts: InboxCounts }>('/api/inbox/bulk', body)
+export const clearInboxForChat = (sessionId: string) =>
+  post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 
 // Sidecars
 export const fetchSidecars = () => req<{ groups: SidecarGroup[] }>('/api/sidecar')

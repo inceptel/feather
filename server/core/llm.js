@@ -80,10 +80,10 @@ export function createLlmClient({ gateways = [], home = os.homedir(), env = proc
     }
     if (!clipped || !gateways.length) return fallback
     const system = `You edit mobile inbox cards for a busy developer. Return ONLY valid JSON with keys:
-- "needsYou": boolean (true if the agent asks a question, needs approval, or hit a blocker)
+- "needsYou": boolean — true ONLY if the agent is genuinely blocked, requires a concrete decision/approval before proceeding, or asks the user to take a real-world action (e.g., check hardware, pay a bill, confirm a purchase). Set false if the task is already complete and the agent merely ends with a polite optional offer like "Let me know if you want X" or "Want me to also do Y?".
 - "headline": string (4-8 plain words, outcome-led, no jargon)
 - "summary": string (max 2 crisp sentences, <=180 chars total, no file paths, commit hashes, or filler)
-- "question": string or null (the exact concrete decision asked of the user, or null)`
+- "question": string or null (the exact concrete decision asked of the user when needsYou is true, else null)`
     const user = `Source kind: ${kind}\nChat title: ${title || 'Untitled'}\nLatest message:\n${clipped}`
     try {
       const res = await complete({ system, user, maxTokens: 220, temperature: 0.1, json: true })

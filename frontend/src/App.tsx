@@ -1,6 +1,6 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from 'solid-js'
 import {
-  createChat, deleteChat, fetchAgents, fetchInbox, fetchPins, fetchQuickLinks, fetchSessions,
+  clearInboxForChat, createChat, deleteChat, fetchAgents, fetchInbox, fetchPins, fetchQuickLinks, fetchSessions,
   interruptChat, renameChat, resumeChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
   type AgentInfo, type PinMeta, type QuickLink, type SessionItem,
 } from './api'
@@ -90,6 +90,7 @@ export default function App() {
     checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
 
   createEffect(() => { document.title = pageTitle(currentSession()?.title) })
+  createEffect(() => { const cid = currentChatId(); if (cid) void clearInboxForChat(cid).catch(() => {}) })
 
   // Dynamic active/idle favicon
   createEffect(() => {
@@ -106,12 +107,12 @@ export default function App() {
       fetchAgents().catch(() => ({ agents: [], defaultAgent: 'agy' })),
       fetchPins().catch(() => ({})),
       fetchQuickLinks().catch(() => []),
-      fetchInbox().catch(() => ({ cards: [], unread: 0 })),
+      fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
     ])
     setAgents(ag.agents)
     setPins(pl)
     setQuickLinks(ql)
-    setInboxUnread(ib.unread)
+    setInboxUnread(ib.actionCount ?? ib.unread)
     await refreshSessions('')
 
     // Idle-prefetch Terminal WASM bundle
@@ -161,7 +162,7 @@ export default function App() {
     const pollHealth = setInterval(() => { if (!document.hidden) void checkBuildVersion() }, 60_000)
 
     const es = new EventSource(apiUrl('/api/events'))
-    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.unread)).catch(() => {}) })
+    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.actionCount ?? r.unread)).catch(() => {}) })
     es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
     es.addEventListener('sessions_changed', () => void refreshSessions())
 

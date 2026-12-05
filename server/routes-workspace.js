@@ -18,8 +18,14 @@ export function installWorkspaceRoutes(app, {
   intake,
 }) {
   // Unified Inbox
-  app.get('/api/inbox', wrap(req => ({ cards: inbox.list({ includeArchived: req.query.archived === '1' }), unread: inbox.unreadCount() })))
+  app.get('/api/inbox', wrap(req => {
+    const cards = inbox.list({ includeArchived: req.query.archived === '1' })
+    const counts = inbox.counts()
+    return { cards, unread: counts.unread, actionCount: counts.action, counts }
+  }))
   app.post('/api/inbox/digest', wrap(req => inbox.addDigest(req.body || {})))
+  app.post('/api/inbox/bulk', wrap(req => inbox.bulkMark(req.body || {})))
+  app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id)))
   app.post('/api/inbox/:id/reply', wrap(req => inbox.reply(req.params.id, req.body?.text)))
   app.post('/api/inbox/:id/mark', wrap(req => inbox.mark(req.params.id, req.body || {})))
 

@@ -1,0 +1,200 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createJsonState, isRecord } from '../server/state.js'
+import { createLlmClient } from '../server/core/llm.js'
+import { createInboxService, inferCardSource } from '../server/core/inbox.js'
+import { createFeatherServer } from '../server/index.js'
+import { buildActionCards } from '../scripts/mail-digest.mjs'
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-inbox-'))
+}
+
+test('inbox skips foreground updates, auto-archives on reply and clearForSession', async () => {
+  const dir = tmpDir()
+  try {
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    chatsState.write({ c1: { agent: 'agy', title: 'Boat' }, c2: { agent: 'claude', title: 'Pool' } })
+    const llm = createLlmClient({ gateways: [] })
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm,
+      chatsState,
+      sendToChat: async () => ({ ok: true }),
+      createChat: async () => ({ id: 'new-1' }),
+    })
+
+    // Foreground routine update is skipped
+    const skipped = await inbox.recordTurnEnd('c1', 'Done updating notes.', { isForeground: true })
+    assert.equal(skipped, null)
+    assert.equal(inbox.list().length, 0)
+
+    // Background routine update appears in updates, not actionCount
+    const bgUpdate = await inbox.recordTurnEnd('c1', 'Done updating notes.', { isForeground: false })
+    assert.equal(bgUpdate.kind, 'update')
+    assert.equal(bgUpdate.source, 'chat')
+    assert.equal(inbox.actionCount(), 0)
+    assert.equal(inbox.counts().updates, 1)
+
+    // Foreground needs_you still surfaces so genuine blockers aren't missed
+    const blocker = await inbox.recordTurnEnd('c2', 'Should I order the pump?', { isForeground: true })
+    assert.equal(blocker.kind, 'needs_you')
+    assert.equal(inbox.actionCount(), 1)
+
+    // Opening/clearing session c1 archives its card
+    const cleared = inbox.clearForSession('c1')
+    assert.equal(cleared.cleared, 1)
+    assert.equal(inbox.counts().updates, 0)
+
+    // Replying to blocker archives it immediately
+    const rep = await inbox.reply(blocker.id, 'Yes order it')
+    assert.equal(rep.card.archived, true)
+    assert.equal(inbox.actionCount(), 0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('inbox auto-expires stale updates (>48h), preserves needs_you, snoozes and wakes', async () => {
+  const dir = tmpDir()
+  try {
+    let now = 1_800_000_000_000
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: async () => ({ ok: true }),
+      createChat: async () => ({ id: 'new-1' }),
+      staleUpdateMs: 48 * 3600_000,
+      nowFn: () => now,
+    })
+
+    const upd = await inbox.addDigest({ title: 'FYI note', summary: 'All done', kind: 'update', source: 'digest' })
+    const act = await inbox.addDigest({ title: 'Pay bill', summary: 'Invoice due', kind: 'needs_you', source: 'email' })
+    assert.equal(inbox.counts().action, 1)
+    assert.equal(inbox.counts().updates, 1)
+
+    // Snooze the action card for 4 hours
+    inbox.mark(act.id, { snoozedUntil: now + 4 * 3600_000 })
+    assert.equal(inbox.counts().action, 0)
+    assert.equal(inbox.counts().snoozed, 1)
+
+    // Advance 5 hours -> snoozed card wakes up, update is still fresh
+    now += 5 * 3600_000
+    assert.equal(inbox.counts().action, 1)
+    assert.equal(inbox.counts().snoozed, 0)
+    assert.equal(inbox.counts().updates, 1)
+
+    // Advance 49 more hours -> update auto-archives, needs_you stays active
+    now += 49 * 3600_000
+    const active = inbox.list()
+    assert.equal(active.length, 1)
+    assert.equal(active[0].id, act.id)
+    const all = inbox.list({ includeArchived: true })
+    assert.equal(all.find(c => c.id === upd.id).archived, true)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('inbox dedupeKey, bulk clear + undo, and mail-digest individual action cards', async () => {
+  const dir = tmpDir()
+  try {
+    let now = 1_800_000_000_000
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: async () => ({ ok: true }),
+      createChat: async () => ({ id: 'new-1' }),
+      staleUpdateMs: 0,
+      nowFn: () => now,
+    })
+
+    const mailCards = buildActionCards([
+      { id: 'm1', headline: 'Juliette requested $300 via Zelle', from: 'Juliette', subject: 'Zelle request', why: 'Cash shortfall', suggestedAction: 'Confirm then pay' },
+      { id: 'm2', headline: 'Reply to Steve Nix', from: 'Steve Nix', subject: 'Landscaping', why: 'Asks if you will join', suggestedAction: 'Confirm attendance' },
+    ])
+    assert.equal(mailCards.length, 2)
+    assert.equal(mailCards[0].source, 'email')
+    assert.equal(mailCards[0].dedupeKey, 'email:id:m1')
+
+    for (const c of mailCards) await inbox.addDigest(c)
+    // Posting m1 again dedupes instead of creating a 3rd card
+    await inbox.addDigest(mailCards[0])
+    assert.equal(inbox.counts().email, 2)
+    assert.equal(inbox.counts().action, 2)
+
+    await inbox.addDigest({ title: 'Update 1', summary: 'x', kind: 'update', source: 'chat' })
+    await inbox.addDigest({ title: 'Update 2', summary: 'y', kind: 'digest', source: 'digest' })
+    assert.equal(inbox.counts().updates, 2)
+
+    const bulk = inbox.bulkMark({ scope: 'updates', patch: { archived: true } })
+    assert.equal(bulk.count, 2)
+    assert.equal(inbox.counts().updates, 0)
+    assert.equal(inbox.counts().action, 2)
+
+    // Undo restores exact cleared IDs
+    const undone = inbox.bulkMark({ ids: bulk.ids, patch: { archived: false, unread: true } })
+    assert.equal(undone.count, 2)
+    assert.equal(inbox.counts().updates, 2)
+
+    // Source inference handles legacy cards cleanly
+    assert.equal(inferCardSource({ headline: 'Schedule failed: foo (timeout)', summary: 'err' }), 'alert')
+    assert.equal(inferCardSource({ headline: '1 request needs attention', summary: 'Needs action:\n- Zelle' }), 'email')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('HTTP inbox bulk and session clear endpoints work end to end', async () => {
+  const dir = tmpDir()
+  const wikiDir = path.join(dir, 'wiki')
+  fs.mkdirSync(wikiDir, { recursive: true })
+  fs.writeFileSync(path.join(wikiDir, 'Home.md'), '# Wiki')
+  const instance = createFeatherServer({
+    PORT: '0',
+    HOME: dir,
+    FEATHER_STATE_DIR: path.join(dir, 'state'),
+    FEATHER_PROJECTS_DIR: path.join(dir, 'projects'),
+    FEATHER_WIKI_DIR: wikiDir,
+  })
+  await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${instance.server.address().port}`
+  try {
+    await fetch(`${base}/api/inbox/digest`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Chat update', summary: 'Done', kind: 'update', sessionId: 'sess-1' }),
+    })
+    await fetch(`${base}/api/inbox/digest`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Approve PR', summary: 'Needs signoff', kind: 'needs_you', source: 'email' }),
+    })
+
+    const initial = await fetch(`${base}/api/inbox`).then(r => r.json())
+    assert.equal(initial.actionCount, 1)
+    assert.equal(initial.counts.updates, 1)
+
+    const cleared = await fetch(`${base}/api/inbox/session/sess-1/clear`, { method: 'POST' }).then(r => r.json())
+    assert.equal(cleared.cleared, 1)
+
+    const afterClear = await fetch(`${base}/api/inbox`).then(r => r.json())
+    assert.equal(afterClear.counts.updates, 0)
+    assert.equal(afterClear.actionCount, 1)
+
+    const bulk = await fetch(`${base}/api/inbox/bulk`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'source', source: 'email', patch: { archived: true } }),
+    }).then(r => r.json())
+    assert.equal(bulk.count, 1)
+    assert.equal(bulk.actionCount, 0)
+  } finally {
+    instance.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

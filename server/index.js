@@ -78,7 +78,8 @@ export function createFeatherServer(env = process.env) {
         const entry = chatsState.read()[sessionId]
         const skipInbox = entry?.isSidecarPeer || entry?.autopilot?.enabled || entry?.standby
         if (!skipInbox) {
-          void inbox.recordTurnEnd(sessionId, finalText).catch(err => console.warn(`[inbox] turnEnd failed: ${err.message}`))
+          const isForeground = streamHub.hasSessionClients(sessionId)
+          void inbox.recordTurnEnd(sessionId, finalText, { isForeground }).catch(err => console.warn(`[inbox] turnEnd failed: ${err.message}`))
         }
       }
     },
@@ -167,6 +168,8 @@ export function createFeatherServer(env = process.env) {
           summary: record.detail || `Finished with status: ${record.outcome}`,
           sessionId: record.sessionId || null,
           kind: 'needs_you',
+          source: 'alert',
+          dedupeKey: `schedule-fail:${record.ruleId}`,
         }).catch(() => {})
       }
     },
@@ -239,7 +242,11 @@ export function createFeatherServer(env = process.env) {
   }))
   app.get('/api/sessions/:id/messages', wrap(req => chats.getMessages(req.params.id, parseInt(req.query.limit || '100', 10), parseInt(req.query.before || '0', 10))))
   app.get('/api/sessions/:id/stream', (req, res) => streamHub.handleSessionSse(req, res))
-  app.post('/api/sessions/:id/send', wrap(req => chats.sendToChat(req.params.id, req.body?.text, { messageId: req.get('X-Feather-Message-ID') || null })))
+  app.post('/api/sessions/:id/send', wrap(async req => {
+    const res = await chats.sendToChat(req.params.id, req.body?.text, { messageId: req.get('X-Feather-Message-ID') || null })
+    inbox.clearForSession(req.params.id)
+    return res
+  }))
   app.post('/api/sessions/:id/resume', wrap(req => { chats.resumeChatProcess(req.params.id, req.body?.cwd); return { ok: true } }))
   app.post('/api/sessions/:id/interrupt', wrap(req => { autopilot.stop(req.params.id); chats.interruptChat(req.params.id); return { ok: true } }))
   app.post('/api/sessions/:id/keys', wrap(req => { sendTerminalKeys(req.params.id, req.body?.keys || []); return { ok: true } }))
@@ -357,6 +364,7 @@ export function createFeatherServer(env = process.env) {
     const tReap = setInterval(() => {
       try { chats.reapIdle() } catch (e) { console.warn('[reap] failed:', e.message) }
       try { chats.pruneReceipts() } catch (e) { console.warn('[receipts] prune failed:', e.message) }
+      try { inbox.pruneStale() } catch (e) { console.warn('[inbox] prune failed:', e.message) }
       void wiki.commitIfDirty().catch(e => console.warn('[wiki] commit failed:', e.message))
     }, 5 * 60_000)
     tReap.unref?.(); timers.push(tReap)

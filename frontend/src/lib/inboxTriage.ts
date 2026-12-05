@@ -1,0 +1,81 @@
+import type { InboxCard } from '../api'
+
+export type InboxFilter = 'action' | 'updates' | 'email' | 'chat' | 'snoozed' | 'done'
+export type SnoozePreset = '4h' | 'tomorrow' | 'week'
+
+export function isCardSnoozed(card: Pick<InboxCard, 'archived' | 'snoozedUntil'>, now = Date.now()): boolean {
+  return !card.archived && typeof card.snoozedUntil === 'number' && card.snoozedUntil > now
+}
+
+export function cardSource(card: Pick<InboxCard, 'source' | 'sessionId' | 'headline' | 'chatTitle' | 'summary'>): 'email' | 'chat' | 'alert' | 'digest' {
+  if (card.source === 'email' || card.source === 'chat' || card.source === 'alert' || card.source === 'digest') return card.source
+  if (card.sessionId) return 'chat'
+  if (/^Schedule failed:/i.test(card.headline || card.chatTitle || '')) return 'alert'
+  const body = card.summary || ''
+  if (body.includes('Needs action:') || body.includes('Filtered silently:')) return 'email'
+  return 'digest'
+}
+
+export function filterInboxCards(cards: InboxCard[], filter: InboxFilter, now = Date.now()): InboxCard[] {
+  if (filter === 'done') return cards.filter(c => c.archived)
+  if (filter === 'snoozed') {
+    return cards
+      .filter(c => isCardSnoozed(c, now))
+      .sort((a, b) => (a.snoozedUntil || 0) - (b.snoozedUntil || 0))
+  }
+  const active = cards.filter(c => !c.archived && !isCardSnoozed(c, now))
+  if (filter === 'action') return active.filter(c => c.kind === 'needs_you')
+  if (filter === 'updates') return active.filter(c => c.kind !== 'needs_you')
+  if (filter === 'email') return active.filter(c => cardSource(c) === 'email')
+  if (filter === 'chat') return active.filter(c => cardSource(c) === 'chat')
+  return active
+}
+
+export function countStaleActive(cards: InboxCard[], hours = 72, now = Date.now()): number {
+  const cutoff = now - hours * 3600_000
+  return cards.filter(c => !c.archived && !isCardSnoozed(c, now) && (c.updatedAt || 0) < cutoff).length
+}
+
+export function computeSnoozeUntil(preset: SnoozePreset, now = Date.now()): number {
+  if (preset === '4h') return now + 4 * 3600_000
+  const d = new Date(now)
+  if (preset === 'tomorrow') {
+    d.setDate(d.getDate() + 1)
+    d.setHours(8, 0, 0, 0)
+    return d.getTime()
+  }
+  // Next Monday 8:00 AM (or +7 days if already Monday morning)
+  const day = d.getDay()
+  const add = day === 1 ? 7 : ((8 - day) % 7 || 7)
+  d.setDate(d.getDate() + add)
+  d.setHours(8, 0, 0, 0)
+  return d.getTime()
+}
+
+export function previewLine(card: Pick<InboxCard, 'question' | 'summary'>): string {
+  const raw = (card.question || card.summary || '').split('\n').map(s => s.trim()).filter(Boolean).join(' · ')
+  return raw
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^[-*#>\s]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140)
+}
+
+export function ageLabel(ms: number, now = Date.now()): string {
+  const m = Math.max(0, Math.floor((now - ms) / 60_000))
+  if (m < 1) return 'now'
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h`
+  return `${Math.floor(h / 24)}d`
+}
+
+export function snoozeLabel(until: number, now = Date.now()): string {
+  const diffH = Math.round((until - now) / 3600_000)
+  if (diffH <= 1) return 'in <1h'
+  if (diffH < 18) return `in ${diffH}h`
+  const d = new Date(until)
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}

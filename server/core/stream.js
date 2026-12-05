@@ -337,9 +337,13 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     watchedDirs.clear()
   }
 
+  function hasSessionClients(sid) {
+    return (sseClients.get(sid)?.size || 0) > 0
+  }
+
   return {
     watchTranscript, processFile, broadcastSession, broadcastGlobal,
-    handleSessionSse, handleGlobalSse,
+    handleSessionSse, handleGlobalSse, hasSessionClients,
     resetOffset: (sid, offset = 0) => fileOffsets.set(sid, offset),
     forgetSession,
     closeAll,

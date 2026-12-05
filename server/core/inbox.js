@@ -3,53 +3,186 @@ import { createJsonState } from '../state.js'
 import { httpError } from '../config.js'
 
 const MAX_CARDS = 200
+const DEFAULT_STALE_UPDATE_MS = 48 * 3600_000
+const VALID_SOURCES = new Set(['email', 'chat', 'alert', 'digest'])
 
-export function createInboxService({ file, llm, chatsState, sendToChat, createChat, onUpdate = () => {} }) {
+export function inferCardSource(card) {
+  if (card?.source && VALID_SOURCES.has(card.source)) return card.source
+  if (card?.sessionId) return 'chat'
+  const head = String(card?.headline || card?.chatTitle || '')
+  if (/^Schedule failed:/i.test(head)) return 'alert'
+  const body = String(card?.summary || '')
+  if (body.includes('Needs action:') || body.includes('Filtered silently:') || /\b(mail|email|zelle|invoice|bill|replies|reply needed|security alert|statement)\b/i.test(head)) {
+    return 'email'
+  }
+  return 'digest'
+}
+
+function normalizeCard(card) {
+  return {
+    ...card,
+    source: inferCardSource(card),
+    snoozedUntil: typeof card.snoozedUntil === 'number' && Number.isFinite(card.snoozedUntil) ? card.snoozedUntil : null,
+  }
+}
+
+export function createInboxService({
+  file,
+  llm,
+  chatsState,
+  sendToChat,
+  createChat,
+  onUpdate = () => {},
+  staleUpdateMs = DEFAULT_STALE_UPDATE_MS,
+  nowFn = () => Date.now(),
+}) {
   const state = createJsonState({
     file,
     defaultValue: () => ({ cards: [] }),
     validate: doc => doc && Array.isArray(doc.cards),
   })
 
+  function isSnoozed(card, now) {
+    return Boolean(card.snoozedUntil && card.snoozedUntil > now)
+  }
+
+  function computeCounts(cards, now) {
+    let action = 0
+    let updates = 0
+    let email = 0
+    let chat = 0
+    let alert = 0
+    let snoozed = 0
+    let unread = 0
+    for (const raw of cards) {
+      if (raw.archived) continue
+      const c = normalizeCard(raw)
+      if (isSnoozed(c, now)) { snoozed++; continue }
+      if (c.kind === 'needs_you') action++
+      else updates++
+      if (c.source === 'email') email++
+      else if (c.source === 'chat') chat++
+      else if (c.source === 'alert') alert++
+      if (c.unread) unread++
+    }
+    return { action, updates, email, chat, alert, snoozed, unread }
+  }
+
+  function pruneStale(now = nowFn()) {
+    let changed = false
+    const doc = state.read()
+    const needsMutation = doc.cards.some(c => {
+      if (c.archived) return false
+      if (c.snoozedUntil && c.snoozedUntil <= now) return true
+      if (!isSnoozed(c, now) && c.kind !== 'needs_you' && staleUpdateMs > 0) {
+        const ts = c.updatedAt || c.createdAt || 0
+        if (ts > 0 && now - ts > staleUpdateMs) return true
+      }
+      return false
+    })
+    if (!needsMutation) return false
+
+    state.update(cur => ({
+      cards: cur.cards.map(c => {
+        if (c.archived) return c
+        if (c.snoozedUntil && c.snoozedUntil <= now) {
+          changed = true
+          return { ...c, snoozedUntil: null, unread: true, updatedAt: now }
+        }
+        if (!isSnoozed(c, now) && c.kind !== 'needs_you' && staleUpdateMs > 0) {
+          const ts = c.updatedAt || c.createdAt || 0
+          if (ts > 0 && now - ts > staleUpdateMs) {
+            changed = true
+            return { ...c, archived: true, unread: false, autoArchived: true }
+          }
+        }
+        return c
+      }),
+    }))
+    if (changed) emitUpdate('prune')
+    return changed
+  }
+
+  function counts(now = nowFn()) {
+    pruneStale(now)
+    return computeCounts(state.read().cards, now)
+  }
+
+  function emitUpdate(action, extra = {}) {
+    const c = computeCounts(state.read().cards, nowFn())
+    onUpdate({ action, unread: c.unread, actionCount: c.action, counts: c, ...extra })
+  }
+
   function list({ includeArchived = false } = {}) {
-    const cards = state.read().cards
+    const now = nowFn()
+    pruneStale(now)
+    const cards = state.read().cards.map(normalizeCard)
     return (includeArchived ? cards : cards.filter(c => !c.archived))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 
   function unreadCount() {
-    return state.read().cards.filter(c => !c.archived && c.unread).length
+    return counts().unread
+  }
+
+  function actionCount() {
+    return counts().action
   }
 
   function upsertCard(card) {
     let saved
+    const now = nowFn()
+    const normalizedInput = { ...card, source: inferCardSource(card) }
     state.update(doc => {
       const cards = [...doc.cards]
-      const idx = card.sessionId ? cards.findIndex(c => c.sessionId === card.sessionId && !c.archived) : -1
-      const now = Date.now()
+      let idx = -1
+      if (normalizedInput.dedupeKey) {
+        idx = cards.findIndex(c => c.dedupeKey === normalizedInput.dedupeKey && !c.archived)
+      }
+      if (idx < 0 && normalizedInput.sessionId) {
+        idx = cards.findIndex(c => c.sessionId === normalizedInput.sessionId && !c.archived)
+      }
       if (idx >= 0) {
-        saved = { ...cards[idx], ...card, id: cards[idx].id, updatedAt: now, unread: true }
+        saved = normalizeCard({
+          ...cards[idx],
+          ...normalizedInput,
+          id: cards[idx].id,
+          updatedAt: now,
+          unread: true,
+          archived: false,
+          snoozedUntil: null,
+        })
         cards[idx] = saved
       } else {
-        saved = { id: card.id || randomUUID(), createdAt: now, updatedAt: now, unread: true, archived: false, ...card }
+        saved = normalizeCard({
+          id: normalizedInput.id || randomUUID(),
+          createdAt: now,
+          updatedAt: now,
+          unread: true,
+          archived: false,
+          snoozedUntil: null,
+          ...normalizedInput,
+        })
         cards.unshift(saved)
       }
       return { cards: cards.slice(0, MAX_CARDS) }
     })
-    onUpdate({ action: 'upsert', card: saved, unread: unreadCount() })
+    emitUpdate('upsert', { card: saved })
     return saved
   }
 
-  async function recordTurnEnd(sessionId, finalText) {
+  async function recordTurnEnd(sessionId, finalText, { isForeground = false } = {}) {
     const text = String(finalText || '').trim()
     if (!text) return null
     const chat = chatsState.read()[sessionId]
     const title = chat?.title || sessionId.slice(0, 8)
     const edited = await llm.summarizeForInbox({ title, text, kind: 'chat' })
     const apStatus = chat?.autopilot?.status
-    const needsYou = edited.needsYou || apStatus === 'blocked' || apStatus === 'done'
+    const needsYou = Boolean(edited.needsYou || apStatus === 'blocked' || apStatus === 'done')
+    if (isForeground && !needsYou) return null
     return upsertCard({
       kind: needsYou ? 'needs_you' : 'update',
+      source: 'chat',
       sessionId,
       agent: chat?.agent || 'claude',
       chatTitle: title,
@@ -61,17 +194,34 @@ export function createInboxService({ file, llm, chatsState, sendToChat, createCh
     })
   }
 
-  async function addDigest({ title, summary, rawText = '', sessionId = null, links = [], kind = 'digest' }) {
+  async function addDigest({
+    title,
+    summary,
+    rawText = '',
+    sessionId = null,
+    links = [],
+    kind = 'digest',
+    source = null,
+    question = null,
+    dedupeKey = null,
+    chatTitle = null,
+    meta = null,
+  }) {
     const edited = rawText ? await llm.summarizeForInbox({ title, text: rawText, kind }) : null
+    const resolvedHeadline = edited?.headline || title || 'Update'
+    const resolvedTitle = chatTitle || title || 'Digest'
     return upsertCard({
       kind,
+      source: source || inferCardSource({ sessionId, headline: resolvedHeadline, chatTitle: resolvedTitle, summary: edited?.summary || summary || '' }),
       sessionId,
-      chatTitle: title || 'Digest',
-      headline: edited?.headline || title || 'Update',
+      chatTitle: resolvedTitle,
+      headline: resolvedHeadline,
       summary: edited?.summary || summary || '',
-      question: edited?.question || null,
+      question: question ?? edited?.question ?? null,
       rawText: rawText.slice(0, 8000),
       links,
+      dedupeKey: dedupeKey || null,
+      meta: meta || undefined,
       gateway: edited?.gateway || null,
     })
   }
@@ -93,37 +243,117 @@ export function createInboxService({ file, llm, chatsState, sendToChat, createCh
       targetSessionId = created.id
     }
 
+    const now = nowFn()
     let updated
     state.update(doc => ({
       cards: doc.cards.map(c => {
         if (c.id !== cardId) return c
-        updated = {
+        updated = normalizeCard({
           ...c,
           sessionId: targetSessionId,
           unread: false,
-          lastReply: { text: clean, at: Date.now() },
-          updatedAt: Date.now(),
-        }
+          archived: true,
+          snoozedUntil: null,
+          lastReply: { text: clean, at: now },
+          updatedAt: now,
+        })
         return updated
       }),
     }))
-    onUpdate({ action: 'reply', card: updated, unread: unreadCount() })
+    emitUpdate('reply', { card: updated })
     return { ok: true, sessionId: targetSessionId, card: updated }
   }
 
-  function mark(cardId, patch) {
+  function applyPatch(card, patch) {
+    const next = { ...card }
+    if (typeof patch.unread === 'boolean') next.unread = patch.unread
+    if (typeof patch.archived === 'boolean') {
+      next.archived = patch.archived
+      if (patch.archived) {
+        next.unread = false
+        next.snoozedUntil = null
+      }
+    }
+    if (patch.snoozedUntil === null) {
+      next.snoozedUntil = null
+    } else if (typeof patch.snoozedUntil === 'number' && Number.isFinite(patch.snoozedUntil)) {
+      next.snoozedUntil = patch.snoozedUntil
+      next.archived = false
+      next.unread = false
+    }
+    return normalizeCard(next)
+  }
+
+  function mark(cardId, patch = {}) {
     let updated = null
     state.update(doc => ({
       cards: doc.cards.map(c => {
         if (c.id !== cardId) return c
-        updated = { ...c, ...patch }
+        updated = applyPatch(c, patch)
         return updated
       }),
     }))
     if (!updated) throw httpError(404, 'inbox card not found')
-    onUpdate({ action: 'mark', card: updated, unread: unreadCount() })
+    emitUpdate('mark', { card: updated })
     return updated
   }
 
-  return { list, unreadCount, recordTurnEnd, addDigest, reply, mark }
+  function clearForSession(sessionId) {
+    if (!sessionId) return { ok: true, cleared: 0, ids: [] }
+    const ids = []
+    state.update(doc => ({
+      cards: doc.cards.map(c => {
+        if (!c.archived && c.sessionId === sessionId) {
+          ids.push(c.id)
+          return normalizeCard({ ...c, archived: true, unread: false, snoozedUntil: null })
+        }
+        return c
+      }),
+    }))
+    if (ids.length) emitUpdate('clear_session', { sessionId, ids })
+    return { ok: true, cleared: ids.length, ids }
+  }
+
+  function bulkMark({ ids = null, scope = null, olderThanHours = 72, source = null, patch = { archived: true } } = {}) {
+    const now = nowFn()
+    const idSet = Array.isArray(ids) ? new Set(ids.map(String)) : null
+    const cutoff = now - Math.max(1, Number(olderThanHours) || 72) * 3600_000
+    const affected = []
+
+    const matches = (raw) => {
+      const c = normalizeCard(raw)
+      if (idSet) return idSet.has(c.id)
+      if (c.archived || isSnoozed(c, now)) return false
+      if (scope === 'updates') return c.kind !== 'needs_you'
+      if (scope === 'older_than') return (c.updatedAt || c.createdAt || 0) < cutoff
+      if (scope === 'source' && source) return c.source === source
+      if (scope === 'all_active') return true
+      return false
+    }
+
+    state.update(doc => ({
+      cards: doc.cards.map(c => {
+        if (!matches(c)) return c
+        affected.push(c.id)
+        return applyPatch(c, patch)
+      }),
+    }))
+    if (affected.length) emitUpdate('bulk', { ids: affected, scope })
+    const c = computeCounts(state.read().cards, now)
+    return { ok: true, count: affected.length, ids: affected, unread: c.unread, actionCount: c.action, counts: c }
+  }
+
+  return {
+    list,
+    counts,
+    unreadCount,
+    actionCount,
+    pruneStale,
+    recordTurnEnd,
+    addDigest,
+    reply,
+    mark,
+    clearForSession,
+    bulkMark,
+  }
 }
