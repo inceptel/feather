@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
 import { deleteFile, fetchDiff, fetchFiles, type ChatMessage } from '../api'
 import { fileKind, pageUrl } from '../lib/path'
 import { extractFilePath } from '../lib/tools'
@@ -150,16 +150,40 @@ export function FilesView(props: {
 
 export function DiffTab(props: { sessionId: string }) {
   const [data, setData] = createSignal<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string } | null>(null)
-  async function load() { setData(await fetchDiff(props.sessionId)) }
-  createEffect(() => { props.sessionId; void load() })
+  const [error, setError] = createSignal('')
+  let loadGen = 0
+  let loadAbort: AbortController | null = null
+
+  async function load(sid = props.sessionId, reset = false) {
+    const myGen = ++loadGen
+    loadAbort?.abort()
+    const ac = new AbortController()
+    loadAbort = ac
+    if (reset) { setData(null); setError('') }
+    try {
+      const res = await fetchDiff(sid, { signal: ac.signal })
+      if (myGen !== loadGen || ac.signal.aborted) return
+      setData(res)
+      setError('')
+    } catch (e: any) {
+      if (myGen !== loadGen || ac.signal.aborted) return
+      setError(e?.message || 'Could not load diff')
+    }
+  }
+  createEffect(() => {
+    const sid = props.sessionId
+    void load(sid, true)
+    onCleanup(() => { loadAbort?.abort() })
+  })
 
   return (
     <div class="scroll-body">
       <div class="page-wrap">
         <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
           <strong style={{ flex: '1' }}>Workspace Git Diff</strong>
-          <button class="btn" onClick={() => load()}>Refresh</button>
+          <button class="btn" onClick={() => void load()}>Refresh</button>
         </div>
+        <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
         <Show when={data()?.isGit} fallback={<div class="card" style={{ color: 'var(--text-muted)' }}>This chat's workspace folder is not a Git repository.</div>}>
           <div class="card">
             <strong>Changed files ({data()!.files.length})</strong>

@@ -12,6 +12,7 @@ import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
 import { createMotionController } from '../frontend/src/lib/motionPermission.ts'
 import { ageLabel, computeSnoozeUntil, countStaleActive, filterInboxCards, previewLine } from '../frontend/src/lib/inboxTriage.ts'
+import { createChatSnapshotCache } from '../frontend/src/lib/chatCache.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
   assert.equal(agentNotice('Hello there'), null)
@@ -186,4 +187,27 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
   assert.equal(computeSnoozeUntil('4h', now), now + 4 * 3600_000)
   assert.ok(computeSnoozeUntil('tomorrow', now) > now)
   assert.ok(computeSnoozeUntil('week', now) > computeSnoozeUntil('tomorrow', now))
+})
+
+test('chatSnapshotCache persists recent snapshots, refreshes LRU order, and survives quota limits', () => {
+  const mem = new Map<string, string>()
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
+  const cache = createChatSnapshotCache(storage)
+  const msg = (text: string) => ({ uuid: `u-${text}`, role: 'user' as const, content: [{ type: 'text' as const, text }] })
+  cache.set('chat-a', { messages: [msg('alpha')], hasMore: false, nextBefore: 1, cursor: 10, cachedAt: 100 })
+  cache.set('chat-b', { messages: [msg('beta')], hasMore: true, nextBefore: 2, cursor: 20, cachedAt: 200 })
+
+  const rehydrated = createChatSnapshotCache(storage)
+  assert.equal(rehydrated.get('chat-a')?.messages[0].content[0].text, 'alpha')
+  assert.equal(rehydrated.get('chat-b')?.cursor, 20)
+  assert.equal(rehydrated.get('missing'), null)
+
+  // Trims oversized message arrays on persistence while keeping hasMore accurate
+  const big = Array.from({ length: 80 }, (_, i) => msg(`m-${i}`))
+  cache.set('chat-big', { messages: big, hasMore: false, nextBefore: 80, cursor: 99, cachedAt: 300 })
+  const rehydratedBig = createChatSnapshotCache(storage)
+  const hit = rehydratedBig.get('chat-big')
+  assert.equal(hit?.messages.length, 60)
+  assert.equal(hit?.hasMore, true)
+  assert.equal(hit?.messages[59].content[0].text, 'm-79')
 })

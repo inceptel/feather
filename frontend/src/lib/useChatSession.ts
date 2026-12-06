@@ -1,8 +1,11 @@
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 'solid-js'
 import { fetchMessages, sendMessage, type ChatMessage } from '../api'
+import { chatSnapshotCache } from './chatCache'
 import { mergeSnapshotWithPending, reconcileIncomingMessage } from './delivery'
 import { subscribeSessionStream, type StreamStatus } from './chatStream'
 import { toolIntentTransition } from './toolIntentStatus'
+
+const SNAPSHOT_TIMEOUT_MS = 15_000
 
 export function createChatSession(opts: {
   currentChatId: Accessor<string | null>
@@ -13,7 +16,10 @@ export function createChatSession(opts: {
   const [messages, setMessages] = createSignal<ChatMessage[]>([])
   const [hasMore, setHasMore] = createSignal(false)
   const [nextBefore, setNextBefore] = createSignal(0)
+  const [loading, setLoading] = createSignal(false)
   const [loadingMore, setLoadingMore] = createSignal(false)
+  const [loadError, setLoadError] = createSignal<string | null>(null)
+  const [showingCached, setShowingCached] = createSignal(false)
   const [liveStream, setLiveStream] = createSignal('')
   const [working, setWorking] = createSignal(false)
   const [activeIntent, setActiveIntent] = createSignal<string | null>(null)
@@ -21,39 +27,168 @@ export function createChatSession(opts: {
 
   let selectionGen = 0
   let liveArrivals = 0
-  const optimisticOwner = new Map<string, string>() // optimistic bubble uuid -> chat id
+  let retryActiveChat: ((force?: boolean) => void) | null = null
+  const pendingByChat = new Map<string, ChatMessage[]>()
+
+  function getPending(chatId: string): ChatMessage[] {
+    return pendingByChat.get(chatId) || []
+  }
+
+  function addPending(chatId: string, msg: ChatMessage) {
+    pendingByChat.set(chatId, [...getPending(chatId), msg])
+  }
+
+  function dropPending(chatId: string, uuid: string) {
+    const next = getPending(chatId).filter(m => m.uuid !== uuid)
+    if (next.length) pendingByChat.set(chatId, next)
+    else pendingByChat.delete(chatId)
+  }
+
+  function syncPendingFromMessages(chatId: string, list: ChatMessage[]) {
+    const stillPending = list.filter(m => m.uuid?.startsWith('opt-'))
+    if (stillPending.length) pendingByChat.set(chatId, stillPending)
+    else pendingByChat.delete(chatId)
+  }
 
   // Subscribe to SSE BEFORE loading snapshot so zero live events are dropped during load.
   createEffect(() => {
     const id = opts.currentChatId()
     const myGen = ++selectionGen
     liveArrivals = 0
+    retryActiveChat = null
     opts.onResetMenu?.()
     if (!id) {
-      setMessages([]); setLiveStream(''); setWorking(false); setActiveIntent(null); setStreamStatus('connected')
+      setMessages([]); setHasMore(false); setNextBefore(0); setLoading(false); setLoadingMore(false)
+      setLoadError(null); setShowingCached(false); setLiveStream(''); setWorking(false); setActiveIntent(null)
+      setStreamStatus('connected')
       return
     }
 
+    // Immediately switch view away from the previous chat: show cached snapshot if we have it,
+    // otherwise clear messages right away so stale contents from the previous chat never linger.
+    const cached = chatSnapshotCache.get(id)
+    const pending = getPending(id)
     setLiveStream('')
+    setLoadError(null)
+    setLoadingMore(false)
+    setWorking(pending.length > 0)
+    setActiveIntent(null)
     setStreamStatus('connected')
+    if (cached) {
+      setMessages(mergeSnapshotWithPending(cached.messages, pending))
+      setHasMore(cached.hasMore)
+      setNextBefore(cached.nextBefore)
+      setLoading(false)
+      setShowingCached(true)
+    } else {
+      setMessages(pending)
+      setHasMore(false)
+      setNextBefore(0)
+      setLoading(true)
+      setShowingCached(false)
+    }
+
     let snapshotReady = false
-    let snapshotCursor = 0
+    let snapshotCursor = cached?.cursor || 0
+    let snapshotAbort: AbortController | null = null
+    let inFlight = false
     const buffered: Array<{ kind: 'msg'; msg: ChatMessage; cursor: number } | { kind: 'turn_end'; cursor: number }> = []
+
+    function persistCurrent(cursorVal: number) {
+      const current = untrack(messages).filter(m => !m.uuid?.startsWith('opt-'))
+      chatSnapshotCache.set(id!, {
+        messages: current,
+        hasMore: untrack(hasMore),
+        nextBefore: untrack(nextBefore),
+        cursor: cursorVal,
+        cachedAt: Date.now(),
+      })
+    }
 
     function applyLiveMessage(msg: ChatMessage, cursor: number) {
       if (snapshotReady && cursor > 0 && cursor <= snapshotCursor) return
       setLiveStream('')
       liveArrivals++
-      setMessages(prev => reconcileIncomingMessage(prev, msg))
+      setMessages(prev => {
+        const next = reconcileIncomingMessage(prev, msg)
+        syncPendingFromMessages(id!, next)
+        return next
+      })
       const next = toolIntentTransition({ status: activeIntent() || '', working: working() }, msg)
       setWorking(next.working)
       setActiveIntent(next.status || null)
+      if (cursor > snapshotCursor) snapshotCursor = cursor
+      persistCurrent(snapshotCursor)
     }
 
     function applyTurnEnd(cursor: number) {
       if (snapshotReady && cursor > 0 && cursor <= snapshotCursor) return
       setWorking(false)
       setActiveIntent(null)
+    }
+
+    async function loadSnapshot(force = false) {
+      if (myGen !== selectionGen) return
+      if (inFlight && !force) return
+      snapshotAbort?.abort()
+      const ac = new AbortController()
+      snapshotAbort = ac
+      inFlight = true
+      let timedOut = false
+      const timer = setTimeout(() => { timedOut = true; ac.abort() }, SNAPSHOT_TIMEOUT_MS)
+
+      if (!untrack(messages).length) setLoading(true)
+      setLoadError(null)
+      try {
+        const res = await fetchMessages(id!, 120, 0, { signal: ac.signal })
+        let acc = res.messages
+        let before = res.nextBefore
+        let more = res.hasMore
+        const hasRealUser = (list: ChatMessage[]) =>
+          list.some(m => m.role === 'user' && (m.content || []).some(b => b.type === 'text' && b.text?.trim()))
+        for (let pages = 0; pages < 3 && more && !hasRealUser(acc); pages++) {
+          const older = await fetchMessages(id!, 120, before, { signal: ac.signal })
+          acc = [...older.messages, ...acc]
+          before = older.nextBefore
+          more = older.hasMore
+        }
+        if (myGen !== selectionGen || ac.signal.aborted) return
+        snapshotCursor = res.cursor
+        sub.setCursor(res.cursor)
+        const normalized = acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m)
+        const merged = mergeSnapshotWithPending(normalized, getPending(id!))
+        syncPendingFromMessages(id!, merged)
+        setMessages(merged)
+        setHasMore(more)
+        setNextBefore(before)
+        setWorking(Boolean(res.working) || getPending(id!).length > 0)
+        setActiveIntent(res.activeToolIntent || null)
+        setLoading(false)
+        setLoadError(null)
+        setShowingCached(false)
+        snapshotReady = true
+        chatSnapshotCache.set(id!, {
+          messages: normalized,
+          hasMore: more,
+          nextBefore: before,
+          cursor: res.cursor,
+          cachedAt: Date.now(),
+        })
+        for (const ev of buffered) {
+          if (ev.kind === 'msg') applyLiveMessage(ev.msg, ev.cursor)
+          else applyTurnEnd(ev.cursor)
+        }
+        buffered.length = 0
+      } catch (err: any) {
+        if (myGen !== selectionGen) return
+        if (ac.signal.aborted && !timedOut) return
+        console.warn('[chat] snapshot load failed:', id, err)
+        setLoading(false)
+        setLoadError(timedOut ? 'Timed out loading chat — check connection' : (err?.message || 'Could not load chat messages'))
+      } finally {
+        clearTimeout(timer)
+        if (snapshotAbort === ac) { snapshotAbort = null; inFlight = false }
+      }
     }
 
     const sub = subscribeSessionStream(id, null, {
@@ -74,59 +209,54 @@ export function createChatSession(opts: {
       },
       onFrontUpdated: () => { if (myGen === selectionGen) opts.onFrontUpdated() },
       onAutopilot: () => { if (myGen === selectionGen) opts.onSessionsChanged() },
-      onStatus: st => { if (myGen === selectionGen) setStreamStatus(st) },
-      onReconnected: () => { if (myGen === selectionGen) opts.onSessionsChanged() },
+      onStatus: st => {
+        if (myGen !== selectionGen) return
+        setStreamStatus(st)
+        if (st === 'connected' && (!snapshotReady || untrack(loadError) || untrack(showingCached))) {
+          void loadSnapshot(false)
+        }
+      },
+      onReconnected: () => {
+        if (myGen !== selectionGen) return
+        opts.onSessionsChanged()
+        void loadSnapshot(false)
+      },
     })
 
-    // Load snapshot + auto-anchor past tool-only tails (up to 4 pages / 480 msgs)
-    void (async () => {
-      try {
-        const res = await fetchMessages(id, 120, 0)
-        let acc = res.messages
-        let before = res.nextBefore
-        let more = res.hasMore
-        const hasRealUser = (list: ChatMessage[]) => list.some(m => m.role === 'user' && (m.content || []).some(b => b.type === 'text' && b.text?.trim()))
-        for (let pages = 0; pages < 3 && more && !hasRealUser(acc); pages++) {
-          const older = await fetchMessages(id, 120, before)
-          acc = [...older.messages, ...acc]
-          before = older.nextBefore
-          more = older.hasMore
-        }
-        if (myGen !== selectionGen) return
-        snapshotCursor = res.cursor
-        sub.setCursor(res.cursor)
-        const pending = untrack(messages).filter(m => optimisticOwner.get(m.uuid || '') === id)
-        setMessages(mergeSnapshotWithPending(acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m), pending))
-        setHasMore(more)
-        setNextBefore(before)
-        setWorking(Boolean(res.working) || pending.length > 0)
-        setActiveIntent(res.activeToolIntent || null)
-        snapshotReady = true
-        for (const ev of buffered) {
-          if (ev.kind === 'msg') applyLiveMessage(ev.msg, ev.cursor)
-          else applyTurnEnd(ev.cursor)
-        }
-        buffered.length = 0
-      } catch (err) {
-        console.warn('[chat] snapshot load failed:', err)
-      }
-    })()
+    retryActiveChat = (force = true) => { void loadSnapshot(force) }
+    void loadSnapshot(true)
 
-    onCleanup(() => sub.close())
+    const onRecover = () => {
+      if (myGen !== selectionGen || document.hidden) return
+      if (!snapshotReady || untrack(loadError) || untrack(showingCached)) void loadSnapshot(false)
+    }
+    window.addEventListener('online', onRecover)
+    document.addEventListener('visibilitychange', onRecover)
+
+    onCleanup(() => {
+      snapshotAbort?.abort()
+      sub.close()
+      window.removeEventListener('online', onRecover)
+      document.removeEventListener('visibilitychange', onRecover)
+    })
   })
 
   async function handleSend(targetId: string, text: string, messageId: string) {
     if (!targetId) return
     const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const optMsg: ChatMessage = {
+      uuid: tempId, role: 'user', timestamp: new Date().toISOString(),
+      content: [{ type: 'text', text }], delivery: 'sent',
+    }
+    addPending(targetId, optMsg)
     if (opts.currentChatId() === targetId) {
-      optimisticOwner.set(tempId, targetId)
-      setMessages(prev => [...prev, { uuid: tempId, role: 'user', timestamp: new Date().toISOString(), content: [{ type: 'text', text }], delivery: 'sent' }])
+      setMessages(prev => [...prev, optMsg])
       setWorking(true)
     }
     try {
       await sendMessage(targetId, text, messageId)
     } catch (err) {
-      optimisticOwner.delete(tempId)
+      dropPending(targetId, tempId)
       if (opts.currentChatId() === targetId) {
         setMessages(prev => prev.filter(m => m.uuid !== tempId))
         setWorking(false)
@@ -160,8 +290,12 @@ export function createChatSession(opts: {
     setActiveIntent(null)
   }
 
+  function retry() {
+    retryActiveChat?.(true)
+  }
+
   return {
-    messages, hasMore, loadingMore, liveStream, working, activeIntent, streamStatus,
-    handleSend, handleLoadMore, clearWorking,
+    messages, hasMore, loading, loadingMore, loadError, showingCached, liveStream, working, activeIntent, streamStatus,
+    handleSend, handleLoadMore, clearWorking, retry,
   }
 }

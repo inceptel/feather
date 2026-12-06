@@ -72,6 +72,7 @@ export function MessageView(props: {
   cwd?: string
   messages: ChatMessage[]
   hasMore: boolean
+  loading?: boolean
   loadingMore: boolean
   onLoadMore: () => void
   onOpenFile: (path: string, line?: number) => void
@@ -165,16 +166,11 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
-    const sid = props.sessionId
-    const count = props.messages.length
-    const streamLen = (props.liveStreamText || '').length
+    const sid = props.sessionId, list = props.messages, count = list.length, streamLen = (props.liveStreamText || '').length
     queueMicrotask(() => {
       if (scrollRef) enhanceMarkdownDom(scrollRef, (html, trigger) => setExpandedTable({ html, trigger }))
       if (sid !== lastSession) {
-        lastSession = sid
-        lastCount = count
-        openActivity.clear()
-        scrollToBottom(false)
+        lastSession = sid; lastCount = count; openActivity.clear(); setNearBottom(true); setUnseen(0); scrollToBottom(false)
         return
       }
       const delta = count - lastCount
@@ -262,7 +258,7 @@ export function MessageView(props: {
             </button>
           </Show>
 
-          <For each={timeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>Send a message to start the conversation.</div>}>{(item) => {
+          <For each={timeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : 'Send a message to start the conversation.'}</div>}>{(item) => {
             if (item.kind === 'activity') {
               return (
                 <ActivityGroup

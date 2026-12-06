@@ -19,26 +19,45 @@ export function SidecarTab(props: {
   const [msgText, setMsgText] = createSignal('')
   const [error, setError] = createSignal('')
 
+  let groupLoadGen = 0
+  let threadLoadGen = 0
   const myGroups = () => groups().filter(g => g.members.some(m => m.sessionId === props.sessionId))
   const currentGroup = () => myGroups().find(g => g.id === activeId()) || myGroups()[0] || null
 
-  async function loadGroups() {
+  async function loadGroups(sid = props.sessionId) {
+    const myGen = ++groupLoadGen
     try {
       const res = await fetchSidecars()
+      if (myGen !== groupLoadGen || props.sessionId !== sid) return
       setGroups(res.groups)
-      const mine = res.groups.filter(g => g.members.some(m => m.sessionId === props.sessionId))
+      setError('')
+      const mine = res.groups.filter(g => g.members.some(m => m.sessionId === sid))
       if (mine.length && (!activeId() || !mine.some(g => g.id === activeId()))) setActiveId(mine[0].id)
-    } catch (e: any) { setError(e?.message || 'Failed to load sidecars') }
+    } catch (e: any) {
+      if (myGen !== groupLoadGen) return
+      setError(e?.message || 'Failed to load sidecars')
+    }
   }
 
-  createEffect(() => { props.sessionId; void loadGroups() })
+  createEffect(() => {
+    const sid = props.sessionId
+    setActiveId(null)
+    setThread([])
+    setError('')
+    void loadGroups(sid)
+  })
 
   createEffect(() => {
     const g = currentGroup()
+    const myGen = ++threadLoadGen
     if (!g) { setThread([]); return }
-    void fetchSidecar(g.id).then(r => setThread(r.thread)).catch(() => {})
+    setThread([])
+    void fetchSidecar(g.id).then(r => { if (myGen === threadLoadGen) setThread(r.thread) }).catch(e => {
+      if (myGen === threadLoadGen) setError(e?.message || 'Failed to load sidecar thread')
+    })
     const es = new EventSource(apiUrl(`/api/sidecar/${g.id}/stream`))
     es.addEventListener('message', (ev: MessageEvent) => {
+      if (myGen !== threadLoadGen) return
       try {
         const m = JSON.parse(ev.data)
         setThread(prev => prev.some(x => x.seq === m.seq) ? prev : [...prev, m])

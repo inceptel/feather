@@ -10,7 +10,7 @@ import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
 import { createTypeAhead, isEditableFocused } from './lib/typeAhead'
 import { Sidebar, type RouteView } from './components/Sidebar'
-import { ChatHeader } from './components/ChatHeader'
+import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
@@ -57,15 +57,15 @@ export default function App() {
   const currentSession = () => sessions().find(s => s.id === currentChatId()) || null
 
   function navigate(next: RouteView) {
+    const sameChat = next.kind === 'chat' && route().kind === 'chat' && next.id === currentChatId()
     setRouteSignal(next)
+    if (sameChat && (chat.loadError() || chat.showingCached())) chat.retry()
     const desired = hashForRoute(next)
     if (window.location.hash !== desired) window.location.hash = desired || '#'
   }
 
-  const askConfirm = (title: string, message?: string) =>
-    new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
-  const askPrompt = (title: string, placeholder = '', initialValue = '') =>
-    new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
+  const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
+  const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
   async function refreshSessions(q = searchQuery(), includeArch = showArchived()) {
     searchAbort?.abort()
@@ -86,8 +86,7 @@ export default function App() {
     onResetMenu: () => setMenuOpen(false),
   })
 
-  const checkBuildVersion = () =>
-    checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
+  const checkBuildVersion = () => checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
 
   createEffect(() => { document.title = pageTitle(currentSession()?.title) })
   createEffect(() => { const cid = currentChatId(); if (cid) void clearInboxForChat(cid).catch(() => {}) })
@@ -101,18 +100,17 @@ export default function App() {
   })
 
   onMount(async () => {
-    const onHash = () => setRouteSignal(routeFromHash(window.location.hash))
+    const onHash = () => {
+      const parsed = routeFromHash(window.location.hash), cur = route()
+      if (parsed.kind === 'chat' && cur.kind === 'chat' && parsed.id === cur.id) return
+      setRouteSignal(parsed)
+    }
     window.addEventListener('hashchange', onHash)
     const [ag, pl, ql, ib] = await Promise.all([
-      fetchAgents().catch(() => ({ agents: [], defaultAgent: 'agy' })),
-      fetchPins().catch(() => ({})),
-      fetchQuickLinks().catch(() => []),
-      fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
+      fetchAgents().catch(() => ({ agents: [], defaultAgent: 'agy' })), fetchPins().catch(() => ({})),
+      fetchQuickLinks().catch(() => []), fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
     ])
-    setAgents(ag.agents)
-    setPins(pl)
-    setQuickLinks(ql)
-    setInboxUnread(ib.actionCount ?? ib.unread)
+    setAgents(ag.agents); setPins(pl); setQuickLinks(ql); setInboxUnread(ib.actionCount ?? ib.unread)
     await refreshSessions('')
 
     // Idle-prefetch Terminal WASM bundle
@@ -120,6 +118,7 @@ export default function App() {
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
     const onVis = () => { if (!document.hidden) { void refreshSessions(); void checkBuildVersion() } }
+    const onOnline = () => { void refreshSessions(); void checkBuildVersion() }
     const onGlobalKey = (e: KeyboardEvent) => {
       if (modalSpec() || preview()) return
       if (e.key === 'Escape') {
@@ -154,6 +153,7 @@ export default function App() {
     }
 
     document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('online', onOnline)
     window.addEventListener('keydown', onGlobalKey)
     window.addEventListener('touchstart', onTouchStart, { passive: true })
     window.addEventListener('touchend', onTouchEnd, { passive: true })
@@ -167,14 +167,10 @@ export default function App() {
     es.addEventListener('sessions_changed', () => void refreshSessions())
 
     onCleanup(() => {
-      window.removeEventListener('hashchange', onHash)
-      document.removeEventListener('visibilitychange', onVis)
-      window.removeEventListener('keydown', onGlobalKey)
-      window.removeEventListener('touchstart', onTouchStart)
-      window.removeEventListener('touchend', onTouchEnd)
-      clearInterval(pollSessions)
-      clearInterval(pollHealth)
-      es.close()
+      window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('online', onOnline); window.removeEventListener('keydown', onGlobalKey)
+      window.removeEventListener('touchstart', onTouchStart); window.removeEventListener('touchend', onTouchEnd)
+      clearInterval(pollSessions); clearInterval(pollHealth); es.close()
     })
   })
 
@@ -294,9 +290,13 @@ export default function App() {
           }}
         />
 
-        <Show when={route().kind === 'chat' && chat.streamStatus() === 'reconnecting'}>
-          <div class="reconnect-banner">Reconnecting to chat stream…</div>
-        </Show>
+        <ChatStatusBanners
+          visible={route().kind === 'chat'}
+          reconnecting={chat.streamStatus() === 'reconnecting'}
+          loadError={chat.loadError()}
+          showingCached={chat.showingCached()}
+          onRetry={chat.retry}
+        />
 
         <Show when={route().kind === 'chat'}>
           <div class="pill-tabs">
@@ -353,6 +353,7 @@ export default function App() {
                 cwd={currentSession()?.cwd}
                 messages={chat.messages()}
                 hasMore={chat.hasMore()}
+                loading={chat.loading()}
                 loadingMore={chat.loadingMore()}
                 onLoadMore={chat.handleLoadMore}
                 onOpenFile={(p, line) => setPreview({ path: p, line })}

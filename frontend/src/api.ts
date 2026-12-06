@@ -185,8 +185,8 @@ export const fetchSessions = (q = '', limit = 300, { includeArchived = false, si
   )
 export const createChat = (body: { agent?: string; name?: string; title?: string; cwd?: string; prompt?: string; model?: string; requestId?: string }) =>
   post<{ id: string; cwd: string; agent: string; title: string; fromPool?: boolean }>('/api/chats', body)
-export const fetchMessages = (id: string, limit = 120, before = 0) =>
-  req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?limit=${limit}&before=${before}`)
+export const fetchMessages = (id: string, limit = 120, before = 0, opts?: { signal?: AbortSignal }) =>
+  req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?limit=${limit}&before=${before}`, { signal: opts?.signal })
 export const sendMessage = (id: string, text: string, messageId?: string) =>
   post<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/send`, { text }, messageId ? { 'X-Feather-Message-ID': messageId } : undefined)
 export const resumeChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/resume`)
@@ -199,10 +199,12 @@ export const setAutopilot = (id: string, enabled: boolean, objective?: string) =
 export const sendKeys = (id: string, keys: string[]) => post(`/api/sessions/${encodeURIComponent(id)}/keys`, { keys })
 export const fetchScreenText = (id: string, lines = 2000) =>
   req<{ text: string }>(`/api/sessions/${encodeURIComponent(id)}/screen?lines=${lines}`)
-export const fetchDiff = (id: string) => req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${encodeURIComponent(id)}/diff`)
+export const fetchDiff = (id: string, opts?: { signal?: AbortSignal }) =>
+  req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${encodeURIComponent(id)}/diff`, { signal: opts?.signal })
 
 // Links & Front Page
-export const fetchChatLinks = (id: string) => req<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links`)
+export const fetchChatLinks = (id: string, opts?: { signal?: AbortSignal }) =>
+  req<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links`, { signal: opts?.signal })
 export const addChatLink = (id: string, body: { label?: string; target: string; front?: boolean }) =>
   post<{ links: ChatLink[] }>(`/api/chats/${encodeURIComponent(id)}/links/add`, body)
 export const removeChatLink = (id: string, target: string) =>

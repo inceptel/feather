@@ -14,8 +14,9 @@ function loadPlaywright() {
   throw new Error('playwright module not found; install playwright or set NODE_PATH')
 }
 
-function seedAgyConversation(homeDir, stateDir, projectsDir, sid) {
-  const agyUuid = '88888888-8888-4888-8888-888888888888'
+function seedAgyConversation(homeDir, stateDir, projectsDir, sid, opts = {}) {
+  const agyUuid = opts.agyUuid || '88888888-8888-4888-8888-888888888888'
+  const title = opts.title || 'E2E Demo Chat'
   const logDir = path.join(homeDir, '.gemini', 'antigravity-cli', 'brain', agyUuid, '.system_generated', 'logs')
   fs.mkdirSync(logDir, { recursive: true })
   fs.mkdirSync(stateDir, { recursive: true })
@@ -23,11 +24,12 @@ function seedAgyConversation(homeDir, stateDir, projectsDir, sid) {
   fs.mkdirSync(path.dirname(readmePath), { recursive: true })
   fs.writeFileSync(readmePath, '# Demo\nHello from E2E\n')
 
-  fs.writeFileSync(path.join(stateDir, 'chats.json'), JSON.stringify({
-    [sid]: { agent: 'agy', externalId: agyUuid, cwd: path.join(projectsDir, 'demo'), title: 'E2E Demo Chat', createdAt: '2026-11-29T12:00:00Z' },
-  }, null, 2))
+  const chatsPath = path.join(stateDir, 'chats.json')
+  const existing = fs.existsSync(chatsPath) ? JSON.parse(fs.readFileSync(chatsPath, 'utf8')) : {}
+  existing[sid] = { agent: 'agy', externalId: agyUuid, cwd: path.join(projectsDir, 'demo'), title, createdAt: opts.createdAt || '2026-11-29T12:00:00Z' }
+  fs.writeFileSync(chatsPath, JSON.stringify(existing, null, 2))
 
-  const lines = [
+  const lines = opts.lines || [
     { step_index: 1, type: 'USER_INPUT', created_at: '2026-11-29T12:00:00Z', content: '<USER_REQUEST>\nRun checks and summarize\n</USER_REQUEST>' },
     {
       step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-11-29T12:00:01Z', content: '',
@@ -72,7 +74,17 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
   const stateDir = path.join(root, 'state')
   const projectsDir = path.join(root, 'projects')
   const sid = '99999999-9999-4999-8999-999999999999'
+  const sid2 = '77777777-7777-4777-8777-777777777777'
   seedAgyConversation(root, stateDir, projectsDir, sid)
+  seedAgyConversation(root, stateDir, projectsDir, sid2, {
+    agyUuid: '66666666-6666-4666-8666-666666666666',
+    title: 'Second Chat Beta',
+    createdAt: '2026-11-29T12:05:00Z',
+    lines: [
+      { step_index: 1, type: 'USER_INPUT', created_at: '2026-11-29T12:05:00Z', content: '<USER_REQUEST>\nHello from beta chat\n</USER_REQUEST>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-11-29T12:05:01Z', tool_calls: [], content: 'UNIQUE_BETA_REPLY_98765' },
+    ],
+  })
 
   const instance = createFeatherServer({
     ...process.env, HOST: '127.0.0.1', PORT: '0', HOME: root,
@@ -93,7 +105,12 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     const page = await desktop.newPage()
     page.setDefaultTimeout(5000)
     const desktopErrors = []
-    page.on('console', m => { if (m.type() === 'error') desktopErrors.push(m.text()) })
+    let expectNetworkError = false
+    page.on('console', m => {
+      if (m.type() !== 'error') return
+      if (expectNetworkError && /net::ERR_FAILED/.test(m.text())) return
+      desktopErrors.push(m.text())
+    })
     page.on('pageerror', err => desktopErrors.push(String(err)))
 
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
@@ -173,6 +190,34 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     assert.equal(await page.locator('.composer-input').inputValue(), 'STARTUP_DRAFT_12345_MORE')
     await page.locator('.composer-input').fill('')
     await page.unroute('**/api/chats')
+
+    // Regression: switching chats clears stale previous-chat messages immediately, shows error + Retry on failure, and recovers + caches
+    await page.locator('.sidebar .chat-row', { hasText: 'E2E Demo Chat' }).click()
+    await page.locator('.chat-column', { hasText: 'Done and verified.' }).waitFor({ timeout: 5000 })
+    let failBeta = true
+    expectNetworkError = true
+    await page.route(`**/api/sessions/${sid2}/messages*`, async route => {
+      if (failBeta) return route.abort('failed')
+      return route.continue()
+    })
+    await page.locator('.sidebar .chat-row', { hasText: 'Second Chat Beta' }).click()
+    await page.waitForFunction(() => document.title === 'Second Chat Beta', { timeout: 5000 })
+    // Must NEVER keep showing Chat A's contents under Chat B's title
+    await page.locator('.load-error-banner').waitFor({ timeout: 5000 })
+    assert.equal(await page.locator('.chat-column', { hasText: 'Done and verified.' }).count(), 0, 'stale Chat A messages remained visible under Chat B title')
+    failBeta = false
+    await page.locator('.load-error-banner button', { hasText: 'Retry' }).click()
+    await page.locator('.chat-column', { hasText: 'UNIQUE_BETA_REPLY_98765' }).waitFor({ timeout: 5000 })
+    assert.equal(await page.locator('.load-error-banner').count(), 0)
+    // Now simulate going offline and switching back to Chat B: cached Chat B content renders immediately
+    await page.locator('.sidebar .chat-row', { hasText: 'E2E Demo Chat' }).click()
+    await page.locator('.chat-column', { hasText: 'Done and verified.' }).waitFor({ timeout: 5000 })
+    failBeta = true
+    await page.locator('.sidebar .chat-row', { hasText: 'Second Chat Beta' }).click()
+    await page.locator('.chat-column', { hasText: 'UNIQUE_BETA_REPLY_98765' }).waitFor({ timeout: 5000 })
+    await page.locator('.load-error-banner', { hasText: /Offline — showing cached messages/ }).waitFor({ timeout: 5000 })
+    await page.unroute(`**/api/sessions/${sid2}/messages*`)
+    expectNetworkError = false
 
     // Standalone Terminal route in Sidebar
     await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()

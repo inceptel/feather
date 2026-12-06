@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from 'solid-js'
+import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
 import { addChatLink, fetchChatLinks, removeChatLink, reorderChatLinks, type ChatLink } from '../api'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
@@ -29,6 +29,9 @@ export function FrontPageTab(props: {
   const [error, setError] = createSignal('')
   const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   let mdRef: HTMLDivElement | undefined
+  let lastSid = ''
+  let loadGen = 0
+  let loadAbort: AbortController | null = null
 
   const front = () => links().find(l => l.front)
 
@@ -37,23 +40,38 @@ export function FrontPageTab(props: {
     queueMicrotask(() => { if (mdRef) enhanceMarkdownDom(mdRef, html => setExpandedTable(html)) })
   })
 
-  async function load() {
+  async function load(sid: string, reset: boolean) {
+    const myGen = ++loadGen
+    loadAbort?.abort()
+    const ac = new AbortController()
+    loadAbort = ac
+    if (reset) { setLinks([]); setMdText(''); setError('') }
     try {
-      const res = await fetchChatLinks(props.sessionId)
+      const res = await fetchChatLinks(sid, { signal: ac.signal })
+      if (myGen !== loadGen || ac.signal.aborted) return
       setLinks(res.links)
       setError('')
       const f = res.links.find(l => l.front && l.kind === 'file' && !l.missing)
       if (f && ['md', 'text'].includes(fileKind(f.target))) {
-        const txt = await fetch(fileUrl(f.target, f.mtimeMs), { cache: 'no-store' }).then(r => r.text())
+        const txt = await fetch(fileUrl(f.target, f.mtimeMs), { cache: 'no-store', signal: ac.signal }).then(r => r.text())
+        if (myGen !== loadGen || ac.signal.aborted) return
         setMdText(txt)
+      } else {
+        setMdText('')
       }
-    } catch (e: any) { setError(e?.message || 'Could not load links') }
+    } catch (e: any) {
+      if (myGen !== loadGen || ac.signal.aborted) return
+      setError(e?.message || 'Could not load links')
+    }
   }
 
   createEffect(() => {
-    props.sessionId
+    const sid = props.sessionId
     props.refreshTick
-    void load()
+    const changed = sid !== lastSid
+    lastSid = sid
+    void load(sid, changed)
+    onCleanup(() => { loadAbort?.abort() })
   })
 
   async function submitLink() {
