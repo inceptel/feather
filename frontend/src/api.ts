@@ -60,6 +60,7 @@ export interface ChatMessage {
   content: ContentBlock[]
   turnEnd?: boolean
   delivery?: 'sent' | 'delivered'
+  afterUuid?: string
 }
 
 export interface MessagesResponse {

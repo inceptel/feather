@@ -1,7 +1,14 @@
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 'solid-js'
 import { fetchMessages, sendMessage, type ChatMessage } from '../api'
 import { chatSnapshotCache } from './chatCache'
-import { mergeSnapshotWithPending, reconcileIncomingMessage } from './delivery'
+import {
+  deriveTranscriptWorking,
+  isOptimisticMessage,
+  mergeSnapshotWithPending,
+  nextPendingExpiryMs,
+  pruneStalePending,
+  reconcileIncomingMessage,
+} from './delivery'
 import { subscribeSessionStream, type StreamStatus } from './chatStream'
 import { toolIntentTransition } from './toolIntentStatus'
 
@@ -28,6 +35,7 @@ export function createChatSession(opts: {
   let selectionGen = 0
   let liveArrivals = 0
   let retryActiveChat: ((force?: boolean) => void) | null = null
+  let triggerStaleCheck: (() => void) | null = null
   const pendingByChat = new Map<string, ChatMessage[]>()
 
   function getPending(chatId: string): ChatMessage[] {
@@ -45,7 +53,7 @@ export function createChatSession(opts: {
   }
 
   function syncPendingFromMessages(chatId: string, list: ChatMessage[]) {
-    const stillPending = list.filter(m => m.uuid?.startsWith('opt-'))
+    const stillPending = list.filter(isOptimisticMessage)
     if (stillPending.length) pendingByChat.set(chatId, stillPending)
     else pendingByChat.delete(chatId)
   }
@@ -56,6 +64,7 @@ export function createChatSession(opts: {
     const myGen = ++selectionGen
     liveArrivals = 0
     retryActiveChat = null
+    triggerStaleCheck = null
     opts.onResetMenu?.()
     if (!id) {
       setMessages([]); setHasMore(false); setNextBefore(0); setLoading(false); setLoadingMore(false)
@@ -71,17 +80,20 @@ export function createChatSession(opts: {
     setLiveStream('')
     setLoadError(null)
     setLoadingMore(false)
-    setWorking(pending.length > 0)
     setActiveIntent(null)
     setStreamStatus('connected')
     if (cached) {
-      setMessages(mergeSnapshotWithPending(cached.messages, pending))
+      const mergedCached = mergeSnapshotWithPending(cached.messages, pending)
+      syncPendingFromMessages(id, mergedCached)
+      setMessages(mergedCached)
+      setWorking(getPending(id).length > 0)
       setHasMore(cached.hasMore)
       setNextBefore(cached.nextBefore)
       setLoading(false)
       setShowingCached(true)
     } else {
       setMessages(pending)
+      setWorking(pending.length > 0)
       setHasMore(false)
       setNextBefore(0)
       setLoading(true)
@@ -92,10 +104,39 @@ export function createChatSession(opts: {
     let snapshotCursor = cached?.cursor || 0
     let snapshotAbort: AbortController | null = null
     let inFlight = false
+    let staleTimer: ReturnType<typeof setTimeout> | null = null
     const buffered: Array<{ kind: 'msg'; msg: ChatMessage; cursor: number } | { kind: 'turn_end'; cursor: number }> = []
 
+    function clearStaleTimer() {
+      if (staleTimer) { clearTimeout(staleTimer); staleTimer = null }
+    }
+
+    function schedulePendingStaleCheck(knownWorking?: boolean) {
+      clearStaleTimer()
+      if (!getPending(id!).length) return
+      const delayMs = nextPendingExpiryMs(untrack(messages), knownWorking === undefined ? {} : { working: knownWorking })
+      if (delayMs === null) return
+      staleTimer = setTimeout(() => {
+        staleTimer = null
+        if (myGen !== selectionGen) return
+        setMessages(prev => {
+          const next = pruneStalePending(prev)
+          syncPendingFromMessages(id!, next)
+          return next
+        })
+        if (!getPending(id!).length && !deriveTranscriptWorking(untrack(messages))) {
+          setWorking(false)
+          setActiveIntent(null)
+        } else {
+          schedulePendingStaleCheck()
+        }
+      }, Math.max(250, delayMs))
+    }
+
+    triggerStaleCheck = () => schedulePendingStaleCheck()
+
     function persistCurrent(cursorVal: number) {
-      const current = untrack(messages).filter(m => !m.uuid?.startsWith('opt-'))
+      const current = untrack(messages).filter(m => !isOptimisticMessage(m))
       chatSnapshotCache.set(id!, {
         messages: current,
         hasMore: untrack(hasMore),
@@ -114,17 +155,23 @@ export function createChatSession(opts: {
         syncPendingFromMessages(id!, next)
         return next
       })
+      const hasPending = getPending(id!).length > 0
       const next = toolIntentTransition({ status: activeIntent() || '', working: working() }, msg)
-      setWorking(next.working)
+      setWorking(next.working || hasPending)
       setActiveIntent(next.status || null)
       if (cursor > snapshotCursor) snapshotCursor = cursor
       persistCurrent(snapshotCursor)
+      if (hasPending) schedulePendingStaleCheck(next.working)
+      else clearStaleTimer()
     }
 
     function applyTurnEnd(cursor: number) {
       if (snapshotReady && cursor > 0 && cursor <= snapshotCursor) return
-      setWorking(false)
+      const hasPending = getPending(id!).length > 0
+      setWorking(hasPending)
       setActiveIntent(null)
+      if (hasPending) schedulePendingStaleCheck(false)
+      else clearStaleTimer()
     }
 
     async function loadSnapshot(force = false) {
@@ -156,17 +203,20 @@ export function createChatSession(opts: {
         snapshotCursor = res.cursor
         sub.setCursor(res.cursor)
         const normalized = acc.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m)
-        const merged = mergeSnapshotWithPending(normalized, getPending(id!))
+        const merged = mergeSnapshotWithPending(normalized, getPending(id!), { working: Boolean(res.working) })
         syncPendingFromMessages(id!, merged)
         setMessages(merged)
         setHasMore(more)
         setNextBefore(before)
-        setWorking(Boolean(res.working) || getPending(id!).length > 0)
+        const hasPending = getPending(id!).length > 0
+        setWorking(Boolean(res.working) || hasPending)
         setActiveIntent(res.activeToolIntent || null)
         setLoading(false)
         setLoadError(null)
         setShowingCached(false)
         snapshotReady = true
+        if (hasPending) schedulePendingStaleCheck(Boolean(res.working))
+        else clearStaleTimer()
         chatSnapshotCache.set(id!, {
           messages: normalized,
           hasMore: more,
@@ -234,6 +284,8 @@ export function createChatSession(opts: {
     document.addEventListener('visibilitychange', onRecover)
 
     onCleanup(() => {
+      clearStaleTimer()
+      triggerStaleCheck = null
       snapshotAbort?.abort()
       sub.close()
       window.removeEventListener('online', onRecover)
@@ -244,14 +296,26 @@ export function createChatSession(opts: {
   async function handleSend(targetId: string, text: string, messageId: string) {
     if (!targetId) return
     const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const baseList = opts.currentChatId() === targetId
+      ? untrack(messages)
+      : (chatSnapshotCache.get(targetId)?.messages || [])
+    let afterUuid: string | undefined
+    for (let i = baseList.length - 1; i >= 0; i--) {
+      if (!isOptimisticMessage(baseList[i]) && baseList[i].uuid) {
+        afterUuid = baseList[i].uuid
+        break
+      }
+    }
     const optMsg: ChatMessage = {
       uuid: tempId, role: 'user', timestamp: new Date().toISOString(),
       content: [{ type: 'text', text }], delivery: 'sent',
+      ...(afterUuid ? { afterUuid } : {}),
     }
     addPending(targetId, optMsg)
     if (opts.currentChatId() === targetId) {
       setMessages(prev => [...prev, optMsg])
       setWorking(true)
+      triggerStaleCheck?.()
     }
     try {
       await sendMessage(targetId, text, messageId)
@@ -259,7 +323,9 @@ export function createChatSession(opts: {
       dropPending(targetId, tempId)
       if (opts.currentChatId() === targetId) {
         setMessages(prev => prev.filter(m => m.uuid !== tempId))
-        setWorking(false)
+        if (!getPending(targetId).length && !deriveTranscriptWorking(untrack(messages))) {
+          setWorking(false)
+        }
       }
       throw err
     }
@@ -286,6 +352,12 @@ export function createChatSession(opts: {
   }
 
   function clearWorking() {
+    const id = opts.currentChatId()
+    if (id) {
+      pendingByChat.delete(id)
+      setMessages(prev => prev.filter(m => !isOptimisticMessage(m)))
+      triggerStaleCheck?.()
+    }
     setWorking(false)
     setActiveIntent(null)
   }
