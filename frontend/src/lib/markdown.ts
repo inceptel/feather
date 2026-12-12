@@ -1,7 +1,5 @@
 import { Marked } from 'marked'
 import { markedHighlight } from 'marked-highlight'
-import markedKatex from 'marked-katex-extension'
-import katex from 'katex'
 import DOMPurify from 'dompurify'
 import Anser from 'anser'
 import hljs from 'highlight.js/lib/core'
@@ -18,8 +16,10 @@ import diff from 'highlight.js/lib/languages/diff'
 import sql from 'highlight.js/lib/languages/sql'
 import yaml from 'highlight.js/lib/languages/yaml'
 import markdown from 'highlight.js/lib/languages/markdown'
-import { fileUrl, localFilePath } from './path'
-import { addHeadingIds, linkTarget } from './linkTarget'
+import { fileUrl, localFilePath } from './path.ts'
+import { addHeadingIds, linkTarget } from './linkTarget.ts'
+import { createKatexExtension, mathOnlyInline, renderMathCode } from './markdownMath.ts'
+import { enhanceMarkdownTables } from './markdownTable.ts'
 
 const langs: Record<string, any> = {
   javascript, js: javascript, typescript, ts: typescript, python, py: python,
@@ -31,21 +31,6 @@ export function highlightSource(code: string, ext: string): string {
   const lang = hljs.getLanguage(ext) ? ext : ''
   const raw = lang ? hljs.highlight(code, { language: lang }).value : Anser.escapeForHtml(code)
   return DOMPurify.sanitize(raw, { ADD_ATTR: ['class'], FORBID_TAGS: ['style'] })
-}
-
-function renderMathCode(raw: string, displayMode: boolean): string | null {
-  try {
-    return katex.renderToString(raw.trim(), { displayMode, throwOnError: false })
-  } catch { return null }
-}
-
-function mathOnlyInline(code: string): { expr: string; display: boolean } | null {
-  const s = code.trim()
-  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) return { expr: s.slice(2, -2), display: true }
-  if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) return { expr: s.slice(2, -2), display: true }
-  if (s.startsWith('\\(') && s.endsWith('\\)') && s.length > 4) return { expr: s.slice(2, -2), display: false }
-  if (s.startsWith('$') && s.endsWith('$') && s.length > 2 && !s.slice(1, -1).includes('$')) return { expr: s.slice(1, -1), display: false }
-  return null
 }
 
 const marked = new Marked(
@@ -78,10 +63,10 @@ const marked = new Marked(
       return code
     },
   }),
-  markedKatex({ throwOnError: false }),
+  createKatexExtension({ throwOnError: false }),
 )
 
-DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+if (typeof DOMPurify.addHook === 'function') DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (node.nodeName === 'A' && data.attrName === 'href') {
     const resolved = linkTarget(data.attrValue)
     if (resolved.kind === 'invalid') {
@@ -114,10 +99,14 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
 
 const cache = new Map<string, string>()
 
+export function parseMarkdownHtml(text: string): string {
+  return marked.parse(String(text || '').trimEnd()) as string
+}
+
 export function renderMarkdown(text: string): string {
   const hit = cache.get(text)
   if (hit !== undefined) return hit
-  const html = marked.parse(String(text || '').trimEnd()) as string
+  const html = parseMarkdownHtml(text)
   const safe = DOMPurify.sanitize(html, {
     ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-local-fragment', 'data-local-relative', 'data-anchor-hash', 'data-local-src'],
     FORBID_TAGS: ['style'],
@@ -246,36 +235,8 @@ export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml:
       }
     }
   }
-  for (const table of root.querySelectorAll<HTMLTableElement>('.markdown table:not([data-feather-table])')) {
-    table.dataset.featherTable = 'true'
-    const rows = Array.from(table.rows)
-    const colCount = Math.max(0, ...rows.map(r => r.cells.length))
-    for (let col = 0; col < colCount; col++) {
-      const cells = rows.map(r => r.cells[col]).filter(Boolean)
-      const values = cells.map(c => (c.textContent || '').trim()).filter(Boolean)
-      const compact = values.every(v => v.length <= 18 && !/\s{2,}|\n/.test(v))
-      for (const cell of cells) cell.classList.add(compact ? 'md-col-compact' : 'md-col-wide')
-    }
-    const frame = document.createElement('div')
-    frame.className = 'md-table-frame'
-    table.parentNode?.insertBefore(frame, table)
-    frame.appendChild(table)
-    if (onExpandTable) {
-      const expand = document.createElement('button')
-      expand.type = 'button'
-      expand.className = 'md-table-expand'
-      expand.setAttribute('aria-label', 'Expand table')
-      expand.title = 'Expand table'
-      expand.textContent = '↗'
-      expand.addEventListener('click', (ev) => {
-        ev.stopPropagation()
-        const safeTable = DOMPurify.sanitize(table.outerHTML, {
-          ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-anchor-hash'],
-          FORBID_TAGS: ['style'],
-        })
-        onExpandTable(safeTable, expand)
-      })
-      frame.appendChild(expand)
-    }
-  }
+  enhanceMarkdownTables(root, onExpandTable, rawHtml => DOMPurify.sanitize(rawHtml, {
+    ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-anchor-hash'],
+    FORBID_TAGS: ['style'],
+  }))
 }
