@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Polls open GitHub PRs on inceptel/feather authored strictly by philipmaymin (targeting v3).
+// Polls open GitHub PRs on inceptel/feather authored strictly by philipmaymin (targeting main).
 // Only updates pending file when there is an untriaged PR or new head commit SHA,
 // so the downstream LLM triage rule runs with zero wasted tokens when nothing changed.
 import fs from 'node:fs'
@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 
 const REPO = process.env.FEATHER_PR_REPO || 'inceptel/feather'
 const AUTHOR = (process.env.FEATHER_PR_AUTHOR || 'philipmaymin').toLowerCase()
-const BASE = process.env.FEATHER_PR_BASE || 'v3'
+const BASE = process.env.FEATHER_PR_BASE || 'main'
 const STATE_DIR = process.env.FEATHER_STATE_DIR || '/home/user/.feather/v3-state'
 const TRIAGE_FILE = path.join(STATE_DIR, 'phil-pr-triage.json')
 const PENDING_FILE = path.join(STATE_DIR, 'phil-pr-pending.json')
