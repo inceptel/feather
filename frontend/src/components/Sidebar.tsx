@@ -1,5 +1,14 @@
 import { For, Show, createMemo, createSignal } from 'solid-js'
 import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
+import {
+  COLLAPSED_SECTIONS_KEY,
+  NAV_EXPANDED_KEY,
+  readBoolPref,
+  readStringSetPref,
+  toggleInSet,
+  writeBoolPref,
+  writeStringSetPref,
+} from '../lib/sidebarPrefs'
 
 export type RouteView =
   | { kind: 'inbox' }
@@ -33,6 +42,7 @@ function dateBucket(iso: string): 'Today' | 'Yesterday' | 'This Week' | 'Older' 
 
 export function Sidebar(props: {
   open: boolean
+  desktopCollapsed?: boolean
   onClose: () => void
   route: RouteView
   onNavigate: (r: RouteView) => void
@@ -54,8 +64,19 @@ export function Sidebar(props: {
 }) {
   const [subTab, setSubTab] = createSignal<'chats' | 'links'>('chats')
   const [agentMenu, setAgentMenu] = createSignal(false)
+  const [navExpanded, setNavExpanded] = createSignal(readBoolPref(NAV_EXPANDED_KEY, false))
+  const [collapsedSections, setCollapsedSections] = createSignal<Set<string>>(readStringSetPref(COLLAPSED_SECTIONS_KEY))
   const [editingId, setEditingId] = createSignal<string | null>(null)
   const [editingVal, setEditingVal] = createSignal('')
+
+  const moreRouteActive = () => ['wiki', 'files', 'scheduler', 'costs', 'shell'].includes(props.route.kind)
+  const toggleNav = () => { const next = !navExpanded(); setNavExpanded(next); writeBoolPref(NAV_EXPANDED_KEY, next) }
+  const isSectionCollapsed = (key: string) => !props.searchQuery.trim() && collapsedSections().has(key)
+  const toggleSection = (key: string) => {
+    const next = toggleInSet(collapsedSections(), key)
+    setCollapsedSections(next)
+    writeStringSetPref(COLLAPSED_SECTIONS_KEY, next)
+  }
 
   const visibleSessions = createMemo(() => {
     const q = props.searchQuery.trim()
@@ -168,7 +189,7 @@ export function Sidebar(props: {
   return (
     <>
       <div class={`sidebar-backdrop ${props.open ? 'open' : ''}`} onClick={props.onClose} />
-      <aside class={`sidebar ${props.open ? 'open' : ''}`} data-testid="sidebar">
+      <aside class={`sidebar ${props.open ? 'open' : ''} ${props.desktopCollapsed ? 'collapsed' : ''}`} data-testid="sidebar">
         <div class="sidebar-head">
           <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
             <strong style={{ 'font-size': '16px', flex: '1' }}>Feather <span style={{ color: 'var(--accent)', 'font-size': '12px' }}>v3</span></strong>
@@ -198,12 +219,23 @@ export function Sidebar(props: {
               Inbox <Show when={props.inboxUnread > 0}><span class="badge badge-alert">{props.inboxUnread}</span></Show>
             </button>
             <button class={`nav-btn ${props.route.kind === 'brief' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'brief' }); props.onClose() }}>Brief</button>
-            <button class={`nav-btn ${props.route.kind === 'wiki' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'wiki' }); props.onClose() }}>Wiki</button>
-            <button class={`nav-btn ${props.route.kind === 'files' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'files' }); props.onClose() }}>Files</button>
-            <button class={`nav-btn ${props.route.kind === 'scheduler' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'scheduler' }); props.onClose() }}>Jobs</button>
-            <button class={`nav-btn ${props.route.kind === 'costs' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'costs' }); props.onClose() }}>Costs</button>
-            <button class={`nav-btn ${props.route.kind === 'shell' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'shell' }); props.onClose() }}>Terminal</button>
-            <a class="nav-btn" href="/voice/" target="_blank" rel="noopener">Voice ↗</a>
+            <button
+              type="button"
+              class={`nav-btn ${!navExpanded() && moreRouteActive() ? 'active' : ''}`}
+              aria-expanded={navExpanded()}
+              data-testid="nav-more-toggle"
+              onClick={toggleNav}
+            >
+              {navExpanded() ? 'Less ▴' : 'More ▾'}
+            </button>
+            <Show when={navExpanded()}>
+              <button class={`nav-btn ${props.route.kind === 'wiki' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'wiki' }); props.onClose() }}>Wiki</button>
+              <button class={`nav-btn ${props.route.kind === 'files' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'files' }); props.onClose() }}>Files</button>
+              <button class={`nav-btn ${props.route.kind === 'scheduler' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'scheduler' }); props.onClose() }}>Jobs</button>
+              <button class={`nav-btn ${props.route.kind === 'costs' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'costs' }); props.onClose() }}>Costs</button>
+              <button class={`nav-btn ${props.route.kind === 'shell' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'shell' }); props.onClose() }}>Terminal</button>
+              <a class="nav-btn" href="/voice/" target="_blank" rel="noopener">Voice ↗</a>
+            </Show>
           </nav>
 
           <div style={{ display: 'flex', gap: '4px' }}>
@@ -225,14 +257,36 @@ export function Sidebar(props: {
           </div>
           <div class="sidebar-scroll">
             <Show when={!props.searchQuery.trim() && pinnedList().length > 0}>
-              <div class="section-label">Pinned</div>
-              <For each={pinnedList()}>{renderChatRow}</For>
+              <button
+                type="button"
+                class="section-toggle"
+                aria-expanded={!isSectionCollapsed('Pinned')}
+                onClick={() => toggleSection('Pinned')}
+              >
+                <span>{isSectionCollapsed('Pinned') ? '▸' : '▾'} Pinned</span>
+                <span class="section-count">{pinnedList().length}</span>
+              </button>
+              <Show when={!isSectionCollapsed('Pinned')}>
+                <For each={pinnedList()}>{renderChatRow}</For>
+              </Show>
             </Show>
 
             <For each={groupedUnpinned()} fallback={<div style={{ padding: '16px', color: 'var(--text-muted)', 'font-size': '13px' }}>No chats found.</div>}>{(grp) => (
               <>
-                <div class="section-label">{grp.label}</div>
-                <For each={grp.items}>{renderChatRow}</For>
+                <Show when={!props.searchQuery.trim()} fallback={<div class="section-label">{grp.label}</div>}>
+                  <button
+                    type="button"
+                    class="section-toggle"
+                    aria-expanded={!isSectionCollapsed(grp.label)}
+                    onClick={() => toggleSection(grp.label)}
+                  >
+                    <span>{isSectionCollapsed(grp.label) ? '▸' : '▾'} {grp.label}</span>
+                    <span class="section-count">{grp.items.length}</span>
+                  </button>
+                </Show>
+                <Show when={!isSectionCollapsed(grp.label)}>
+                  <For each={grp.items}>{renderChatRow}</For>
+                </Show>
               </>
             )}</For>
 

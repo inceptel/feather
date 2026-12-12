@@ -6,6 +6,7 @@ import {
 } from './api'
 import { apiUrl } from './lib/path'
 import { checkStaleBuildVersion, hashForRoute, routeFromHash, updateFavicon } from './lib/shellHelpers'
+import { SIDEBAR_COLLAPSED_KEY, readBoolPref, writeBoolPref } from './lib/sidebarPrefs'
 import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
 import { createTypeAhead, isEditableFocused } from './lib/typeAhead'
@@ -31,6 +32,7 @@ const Terminal = lazy(() => import('./components/Terminal').then(m => ({ default
 export default function App() {
   const [route, setRouteSignal] = createSignal<RouteView>(routeFromHash(window.location.hash))
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false))
   const [agents, setAgents] = createSignal<AgentInfo[]>([])
   const [sessions, setSessions] = createSignal<SessionItem[]>([])
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
@@ -221,8 +223,7 @@ export default function App() {
   return (
     <div class="app-shell">
       <Sidebar
-        open={sidebarOpen()}
-        onClose={() => setSidebarOpen(false)}
+        open={sidebarOpen()} desktopCollapsed={sidebarCollapsed()} onClose={() => setSidebarOpen(false)}
         route={route()}
         onNavigate={navigate}
         agents={agents()}
@@ -262,7 +263,7 @@ export default function App() {
           pins={pins()}
           menuOpen={menuOpen()}
           buildStamp={buildStamp}
-          onOpenMenu={() => { setSidebarOpen(true); void refreshSessions() }}
+          onOpenMenu={() => window.innerWidth <= 820 ? (setSidebarOpen(true), void refreshSessions()) : setSidebarCollapsed(c => (writeBoolPref(SIDEBAR_COLLAPSED_KEY, !c), !c))}
           onToggleOverflow={() => setMenuOpen(!menuOpen())}
           onCloseOverflow={() => setMenuOpen(false)}
           onToggleAutopilot={async () => {

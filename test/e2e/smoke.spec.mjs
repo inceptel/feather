@@ -219,10 +219,17 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.unroute(`**/api/sessions/${sid2}/messages*`)
     expectNetworkError = false
 
-    // Standalone Terminal route in Sidebar
+    // Standalone Terminal route in Sidebar (inside collapsible More nav)
+    await page.locator('[data-testid="nav-more-toggle"]').click()
     await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()
     await page.waitForSelector('.terminal-host', { timeout: 10000 })
     assert.equal(page.url().endsWith('#shell'), true, 'clicking Terminal should navigate to #shell')
+
+    // Desktop sidebar collapses via Menu button (☰)
+    await page.locator('button[aria-label="Menu"]').click()
+    await page.waitForSelector('.sidebar.collapsed', { timeout: 5000 })
+    await page.locator('button[aria-label="Menu"]').click()
+    assert.equal(await page.locator('.sidebar.collapsed').count(), 0)
 
     assert.deepEqual(desktopErrors, [], `desktop console/page errors: ${desktopErrors.join('; ')}`)
     await desktop.close()
@@ -311,9 +318,10 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
-    // Open mobile sidebar and verify Terminal nav item is present
+    // Open mobile sidebar, expand More nav, and verify Terminal nav item is present
     await mpage.locator('button[aria-label="Menu"]').click()
     await mpage.waitForSelector('.sidebar.open', { timeout: 5000 })
+    await mpage.locator('[data-testid="nav-more-toggle"]').click()
     assert.ok((await mpage.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).count()) >= 1)
 
     assert.deepEqual(mobileErrors, [], `mobile console/page errors: ${mobileErrors.join('; ')}`)

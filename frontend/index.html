@@ -51,6 +51,12 @@
       });
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncViewport);
       else syncViewport();
+      try {
+        var kb = JSON.parse(localStorage.getItem('feather3-keyboard-bump') || 'null');
+        if (kb && kb.enabled && Number.isFinite(kb.px) && kb.px > 0) {
+          document.documentElement.style.setProperty('--keyboard-bump', Math.min(180, Math.round(kb.px)) + 'px');
+        }
+      } catch (e) {}
     </script>
   </head>
   <body>

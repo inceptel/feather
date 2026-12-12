@@ -264,7 +264,7 @@
 .inbox-toast {
   position: fixed;
   left: 50%;
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + var(--keyboard-bump, 0px));
   transform: translateX(-50%);
   z-index: 90;
   display: flex;

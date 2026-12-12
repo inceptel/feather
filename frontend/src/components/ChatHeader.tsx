@@ -3,6 +3,7 @@ import type { PinMeta, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import type { RouteView } from './Sidebar'
 import { MocapMenuItem } from './VoiceMotionBar'
+import { KeyboardBumpControl } from './KeyboardBumpControl'
 
 export function ChatStatusBanners(props: {
   visible: boolean
@@ -72,6 +73,7 @@ export function ChatHeader(props: {
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onInterrupt() }}>⏹ Interrupt (Ctrl+C)</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onResume() }}>↻ Resume tmux</button>
               <MocapMenuItem onDone={props.onCloseOverflow} />
+              <KeyboardBumpControl />
               <div class="overflow-sep" />
               <button class="overflow-item danger" onClick={() => { props.onCloseOverflow(); void props.onArchive() }}>🗑 Archive chat</button>
             </div>

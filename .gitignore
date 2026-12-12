@@ -3,3 +3,4 @@ frontend/node_modules/
 static/
 *.log
 .DS_Store
+.gstack/
