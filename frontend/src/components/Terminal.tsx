@@ -35,6 +35,7 @@ const TAB_ROW: QuickKey[] = [
   { label: '‹ Tab', title: 'Previous tab', raw: '\x02p' },
   { label: 'Tab ›', title: 'Next tab', raw: '\x02n' },
   { label: '+ Tab', title: 'New tab', raw: '\x02c' },
+  { label: 'Rename', title: 'Rename tab: type the name in the bottom line, then Enter', raw: '\x02,' },
 ]
 
 const REPEAT_DELAY_MS = 380
