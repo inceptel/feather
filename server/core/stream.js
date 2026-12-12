@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCompleteLines, drained } from './transcript-lines.js'
 
 const TAIL_CHUNK_BYTES = 1024 * 1024
 
@@ -188,45 +189,54 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     return (msg?.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
   }
 
+  const draining = new Map()        // sessionId -> { nextPath, promise }
+
+  // Appends for one chat are read in order, one drain at a time. A change that
+  // arrives during a drain runs right after it.
   function processFile(fpath, sessionId) {
-    if (!fpath.endsWith('.jsonl')) return
-    try {
-      const adapter = resolveAdapter(sessionId)
-      if (!adapter) return
-      let currentOffset = fileOffsets.get(sessionId) ?? 0
-      const stat = fs.statSync(fpath)
-      if (stat.size < currentOffset) currentOffset = 0 // handle file truncation/rewrite
-      if (stat.size <= currentOffset) return
-      const fd = fs.openSync(fpath, 'r')
-      const buf = Buffer.alloc(stat.size - currentOffset)
-      fs.readSync(fd, buf, 0, buf.length, currentOffset)
-      fs.closeSync(fd)
-      const lastNl = buf.lastIndexOf(10)
-      if (lastNl < 0) return
-      const complete = buf.subarray(0, lastNl + 1)
-      let start = 0
-      while (start < complete.length) {
-        const nl = complete.indexOf(10, start)
-        const line = complete.subarray(start, nl).toString('utf8')
-        const offset = currentOffset + nl + 1
-        start = nl + 1
-        if (!line) continue
-        let msg = null
-        try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] parseLine error (${sessionId.slice(0, 8)}): ${err.message}`); continue }
-        if (!msg) continue
-        if (msg.role === 'assistant' && !msg.internal) {
-          const t = extractText(msg)
-          if (t) lastAssistantText.set(sessionId, t)
-        }
-        if (!msg.internal) broadcastSession(sessionId, 'message', msg, offset)
-        else if (msg.turnEnd) broadcastSession(sessionId, 'turn_end', { uuid: msg.uuid, timestamp: msg.timestamp }, offset)
-        const finalText = msg.lastText || extractText(msg) || lastAssistantText.get(sessionId) || ''
-        try { onMessage(sessionId, msg, finalText) }
-        catch (err) { console.warn(`[stream] onMessage error (${sessionId.slice(0, 8)}): ${err.message}`) }
+    if (!fpath.endsWith('.jsonl')) return Promise.resolve()
+    const running = draining.get(sessionId)
+    if (running) { running.nextPath = fpath; return running.promise }
+    const job = { nextPath: fpath, promise: null }
+    draining.set(sessionId, job)
+    job.promise = (async () => {
+      while (job.nextPath) {
+        const next = job.nextPath
+        job.nextPath = null
+        await drainAppend(next, sessionId, job)
       }
-      fileOffsets.set(sessionId, currentOffset + complete.length)
-    } catch (err) {
+    })().catch(err => {
       if (err.code !== 'ENOENT') console.warn(`[stream] read failed for ${sessionId.slice(0, 8)}: ${err.message}`)
+    }).finally(() => draining.delete(sessionId))
+    return job.promise
+  }
+
+  async function drainAppend(fpath, sessionId, job) {
+    const adapter = resolveAdapter(sessionId)
+    if (!adapter) return
+    let expected = fileOffsets.get(sessionId)
+    let start = expected ?? 0
+    const stat = await fs.promises.stat(fpath)
+    if (stat.size < start) start = 0 // handle file truncation/rewrite
+    if (stat.size <= start) return
+    for await (const { line, offset } of readCompleteLines(fpath, start, stat.size)) {
+      // resetOffset or forgetSession ran during the drain: start again from the new offset.
+      if (fileOffsets.get(sessionId) !== expected) { job.nextPath = fpath; return }
+      expected = offset
+      fileOffsets.set(sessionId, offset)
+      if (!line) continue
+      let msg = null
+      try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] parseLine error (${sessionId.slice(0, 8)}): ${err.message}`); continue }
+      if (!msg) continue
+      if (msg.role === 'assistant' && !msg.internal) {
+        const t = extractText(msg)
+        if (t) lastAssistantText.set(sessionId, t)
+      }
+      if (!msg.internal) broadcastSession(sessionId, 'message', msg, offset)
+      else if (msg.turnEnd) broadcastSession(sessionId, 'turn_end', { uuid: msg.uuid, timestamp: msg.timestamp }, offset)
+      const finalText = msg.lastText || extractText(msg) || lastAssistantText.get(sessionId) || ''
+      try { onMessage(sessionId, msg, finalText) }
+      catch (err) { console.warn(`[stream] onMessage error (${sessionId.slice(0, 8)}): ${err.message}`) }
     }
   }
 
@@ -255,12 +265,32 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     watchedDirs.get(dir).set(file, sessionId)
   }
 
+  // Send the client what it missed since its cursor. It loops until the file
+  // has no more complete lines, so the client can join the live set with no gap.
+  async function replay(res, clients, fpath, adapter, cursor) {
+    for (;;) {
+      const end = completeFileOffset(fpath)
+      if (end <= cursor) return
+      for await (const { line, offset } of readCompleteLines(fpath, cursor, end)) {
+        if (!line) continue
+        let msg = null
+        try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] replay parseLine error: ${err.message}`) }
+        if (!msg) continue
+        let ok = true
+        if (!msg.internal) ok = writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)
+        else if (msg.turnEnd) ok = writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)
+        if (!ok) return
+        await drained(res)
+      }
+      cursor = end
+    }
+  }
+
   function handleSessionSse(req, res) {
     const sid = req.params.id
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     if (!sseClients.has(sid)) sseClients.set(sid, new Set())
     const clients = sseClients.get(sid)
-    clients.add(res)
     writeSse(res, 'event: connected\ndata: {}\n\n', clients)
 
     const fpath = resolvePath(sid)
@@ -277,39 +307,23 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     const parsedCursor = hasCursor ? parseInt(rawCursor, 10) : NaN
     const lastId = Number.isFinite(parsedCursor) && parsedCursor >= 0 ? parsedCursor : -1
     const adapter = resolveAdapter(sid)
-    if (hasCursor && lastId >= 0 && fpath && adapter) {
-      try {
-        const stat = fs.statSync(fpath)
-        if (stat.size > lastId) {
-          const fd = fs.openSync(fpath, 'r')
-          const replayEnd = lastCompleteLineOffset(fd, stat.size)
-          if (replayEnd > lastId) {
-            const buf = Buffer.alloc(replayEnd - lastId)
-            fs.readSync(fd, buf, 0, buf.length, lastId)
-            let start = 0
-            while (start < buf.length) {
-              const nl = buf.indexOf(10, start)
-              const line = buf.subarray(start, nl).toString('utf8')
-              const offset = lastId + nl + 1
-              start = nl + 1
-              let msg = null
-              try { msg = line ? adapter.parseLine(line) : null } catch {}
-              if (!msg) continue
-              if (!msg.internal) {
-                if (!writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)) break
-              } else if (msg.turnEnd) {
-                if (!writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)) break
-              }
-            }
-          }
-          fs.closeSync(fd)
-        }
-      } catch (err) { if (err.code !== 'ENOENT') console.warn(`[stream] replay failed: ${err.message}`) }
-    }
 
-    const hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 15_000)
-    hb.unref?.()
-    res.on('close', () => { clearInterval(hb); clients.delete(res) })
+    let hb = null
+    let closed = false
+    res.on('close', () => { closed = true; clearInterval(hb); clients.delete(res) })
+    // The client joins the live set only after its replay, so live messages
+    // cannot arrive ahead of older ones.
+    const join = () => {
+      if (closed || res.destroyed) return
+      clients.add(res)
+      hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 15_000)
+      hb.unref?.()
+    }
+    if (hasCursor && lastId >= 0 && fpath && adapter) {
+      replay(res, clients, fpath, adapter, lastId)
+        .catch(err => { if (err.code !== 'ENOENT') console.warn(`[stream] replay failed: ${err.message}`) })
+        .finally(join)
+    } else join()
   }
 
   function handleGlobalSse(_req, res) {
