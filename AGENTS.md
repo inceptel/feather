@@ -10,4 +10,4 @@ Feather v3 is a lean, mobile-first texting app and control plane for CLI AI agen
 4. **No silent `catch {}` on I/O or watchers.** Only swallow expected `ENOENT`; log unexpected errors once with context.
 5. **No `window.prompt()` / `alert()` / `confirm()` and no raw hex inline style sprawl** in `frontend/src/`. Use `Modal.tsx` and `styles/tokens.css` (minimum 44x44px touch targets on mobile).
 6. **Canonical `featherId` everywhere.** External harness IDs (`codexUuid`, `agyUuid`, `ompSessionId`) live strictly inside `server/harnesses/*.js` and never leak into the reaper, Costs, or UI.
-7. **One clean branch.** Merge work into `main` and prune temporary worktrees when done.
+7. **One clean branch.** Merge work into `v3` (the default branch on GitHub; the old v2 line lives on `v2`) and prune temporary worktrees when done.
