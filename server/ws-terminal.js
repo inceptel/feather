@@ -2,6 +2,8 @@ import { WebSocketServer } from 'ws'
 import pty from 'node-pty'
 import { tmuxIsActive, tmuxTarget } from './tmux.js'
 
+const SHELL_SESSION = 'fshell'
+
 export function attachTerminalWebSocket(server, { config, originGuard }) {
   const wss = new WebSocketServer({ noServer: true })
 
@@ -25,7 +27,9 @@ export function attachTerminalWebSocket(server, { config, originGuard }) {
     delete cleanEnv.TMUX_PANE
     let term
     if (url.pathname === '/api/shell') {
-      term = pty.spawn('bash', ['--login'], { name: 'xterm-256color', cols: 120, rows: 30, cwd: config.home, env: cleanEnv })
+      // One shared tmux session: the shell outlives a dropped connection and has windows ("tabs").
+      // The name must not start with `feather-`, which marks chat sessions.
+      term = pty.spawn('tmux', ['new-session', '-A', '-s', SHELL_SESSION, '-c', config.home], { name: 'xterm-256color', cols: 120, rows: 30, cwd: config.home, env: cleanEnv })
     } else {
       const sid = url.searchParams.get('session')
       if (!sid || !tmuxIsActive(sid)) { ws.close(1000, 'session not active'); return }

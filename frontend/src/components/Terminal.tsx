@@ -30,6 +30,13 @@ const ARROW_ROW: QuickKey[] = [
   { label: '⏎', title: 'Enter', raw: '\r', key: 'Enter' },
 ]
 
+// Shell view only: it runs inside tmux, so these send the tmux prefix (Ctrl+B) and a window command.
+const TAB_ROW: QuickKey[] = [
+  { label: '‹ Tab', title: 'Previous tab', raw: '\x02p' },
+  { label: 'Tab ›', title: 'Next tab', raw: '\x02n' },
+  { label: '+ Tab', title: 'New tab', raw: '\x02c' },
+]
+
 const REPEAT_DELAY_MS = 380
 const REPEAT_EVERY_MS = 75
 
@@ -252,6 +259,7 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
           onClick={() => (selectText() === null ? void openSelect() : closeSelect())}
         >{selectText() === null ? 'Select' : 'Done'}</button>
         {ARROW_ROW.map(keyButton)}
+        <Show when={props.mode === 'shell'}>{TAB_ROW.map(keyButton)}</Show>
       </div>
     </div>
   )
