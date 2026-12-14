@@ -7,6 +7,36 @@ import agy, { agyTranscriptPath, agyTrustDialogShown, ensureAgyInputReady, ensur
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { listAgents } from '../server/harnesses/index.js'
+
+test('agent labels follow CLI replacements without a server restart', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-agent-bin-'))
+  const oldPath = process.env.PATH
+  t.after(() => {
+    process.env.PATH = oldPath
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  process.env.PATH = dir
+  const bin = path.join(dir, 'codex')
+  const install = version => {
+    fs.writeFileSync(bin + '.new', `#!/bin/sh\necho probe >> "$0.calls"\necho codex-cli ${version}\n`, { mode: 0o755 })
+    fs.renameSync(bin + '.new', bin)
+  }
+  const getCodex = async () => (await listAgents()).find(a => a.id === 'codex')
+  install('1.0')
+  const [first, concurrent] = await Promise.all([getCodex(), getCodex()])
+  assert.equal(first.label, 'Codex codex-cli 1.0')
+  assert.equal(concurrent.label, first.label)
+  assert.equal((await getCodex()).label, first.label)
+  assert.equal(fs.readFileSync(bin + '.calls', 'utf8'), 'probe\n')
+  install('1.1')
+  assert.equal((await getCodex()).label, 'Codex codex-cli 1.1')
+  assert.equal(first.label, 'Codex codex-cli 1.0')
+  fs.unlinkSync(bin)
+  assert.equal((await getCodex()).available, false)
+  install('1.2')
+  assert.equal((await getCodex()).label, 'Codex codex-cli 1.2')
+})
 
 test('claude parseLine strips command tags, preserves sidecar envelopes for UI collapse, emits turnEnd', () => {
   const user = claude.parseLine(JSON.stringify({

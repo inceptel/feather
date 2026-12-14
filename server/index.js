@@ -22,6 +22,7 @@ import { createSearchIndex } from './core/search.js'
 import { createScheduler } from './core/scheduler.js'
 import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
+import { installFrontend } from './core/frontend.js'
 import { installFileRoutes } from './core/files.js'
 import { startVoiceProcess } from './core/voice-process.js'
 import { createPersonalServices } from './core/personal.js'
@@ -215,6 +216,10 @@ export function createFeatherServer(env = process.env) {
   }))
   app.get('/api/agents', wrap(() => listAgents().then(agents => ({ agents, defaultAgent: config.defaultAgent }))))
   app.get('/api/events', (req, res) => streamHub.handleGlobalSse(req, res))
+  app.get('/api/session-models', wrap(async (req,res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    return { models: await chats.sessionModels(req.query.ids) }
+  }))
 
   // Sessions & Chats (Voice-compatible + clean v3 surface)
   app.get('/api/sessions', wrap(async req => {
@@ -240,7 +245,12 @@ export function createFeatherServer(env = process.env) {
     if (!entry) throw Object.assign(new Error('chat not found'), { status: 404 })
     return { id: req.params.id, ...entry, status: 'ready' }
   }))
-  app.get('/api/sessions/:id/messages', wrap(req => chats.getMessages(req.params.id, parseInt(req.query.limit || '100', 10), parseInt(req.query.before || '0', 10))))
+  app.get('/api/sessions/:id/messages', wrap((req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    return chats.getMessages(req.params.id, parseInt(req.query.limit || '100', 10), parseInt(req.query.before || '0', 10), {
+      compact: req.query.view === 'chat', end: req.query.end === undefined ? undefined : Number(req.query.end),
+    })
+  }))
   app.get('/api/sessions/:id/stream', (req, res) => streamHub.handleSessionSse(req, res))
   app.post('/api/sessions/:id/send', wrap(async req => {
     const res = await chats.sendToChat(req.params.id, req.body?.text, { messageId: req.get('X-Feather-Message-ID') || null })
@@ -299,20 +309,7 @@ export function createFeatherServer(env = process.env) {
   // API 404 guard (never fall through to SPA HTML for unknown /api/* paths)
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }))
 
-  // Static built frontend: immutable assets (404 if missing!), no-store HTML, dot-dir safe root
-  if (fs.existsSync(config.staticDir)) {
-    app.use('/assets', express.static(path.join(config.staticDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
-    app.use('/assets', (_err, _req, res, _next) => res.status(404).type('text/plain').send('Asset not found'))
-    app.use(express.static(config.staticDir, {
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-      },
-    }))
-    app.get('{*spa}', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-      res.sendFile('index.html', { root: config.staticDir })
-    })
-  }
+  installFrontend(app, config.staticDir)
 
   // ── HTTP + WebSocket Terminal ─────────────────────────────────────────────
   const server = http.createServer(app)

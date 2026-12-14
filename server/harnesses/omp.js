@@ -201,7 +201,7 @@ export default {
   parseUsage(text, sessionId) {
     const events = []
     let cwd = null
-    for (const line of text.split('\n')) {
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line) continue
       if (!cwd && line.includes('"session"')) {
         try { const h = JSON.parse(line); if (h?.type === 'session' && h.cwd) { cwd = h.cwd; continue } } catch {}

@@ -1,9 +1,11 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { activeTmuxSessions, killTmux } from '../tmux.js'
-import { allAdapters, detectAgentForSession, getAdapter } from '../harnesses/index.js'
+import { inspectIdle, sameTranscript } from './idle.js'
+import { activeTmuxSessions, killIfStillIdle } from '../tmux.js'
+import { allAdapters, bookmarkId, detectAgentForSession, getAdapter } from '../harnesses/index.js'
 import { lastMessageMsFromFile } from './stream.js'
 import { createSessionFactsCache } from './session-facts-cache.js'
+import { createModelLookup } from '../harnesses/models.js'
 
 const ACTIVE_MS = 10 * 60 * 1000
 const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
@@ -17,8 +19,22 @@ export function createChatDiscovery({
   resolveAdapter,
   resolveTranscriptPath,
   listSidecarGroups = () => [],
+  isSending = () => false,
 }) {
   const factsCache = createSessionFactsCache({ file: config.files?.factsCache })
+  let latestFiles
+  const sessionModels = createModelLookup({ config, targets(ids) {
+    // Reuse the directory scan. The model endpoint must not walk hundreds
+    // of session trees or infer a filename from a browser-supplied ID.
+    if (!latestFiles) collectCandidates()
+    const meta = chatsState.read()
+    return ids.flatMap(id => {
+      const file = latestFiles.get(id)
+      const entry = meta[id]
+      const agent = file?.agent || entry?.agent
+      return agent && !entry?.standby ? [{ id,agent,entry,fpath:file?.fpath }] : []
+    })
+  }})
 
   function inspectCandidate(c) {
     const cached = factsCache.get(c.fpath, c.size, c.mtimeMs)
@@ -51,6 +67,7 @@ export function createChatDiscovery({
       }
     }
     factsCache.prune(livePaths)
+    latestFiles = byId
     return [...byId.values()].sort((a, b) => b.mtimeMs - a.mtimeMs)
   }
 
@@ -70,6 +87,7 @@ export function createChatDiscovery({
 
   function listSessions({ limit = 100, query = '', idFilter = null, includeArchived = false } = {}) {
     const meta = chatsState.read()
+    idFilter = bookmarkId(idFilter, meta)
     const active = activeTmuxSessions()
     const now = Date.now()
     const candidates = collectCandidates()
@@ -198,23 +216,42 @@ export function createChatDiscovery({
     }
   }
 
-  function reapIdle() {
-    const active = activeTmuxSessions()
+  function reapIdle({ active = activeTmuxSessions(), now = Date.now(), dispose = killIfStillIdle } = {}) {
     if (!active.size) return 0
     const meta = chatsState.read()
-    const now = Date.now()
+    const ids = new Map()
+    // tmux names are abbreviated. A collision makes ownership ambiguous.
+    for (const id of Object.keys(meta)) {
+      const prefix = id.slice(0, 8)
+      ids.set(prefix, ids.has(prefix) ? null : id)
+    }
+    const cutoff = now - config.idleMs
     let reaped = 0
-    for (const [id, entry] of Object.entries(meta)) {
-      if (config.reapOwnedOnly && !entry.ownedByV3) continue
-      if (entry.autopilot?.enabled || entry.standby) continue
-      if (!active.has(id.slice(0, 8))) continue
-      const adapter = getAdapter(entry.agent)
-      const fpath = adapter?.transcriptPath(id, entry, config)
-      const activity = Math.max(fpath ? lastMessageMsFromFile(fpath, adapter, 0) : 0, active.get(id.slice(0, 8)) || 0)
-      if (now - activity > config.idleMs) { killTmux(id); reaped++ }
+    for (const [prefix, created] of active) {
+      const id = ids.get(prefix)
+      if (!id || !created || created >= cutoff || isSending(id)) continue
+      const entry = meta[id]
+      if (!entry || (config.reapOwnedOnly && !entry.ownedByV3) || entry.autopilot?.enabled || entry.standby) continue
+      const updated = entry.updatedAt == null ? 0 : Date.parse(entry.updatedAt)
+      if (!Number.isFinite(updated) || updated >= cutoff) continue
+      try {
+        const adapter = getAdapter(entry.agent)
+        const fpath = adapter?.transcriptPath(id, entry, config)
+        const result = inspectIdle({ adapter, fpath, created, updated, now, idleMs: config.idleMs })
+        if (!result.reap) continue
+        const unchanged = () => !isSending(id) &&
+          JSON.stringify(chatsState.read()[id]) === JSON.stringify(entry) && sameTranscript(fpath, result.stat)
+        if (dispose(id, created, cutoff, unchanged)) {
+          console.info('[reap] closed idle terminal', prefix, entry.agent,
+            'lastWrite=' + new Date(result.stat.mtimeMs).toISOString(), 'cutoff=' + new Date(cutoff).toISOString())
+          reaped++
+        }
+      } catch (e) {
+        console.warn('[reap] keeping terminal', prefix, e.code || e.message)
+      }
     }
     return reaped
   }
 
-  return { collectCandidates, listSessions, exportMarkdown, gitDiff, reapIdle, flushFactsCache: () => factsCache.flush() }
+  return { collectCandidates, listSessions, sessionModels, exportMarkdown, gitDiff, reapIdle, flushFactsCache: () => factsCache.flush() }
 }

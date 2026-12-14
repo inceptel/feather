@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { retrySpawnCapacitySync } from './process-retry.js'
 
@@ -53,6 +53,37 @@ export function tmuxCapture(target) {
     const screen = tmuxRun(['capture-pane', '-p', '-t', tmuxPaneTarget(target)])
     return screen.trim() ? screen : null
   } catch { return null }
+}
+
+// Batch the visible footers of the requested live sessions into one read.
+// No history, attachment, keyboard input or resize. The nonce keeps pane
+// text from being confused with a boundary between two chats.
+export async function captureStatusRows(ids) {
+  const out = new Map()
+  if (!ids.length) return out
+  const marker = randomUUID() + ':'
+  const start = '#{?#{>:#{pane_height},12},#{e|-:#{pane_height},12},0}'
+  const args = []
+  for (const id of ids) {
+    const pane = tmuxPaneTarget(id)
+    if (args.length) args.push(';')
+    args.push('display-message','-p','-t',pane,marker+id,';',
+      'capture-pane','-p','-t',pane,'-S',start)
+  }
+  const data = await new Promise(resolve => {
+    execFile('tmux',args,{ timeout:1200, maxBuffer:1024*1024 },(err,stdout,stderr)=>{
+      if (err && !/can't find (session|pane)|no server running/i.test(stderr)) {
+        console.warn('[models] could not read terminal footers',err.code || err.signal)
+      }
+      resolve(stdout || '')
+    })
+  })
+  for (const block of data.split(marker).slice(1)) {
+    const nl = block.indexOf('\n')
+    const id = block.slice(0,nl)
+    if (nl>0 && ids.includes(id)) out.set(id,block.slice(nl+1))
+  }
+  return out
 }
 
 // Plain text of a session pane plus up to `lines` rows of tmux history, wrapped rows joined,
@@ -120,6 +151,7 @@ export function tmuxPaste(target, text, bufferName) {
 
 export async function deliverToTmux(sessionId, text, {
   maySend = null,
+  retryEnter = true,
   runImpl = tmuxRun,
   pasteImpl = tmuxPaste,
   captureImpl = tmuxCapture,
@@ -156,7 +188,7 @@ export async function deliverToTmux(sessionId, text, {
   let mid = captureImpl(target)
   runImpl(['send-keys', '-t', target, 'Enter'])
   let submitted = await waitChangeImpl(target, mid, 2000)
-  if (submitted === false) {
+  if (submitted === false && retryEnter) {
     mid = captureImpl(target)
     runImpl(['send-keys', '-t', target, 'Enter'])
     submitted = await waitChangeImpl(target, mid, 2000)
@@ -176,4 +208,27 @@ export function interruptTmux(sessionId) {
 
 export function killTmux(sessionId) {
   try { tmuxRun(['kill-session', '-t', tmuxTarget(sessionId)]) } catch {}
+}
+
+// Cleanup owns a single agent pane, never additional user-created windows.
+// Capture its exact identity and activity, then compare again *inside tmux*
+// so a new attachment, write, split or replacement can veto the close.
+const idleFormat = '#{session_id}|#{session_name}|#{session_created}|#{session_activity}|#{window_activity}|' +
+  '#{session_attached}|#{session_windows}|#{window_panes}|#{pane_pid}'
+
+export function killIfStillIdle(sessionId, created, cutoff, unchanged, run = tmuxRun) {
+  try {
+    const row = run(['display-message', '-p', '-t', tmuxPaneTarget(sessionId), idleFormat]).trim()
+    // Only allow typed fields into the tmux format expression and command.
+    if (!/^\$\d+\|feather-[a-f0-9]{8}\|\d+\|\d+\|\d+\|0\|1\|1\|[1-9]\d*$/i.test(row)) return false
+    const [key, name, born, input, output] = row.split('|')
+    if (name !== tmuxName(sessionId) || !Number.isFinite(cutoff) || !(created > 0) ||
+        +born * 1000 !== created || created >= cutoff || !(+input > 0) || !(+output > 0) ||
+        Math.max(+input, +output) * 1000 >= cutoff || !unchanged()) return false
+    return run(['if-shell', '-F', '-t', key + ':', `#{==:${idleFormat},${row}}`,
+      `kill-session -t '${key}' ; display-message -p closed`]).trim() === 'closed'
+  } catch (e) {
+    if (e.status !== 1) console.warn('[reap] tmux check failed:', e.code || e.message)
+    return false
+  }
 }

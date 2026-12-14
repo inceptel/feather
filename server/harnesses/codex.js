@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, shellQuote } from '../tmux.js'
 import { isBootstrapPrompt, sanitizeModel } from './common.js'
+import { prepareCodexMessage } from './codex-input.js'
 
 const CODEX_HEAD_BYTES = 256 * 1024
 const CODEX_META_PREFIXES = [
@@ -172,6 +173,7 @@ export default {
   color: '#c084fc',
   capabilities: { tmux: true, streaming: false, modelFlag: true },
   headBytes: CODEX_HEAD_BYTES,
+  prepareMessage: prepareCodexMessage,
 
   transcriptPath(sessionId, entry, config) {
     return findCodexPath(sessionId, entry, config)
@@ -214,6 +216,13 @@ export default {
       '--dangerously-bypass-approvals-and-sandbox',
     ].filter(Boolean).join(' ')
     launchInTmux(id, `${bridgeEnv} ${args}`.trim(), sessionCwd, { home: config.home })
+  },
+
+  // A context snapshot can reproduce the entire conversation, including
+  // embedded images. It is never a message. Match only a top-level record
+  // tag in a known envelope. Unknown formats still go through parseLine.
+  ignoreRecord(prefix) {
+    return /^\{(?:"timestamp":"[\d.TZ:+-]+",)?(?:"ordinal":\d+,)?"type":"compacted",/.test(prefix)
   },
 
   parseLine(line) {
@@ -268,6 +277,40 @@ export default {
     } catch { return null }
   },
 
+  // Only trust explicit lifecycle events, never strings embedded in a tool result.
+  // Read once, capped. A large record with an invisible start is inconclusive.
+  turnState(fpath, size, cutoff) {
+    const bytes = Math.min(size, 512 * 1024)
+    const fd = fs.openSync(fpath, 'r')
+    try {
+      const buf = Buffer.allocUnsafe(bytes)
+      if (fs.readSync(fd, buf, 0, bytes, size - bytes) !== bytes) return 'unknown'
+      if (buf[bytes - 1] !== 10) return 'unknown'
+      const rows = buf.toString('utf8').split('\n')
+      for (let i = rows.length - 1; i >= (bytes < size ? 1 : 0); i--) {
+        if (!rows[i].trim()) continue
+        let record
+        try { record = JSON.parse(rows[i]) } catch { return 'unknown' }
+        const time = Date.parse(record?.timestamp)
+        if (!Number.isFinite(time)) return 'unknown'
+        if (time >= cutoff) return 'recent'
+        // Look past only known bookkeeping. A new input or tool call after
+        // an old completion is never evidence that this turn also finished.
+        if (record.type === 'token_usage_record') continue
+        if (record.type === 'response_item') return 'working'
+        if (record.type !== 'event_msg') return 'unknown'
+        switch (record.payload?.type) {
+          case 'task_started': case 'turn_started': return 'working'
+          case 'task_complete': case 'turn_complete': case 'turn_aborted':
+          case 'turn_completed': case 'task_aborted': return 'ended'
+          case 'token_count': case 'thread_settings_applied': continue
+          default: return 'unknown'
+        }
+      }
+      return 'unknown'
+    } finally { fs.closeSync(fd) }
+  },
+
   messageTimestampMs(d) {
     if (d?.type === 'response_item' && d.payload?.type === 'message' && (d.payload.role === 'user' || d.payload.role === 'assistant') && d.timestamp) {
       const t = Date.parse(d.timestamp)
@@ -296,7 +339,7 @@ export default {
   parseUsage(text, featherId) {
     const events = []
     let cwd = null, model = null, prev = null, rateLimits = null
-    for (const line of text.split('\n')) {
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line) continue
       let d
       try { d = JSON.parse(line) } catch { continue }
@@ -321,7 +364,7 @@ export default {
         } else u = last || total
         prev = total
       } else if (last) u = last
-      if (p.rate_limits && typeof p.rate_limits === 'object') rateLimits = { at, ...p.rate_limits }
+      if (p.rate_limits && (!p.rate_limits.limit_id || p.rate_limits.limit_id === 'codex') && typeof p.rate_limits === 'object' && (!rateLimits || at >= rateLimits.at)) rateLimits = { at, ...p.rate_limits }
       if (!u) continue
       const input = Math.max(0, Number(u.input_tokens) || 0)
       const cacheRead = Math.max(0, Number(u.cached_input_tokens) || 0)

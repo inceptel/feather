@@ -7,8 +7,10 @@ import { httpError } from '../config.js'
 import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
 import { detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
 import { releaseClaimedRollout } from '../harnesses/codex.js'
+import { allocateChatFolder } from './chat-folders.js'
+export { allocateChatFolder, chatFolderSlug } from './chat-folders.js'
 import { buildSystemPrompt } from '../prompts.js'
-import { readLatestMessages } from './stream.js'
+import { readLatestMessages } from './transcript.js'
 import { createChatDiscovery } from './chat-discovery.js'
 import { createChatPool } from './chat-pool.js'
 import { createBridgeTokenStore } from './bridge-tokens.js'
@@ -16,22 +18,6 @@ import { createBridgeTokenStore } from './bridge-tokens.js'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RECEIPT_TTL_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_RECEIPTS_PER_CHAT = 200
-
-export function chatFolderSlug(name) {
-  return String(name || 'new-chat').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'new-chat'
-}
-
-export function allocateChatFolder(root, name) {
-  fs.mkdirSync(root, { recursive: true })
-  const slug = chatFolderSlug(name)
-  for (let n = 1; n < 10_000; n++) {
-    const cwd = path.join(root, n === 1 ? slug : `${slug}-${n}`)
-    try { fs.mkdirSync(cwd); return cwd }
-    catch (e) { if (e.code !== 'EEXIST') throw e }
-  }
-  throw httpError(500, 'could not allocate a unique chat folder')
-}
 
 export function createChatService({
   config, chatsState, receiptsState, streamHub, searchIndex, linksService,
@@ -111,7 +97,11 @@ export function createChatService({
   }
 
   function onAdopted(id, externalId, fpath) {
-    chatsState.update(meta => meta[id] ? ({ ...meta, [id]: { ...meta[id], externalId } }) : meta)
+    chatsState.update(meta => {
+      if (!meta[id]) return meta
+      const { deferredStart, ...entry } = meta[id]
+      return { ...meta, [id]: { ...entry, externalId } }
+    })
     streamHub.resetOffset(id, 0)
     streamHub.watchTranscript(fpath, id, { fromEnd: false })
     streamHub.processFile(fpath, id)
@@ -150,6 +140,11 @@ export function createChatService({
     const adapter = getAdapter(agent)
     if (!adapter) throw httpError(400, `unsupported agent: ${agent}`)
     const entry = meta[id] || { agent, cwd: cwdOverride || config.home, title: id.slice(0, 8) }
+    if (entry.deferredStart && !entry.externalId) {
+      if (entry.archived) throw httpError(409, 'Unarchive the chat before starting it')
+      spawnChatProcess(id)
+      return { ok: true, alreadyActive: false }
+    }
     const fpath = adapter.transcriptPath(id, entry, config)
     if (fpath) streamHub.watchTranscript(fpath, id, { fromEnd: true })
     const bridgeEnv = issueBridgeEnv(id)
@@ -200,18 +195,21 @@ export function createChatService({
     void standbyPool.refill()
   }
 
-  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false, openingPrompt = null } = {}) {
+  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false, openingPrompt = null, deferredStart = false } = {}) {
     const chosenAgent = agent || config.defaultAgent
     if (!isSupportedAgent(chosenAgent)) throw httpError(400, `unsupported agent: ${chosenAgent}`)
     if (requestedId != null && !UUID_RE.test(String(requestedId))) throw httpError(400, 'invalid chat id (UUID required)')
 
+    if (deferredStart && (deferredStart !== true || chosenAgent !== 'codex' || prompt || openingPrompt || sidecar)) {
+      throw httpError(400, 'Only an empty Codex chat can defer its first start')
+    }
     if (requestId) {
       const existing = Object.entries(chatsState.read()).find(([, e]) => e.requestId === requestId)
       if (existing) return { id: existing[0], ...existing[1], status: 'ready' }
     }
 
     const title = String(name || rawTitle || '').trim().slice(0, 120) || 'New chat'
-    const canClaimStandby = standbyPool && !requestedId && !cwd && !model && !sidecar && !automated && chosenAgent === config.defaultAgent
+    const canClaimStandby = standbyPool && !deferredStart && !requestedId && !cwd && !model && !sidecar && !automated && chosenAgent === config.defaultAgent
     const warm = canClaimStandby ? standbyPool.acquire() : null
     if (warm) {
       const now = new Date().toISOString()
@@ -246,12 +244,13 @@ export function createChatService({
       ownedByV3: true,
       ...(sidecar ? { isSidecarPeer: true } : {}),
       ...(automated ? { automated: true } : {}),
+      ...(deferredStart ? { deferredStart: true } : {}),
       createdAt: now,
       updatedAt: now,
       ...(requestId ? { requestId } : {}),
     }
     chatsState.update(meta => ({ ...meta, [id]: entry }))
-    spawnChatProcess(id, { sidecar })
+    if (!deferredStart) spawnChatProcess(id, { sidecar })
 
     const firstPrompt = openingPrompt || prompt
     if (firstPrompt && firstPrompt.trim()) {
@@ -274,13 +273,17 @@ export function createChatService({
           return prev.response
         }
       }
+      if (messageId?.startsWith('quick-') && chatsState.read()[id]?.archived) {
+        throw httpError(409, 'This chat was archived. Choose another chat.')
+      }
       if (maySend && !maySend()) return { ok: false, cancelled: true }
       if (!tmuxIsActiveImpl(id)) {
         if (!resume) return { ok: false, cancelled: true, dormant: true }
         readyPromises.delete(id)
         resumeChatProcess(id)
-        await waitForPaneSettledImpl(tmuxName(id))
-      } else if (readyPromises.has(id)) {
+        if (!readyPromises.has(id)) await waitForPaneSettledImpl(tmuxName(id))
+      }
+      if (readyPromises.has(id)) {
         const readyOk = await readyPromises.get(id)
         if (!readyOk || !tmuxIsActiveImpl(id)) {
           throw httpError(503, 'Chat agent did not finish starting — please retry')
@@ -291,7 +294,8 @@ export function createChatService({
       if (adapter?.ensureInputReady && !(await adapter.ensureInputReady(id))) throw httpError(503, 'Chat agent is waiting on a startup prompt — please retry')
       if (maySend && !maySend()) return { ok: false, cancelled: true }
       watchWhenReady(id, { fromEnd: true })
-      const res = await deliverToTmuxImpl(id, clean, { maySend })
+      const options = !maySend && adapter?.prepareMessage ? await adapter.prepareMessage(id, clean, messageId) : undefined
+      const res = await deliverToTmuxImpl(id, clean, { ...options, maySend })
       if (res.cancelled) return { ok: false, cancelled: true }
       const response = { ok: true, submitted: true, sentAt: new Date().toISOString(), observed: res.observed }
       if (messageId) {
@@ -338,11 +342,13 @@ export function createChatService({
     return attached
   }
 
-  function getMessages(sessionId, limit = 100, before = 0) {
+  function getMessages(sessionId, limit = 100, before = 0, options) {
     const adapter = resolveAdapter(sessionId)
-    const fpath = resolveTranscriptPath(sessionId)
-    if (!adapter || !fpath) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null }
-    return readLatestMessages(fpath, adapter, limit, before)
+    const page = readLatestMessages(adapter && resolveTranscriptPath(sessionId), adapter, limit, before, options)
+    // A prior send receipt distinguishes missing history from a new empty chat.
+    if (options?.compact && !before && options.end === undefined && !page.messages.length &&
+        Object.keys(receiptsState.read()[sessionId] || {}).length) throw httpError(503, 'Waiting for chat history')
+    return page
   }
 
   function rename(sessionId, title) {
@@ -383,6 +389,7 @@ export function createChatService({
 
   const discovery = createChatDiscovery({
     config, chatsState, searchIndex, linksService, getMessages, resolveAdapter, resolveTranscriptPath, listSidecarGroups,
+    isSending: sendLock.busy,
   })
 
   return {

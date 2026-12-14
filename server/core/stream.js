@@ -1,119 +1,8 @@
+import { readCompleteLines, drained } from './transcript-lines.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { readCompleteLines, drained } from './transcript-lines.js'
-
-const TAIL_CHUNK_BYTES = 1024 * 1024
-
-export function lastCompleteLineOffset(fd, size) {
-  if (size === 0) return 0
-  const lastByte = Buffer.allocUnsafe(1)
-  fs.readSync(fd, lastByte, 0, 1, size - 1)
-  if (lastByte[0] === 10) return size
-  let pos = size
-  while (pos > 0) {
-    const len = Math.min(TAIL_CHUNK_BYTES, pos)
-    const start = pos - len
-    const chunk = Buffer.allocUnsafe(len)
-    fs.readSync(fd, chunk, 0, len, start)
-    const nl = chunk.lastIndexOf(10)
-    if (nl >= 0) return start + nl + 1
-    pos = start
-  }
-  return 0
-}
-
-export function completeFileOffset(fpath) {
-  const fd = fs.openSync(fpath, 'r')
-  try { return lastCompleteLineOffset(fd, fs.fstatSync(fd).size) }
-  finally { fs.closeSync(fd) }
-}
-
-function extractToolIntent(msg) {
-  for (let i = (msg?.content?.length || 0) - 1; i >= 0; i--) {
-    const b = msg.content[i]
-    if (b?.type === 'tool_use') {
-      const intent = typeof b.intent === 'string' && b.intent.trim()
-        ? b.intent.trim()
-        : (typeof b.input?.i === 'string' && b.input.i.trim()
-            ? b.input.i.trim()
-            : (typeof b.input?.toolSummary === 'string' && b.input.toolSummary.trim() ? b.input.toolSummary.trim() : ''))
-      return intent || b.name || null
-    }
-  }
-  return null
-}
-
-function deriveWorkingFromTail(tailEvent, reverseVisible) {
-  if (!tailEvent) return { working: false, activeToolIntent: null }
-  if (tailEvent.turnEnd) return { working: false, activeToolIntent: null }
-  const blocks = Array.isArray(tailEvent.content) ? tailEvent.content : []
-  const hasToolUse = blocks.some(b => b?.type === 'tool_use')
-  const hasText = blocks.some(b => b?.type === 'text' && b.text?.trim())
-  const isWorking = tailEvent.role === 'user' || hasToolUse || !hasText
-  if (!isWorking) return { working: false, activeToolIntent: null }
-  let activeToolIntent = extractToolIntent(tailEvent)
-  if (!activeToolIntent) {
-    for (const m of reverseVisible) {
-      if (m.role === 'user' && !(m.content || []).some(b => b.type === 'tool_result')) break
-      activeToolIntent = extractToolIntent(m)
-      if (activeToolIntent) break
-    }
-  }
-  return { working: true, activeToolIntent }
-}
-
-export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
-  if (!fpath || !fs.existsSync(fpath)) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null }
-  const wanted = Math.max(1, count) + Math.max(0, before)
-  const reverse = []
-  let tailEvent = null
-  const fd = fs.openSync(fpath, 'r')
-  const cursor = lastCompleteLineOffset(fd, fs.fstatSync(fd).size)
-  let pos = cursor
-  let suffix = Buffer.alloc(0)
-  try {
-    while (pos > 0 && reverse.length <= wanted) {
-      const len = Math.min(TAIL_CHUNK_BYTES, pos)
-      pos -= len
-      const chunk = Buffer.allocUnsafe(len)
-      fs.readSync(fd, chunk, 0, len, pos)
-      const data = suffix.length ? Buffer.concat([chunk, suffix]) : chunk
-      let end = data.length
-      while (end > 0 && reverse.length <= wanted) {
-        const nl = data.lastIndexOf(10, end - 1)
-        if (nl < 0) break
-        const line = data.subarray(nl + 1, end)
-        end = nl
-        if (!line.length) continue
-        const msg = adapter.parseLine(line.toString('utf8'))
-        if (!msg) continue
-        if (!tailEvent) tailEvent = msg
-        if (!msg.internal) reverse.push(msg)
-      }
-      suffix = Buffer.from(data.subarray(0, end))
-    }
-    if (pos === 0 && reverse.length <= wanted && suffix.length) {
-      const msg = adapter.parseLine(suffix.toString('utf8'))
-      if (msg) {
-        if (!tailEvent) tailEvent = msg
-        if (!msg.internal) reverse.push(msg)
-      }
-    }
-  } finally { fs.closeSync(fd) }
-
-  const all = reverse.slice(0, wanted).reverse()
-  const sliceEnd = Math.max(0, all.length - Math.max(0, before))
-  const sliceStart = Math.max(0, sliceEnd - Math.max(1, count))
-  const { working, activeToolIntent } = deriveWorkingFromTail(tailEvent, reverse)
-  return {
-    messages: all.slice(sliceStart, sliceEnd),
-    hasMore: reverse.length > wanted || sliceStart > 0,
-    cursor,
-    nextBefore: Math.max(0, before) + (sliceEnd - sliceStart),
-    working,
-    activeToolIntent,
-  }
-}
+import { chatMessage, completeFileOffset, lastCompleteLineOffset } from './transcript.js'
+export { completeFileOffset, lastCompleteLineOffset, readLatestMessages } from './transcript.js'
 
 export function lastMessageMsFromFile(fpath, adapter, fallbackMs = 0) {
   try {
@@ -161,6 +50,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
   const lastAssistantText = new Map() // sessionId -> latest assistant text (for Codex task_complete)
 
   const boundSseErrors = new WeakSet()
+  const compactClients = new WeakSet()
 
   function writeSse(res, chunk, cleanupSet) {
     if (!res || res.writableEnded || res.destroyed) { cleanupSet?.delete(res); return false }
@@ -172,11 +62,17 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     catch { cleanupSet?.delete(res); return false }
   }
 
-  function broadcastSession(sessionId, event, data, id = null) {
+  function broadcastSession(sessionId, event, data, id = null, bytes = 0) {
     const clients = sseClients.get(sessionId)
     if (!clients?.size) return
-    const chunk = `${id != null ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-    for (const res of clients) writeSse(res, chunk, clients)
+    const encode = payload => `${id != null ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`
+    let full, compact
+    for (const res of clients) {
+      const chunk = event === 'message' && compactClients.has(res)
+        ? (compact ??= encode(chatMessage(data, id, bytes)))
+        : (full ??= encode(data))
+      writeSse(res, chunk, clients)
+    }
   }
 
   function broadcastGlobal(event, data) {
@@ -222,9 +118,11 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     for await (const { line, offset } of readCompleteLines(fpath, start, stat.size)) {
       // resetOffset or forgetSession ran during the drain: start again from the new offset.
       if (fileOffsets.get(sessionId) !== expected) { job.nextPath = fpath; return }
+      const bytes = offset - start
+      start = offset
       expected = offset
       fileOffsets.set(sessionId, offset)
-      if (!line) continue
+      if (!line || (bytes > 65536 && adapter.ignoreRecord?.(line.slice(0,160)))) continue
       let msg = null
       try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] parseLine error (${sessionId.slice(0, 8)}): ${err.message}`); continue }
       if (!msg) continue
@@ -232,7 +130,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
         const t = extractText(msg)
         if (t) lastAssistantText.set(sessionId, t)
       }
-      if (!msg.internal) broadcastSession(sessionId, 'message', msg, offset)
+      if (!msg.internal) broadcastSession(sessionId, 'message', msg, offset, bytes)
       else if (msg.turnEnd) broadcastSession(sessionId, 'turn_end', { uuid: msg.uuid, timestamp: msg.timestamp }, offset)
       const finalText = msg.lastText || extractText(msg) || lastAssistantText.get(sessionId) || ''
       try { onMessage(sessionId, msg, finalText) }
@@ -243,7 +141,11 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
   function watchTranscript(fpath, sessionId, { fromEnd = false } = {}) {
     if (!fpath) return
     if (fromEnd && !fileOffsets.has(sessionId)) {
-      try { fileOffsets.set(sessionId, completeFileOffset(fpath)) } catch { fileOffsets.set(sessionId, 0) }
+      try { fileOffsets.set(sessionId, completeFileOffset(fpath)) }
+      catch (err) {
+        if (err.code !== 'ENOENT') console.warn('[stream] could not initialize watch position:', err.message)
+        fileOffsets.set(sessionId, 0)
+      }
     }
     const dir = path.dirname(fpath)
     const file = path.basename(fpath)
@@ -270,14 +172,22 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
   async function replay(res, clients, fpath, adapter, cursor) {
     for (;;) {
       const end = completeFileOffset(fpath)
+      const compact = compactClients.has(res)
+      if (compact && (end < cursor || end - cursor > 8 * 1024 * 1024)) {
+        writeSse(res, 'event: resync\ndata: {}\n\n', clients)
+        return
+      }
       if (end <= cursor) return
+      let previous = cursor
       for await (const { line, offset } of readCompleteLines(fpath, cursor, end)) {
-        if (!line) continue
+        const bytes = offset - previous
+        previous = offset
+        if (!line || (bytes > 65536 && adapter.ignoreRecord?.(line.slice(0,160)))) continue
         let msg = null
         try { msg = adapter.parseLine(line) } catch (err) { console.warn(`[stream] replay parseLine error: ${err.message}`) }
         if (!msg) continue
         let ok = true
-        if (!msg.internal) ok = writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(msg)}\n\n`, clients)
+        if (!msg.internal) ok = writeSse(res, `id: ${offset}\nevent: message\ndata: ${JSON.stringify(compact ? chatMessage(msg, offset, bytes) : msg)}\n\n`, clients)
         else if (msg.turnEnd) ok = writeSse(res, `id: ${offset}\nevent: turn_end\ndata: ${JSON.stringify({ uuid: msg.uuid, timestamp: msg.timestamp })}\n\n`, clients)
         if (!ok) return
         await drained(res)
@@ -291,7 +201,8 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     if (!sseClients.has(sid)) sseClients.set(sid, new Set())
     const clients = sseClients.get(sid)
-    writeSse(res, 'event: connected\ndata: {}\n\n', clients)
+    const compact = req.query.view === 'chat'
+    if (compact) compactClients.add(res)
 
     const fpath = resolvePath(sid)
     if (fpath) watchTranscript(fpath, sid, { fromEnd: true })
@@ -304,6 +215,14 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
       ? String(rawHeader).trim()
       : (rawQuery !== undefined && String(rawQuery).trim() !== '' ? String(rawQuery).trim() : null)
     const hasCursor = rawCursor !== null
+    // On a first subscription there is no replay cursor. The browser may
+    // have read history before this socket reached us, especially on mobile.
+    const connected = {}
+    if (compact && !hasCursor && fpath) {
+      try { connected.cursor = completeFileOffset(fpath) }
+      catch (err) { if (err.code !== 'ENOENT') console.warn('[stream] could not read initial position:', err.message) }
+    }
+    writeSse(res, `event: connected\ndata: ${JSON.stringify(connected)}\n\n`, clients)
     const parsedCursor = hasCursor ? parseInt(rawCursor, 10) : NaN
     const lastId = Number.isFinite(parsedCursor) && parsedCursor >= 0 ? parsedCursor : -1
     const adapter = resolveAdapter(sid)
@@ -320,8 +239,11 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
       hb.unref?.()
     }
     if (hasCursor && lastId >= 0 && fpath && adapter) {
-      replay(res, clients, fpath, adapter, lastId)
-        .catch(err => { if (err.code !== 'ENOENT') console.warn(`[stream] replay failed: ${err.message}`) })
+      return replay(res, clients, fpath, adapter, lastId)
+        .catch(err => {
+          if (err.code !== 'ENOENT') console.warn('[stream] replay failed:',err.message)
+          if (compact) writeSse(res, 'event: resync\ndata: {}\n\n', clients)
+        })
         .finally(join)
     } else join()
   }
