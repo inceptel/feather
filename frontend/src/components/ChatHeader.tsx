@@ -1,5 +1,9 @@
+import { QuickBar } from '../quick/QuickSend'
+import { ModelLabel } from './ModelLabel'
+import { agentName } from '../mobile/library'
+import type { QuickSend } from '../quick/send'
 import { Show } from 'solid-js'
-import type { PinMeta, SessionItem } from '../api'
+import type { ChatModel, PinMeta, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import type { RouteView } from './Sidebar'
 import { MocapMenuItem } from './VoiceMotionBar'
@@ -28,6 +32,8 @@ export function ChatStatusBanners(props: {
 }
 
 export function ChatHeader(props: {
+  model?: ChatModel
+  quick: QuickSend
   route: RouteView
   currentChatId: string | null
   currentSession: SessionItem | null
@@ -49,14 +55,21 @@ export function ChatHeader(props: {
       <button class="btn btn-icon menu-btn" aria-label="Menu" onClick={props.onOpenMenu}>☰</button>
       <Show when={props.route.kind === 'chat'} fallback={
         <div class="topbar-title">
-          <strong>Feather v3</strong>
+          <strong>Feather</strong>
           <span>{props.route.kind === 'shell' ? 'terminal (bash)' : props.route.kind}{props.buildStamp ? ` · ${props.buildStamp}` : ''}</span>
         </div>
       }>
         <div class="topbar-title">
           <strong>{props.currentSession?.title || props.currentChatId?.slice(0, 8)}</strong>
-          <span>{props.currentSession?.agent || 'chat'} · {props.currentSession?.cwd || ''}</span>
+          <span class="desktop-summary">
+            {agentName(props.currentSession?.agent || '')}
+            <Show when={props.model}>{info=><ModelLabel info={info()}/>}</Show>
+            <Show when={props.currentSession?.cwd}><span class="desktop-cwd">· {props.currentSession?.cwd}</span></Show>
+          </span>
         </div>
+      </Show>
+      <QuickBar quick={props.quick}/>
+      <Show when={props.route.kind === 'chat'}>
         <button class={`btn ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
           {props.currentSession?.autopilot?.enabled ? 'Stop auto' : 'Keep working'}
         </button>
@@ -65,6 +78,7 @@ export function ChatHeader(props: {
           <Show when={props.menuOpen}>
             <div class="overflow-backdrop" onClick={props.onCloseOverflow} />
             <div class="overflow-menu" role="menu">
+              <a class="overflow-item" href={'#' + props.currentChatId} target="_blank" rel="noopener" onClick={props.onCloseOverflow}>↗ Open in new tab</a>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onTogglePin() }}>
                 {props.pins[props.currentChatId || '']?.pinned ? '★ Unpin chat' : '☆ Pin chat'}
               </button>

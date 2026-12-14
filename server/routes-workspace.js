@@ -1,3 +1,5 @@
+import { recentCodexQuota } from './core/codex-quota.js'
+
 // Route group for Wiki, Memory, Scheduler, Sidecar, Inbox, Costs, Quick Links, and Pins.
 export function installWorkspaceRoutes(app, {
   wrap,
@@ -65,6 +67,7 @@ export function installWorkspaceRoutes(app, {
   app.delete('/api/scheduler/rules/:id', wrap(req => { scheduler.deleteRule(decodeURIComponent(req.params.id)); return { ok: true } }))
 
   // Costs, Quick Links, Pins
+  app.get('/api/usage/codex', wrap(() => recentCodexQuota(config)))
   app.get('/api/usage', wrap(req => usage.snapshot(req.query.refresh === '1')))
   app.get('/api/quick-links', (_req, res) => res.json(quickLinksState.read()))
   app.post('/api/quick-links', wrap(req => {

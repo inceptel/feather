@@ -15,6 +15,8 @@ function ensureInit() {
 type QuickKey = { label: string; title: string; raw: string | ((appCursor: boolean) => string); key?: string; repeat?: boolean }
 
 const arrow = (c: string) => (app: boolean) => (app ? `\x1bO${c}` : `\x1b[${c}`)
+// Open the Codex question queue. Never send Enter or choose a response here.
+const SHIFT_LEFT: QuickKey = { label: '⇧←', title: 'Shift+Left', raw: '\x1b[1;2D' }
 
 const TOP_ROW: QuickKey[] = [
   { label: 'Esc', title: 'Escape', raw: '\x1b', key: 'Escape' },
@@ -41,7 +43,7 @@ const TAB_ROW: QuickKey[] = [
 const REPEAT_DELAY_MS = 380
 const REPEAT_EVERY_MS = 75
 
-export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; onDisconnected?: () => void }) {
+export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; codex?: boolean; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let selectBody: HTMLPreElement | undefined
   let ws: WebSocket | null = null
@@ -53,8 +55,10 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
 
   const [selectText, setSelectText] = createSignal<string | null>(null)
   const [copied, setCopied] = createSignal('')
+  const [connected, setConnected] = createSignal(false)
 
   function disconnect() {
+    setConnected(false)
     ro?.disconnect(); ro = null
     ws?.close(); ws = null
     term?.dispose(); term = null
@@ -92,10 +96,11 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     }
 
     ws = new WebSocket(wsUrl(targetUrl))
-    ws.onopen = () => { sendResize(); term?.focus() }
+    ws.onopen = () => { if (myGen === gen) { setConnected(true); sendResize(); term?.focus() } }
     ws.onmessage = e => { if (typeof e.data === 'string') term?.write(e.data) }
     ws.onclose = (ev) => {
       if (myGen !== gen) return
+      setConnected(false)
       term?.write(`\r\n\x1b[90m[terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}]\x1b[0m\r\n`)
       if (ev.reason === 'session not active') props.onDisconnected?.()
     }
@@ -219,6 +224,7 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
       classList={{ 'term-key-arrow': !!q.repeat }}
       title={q.title}
       aria-label={q.title}
+      disabled={!q.key && !connected()}
       onPointerDown={e => onKeyDown(q, e)}
       onMouseDown={e => e.preventDefault()}
       onPointerUp={stopRepeat}
@@ -251,16 +257,21 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
         </Show>
       </div>
       <div class="terminal-keys">
-        {TOP_ROW.map(keyButton)}
-        <button
-          type="button"
-          class="btn term-key term-key-select"
-          classList={{ active: selectText() !== null }}
-          title="Select and copy text"
-          onClick={() => (selectText() === null ? void openSelect() : closeSelect())}
-        >{selectText() === null ? 'Select' : 'Done'}</button>
-        {ARROW_ROW.map(keyButton)}
-        <Show when={props.mode === 'shell'}>{TAB_ROW.map(keyButton)}</Show>
+        <div class="terminal-key-row">
+          {TOP_ROW.map(keyButton)}
+          <button
+            type="button"
+            class="btn term-key term-key-select"
+            classList={{ active: selectText() !== null }}
+            title="Select and copy text"
+            onClick={() => (selectText() === null ? void openSelect() : closeSelect())}
+          >{selectText() === null ? 'Select' : 'Done'}</button>
+        </div>
+        <div class="terminal-key-row">
+          <Show when={props.codex}>{keyButton(SHIFT_LEFT)}</Show>
+          {ARROW_ROW.map(keyButton)}
+        </div>
+        <Show when={props.mode === 'shell'}><div class="terminal-key-row">{TAB_ROW.map(keyButton)}</div></Show>
       </div>
     </div>
   )

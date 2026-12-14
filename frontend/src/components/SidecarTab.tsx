@@ -1,3 +1,4 @@
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
 import { addSidecarPeer, createSidecar, deleteSidecar, fetchSidecar, fetchSidecars, postSidecar, removeSidecarPeer, type AgentInfo, type SidecarGroup, type SidecarMessage } from '../api'
 import { apiUrl } from '../lib/path'
@@ -130,9 +131,9 @@ export function SidecarTab(props: {
             <div class="chip-row">
               <For each={g().members}>{(m) => (
                 <span class="chip">
-                  <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', padding: '0' }} onClick={() => props.onOpenChat(m.sessionId)}>
+                  <ChatLink chatId={m.sessionId} class="btn-ghost" style={{ border: 'none', cursor: 'pointer', padding: '0' }} open={() => props.onOpenChat(m.sessionId)}>
                     {m.role} <Show when={m.agent}><span class={`badge badge-${m.agent}`}>{m.agent}</span></Show>
-                  </button>
+                  </ChatLink>
                   <Show when={m.spawned}>
                     <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
                       onClick={async () => {

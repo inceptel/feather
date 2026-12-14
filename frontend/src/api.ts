@@ -36,7 +36,13 @@ export interface SessionItem {
   automated?: boolean
   archived?: boolean
   sidecars?: NestedSidecar[]
-  match?: { snippet: Array<{ text: string; match: boolean }>; count: number } | null
+  match?: { messageId?: string | null; snippet: Array<{ text: string; match: boolean }>; count: number } | null
+}
+
+export interface ChatModel {
+  model: string
+  effort?: string
+  source: 'terminal' | 'session' | 'last' | 'selected'
 }
 
 export interface ContentBlock {
@@ -48,6 +54,7 @@ export interface ContentBlock {
   input?: Record<string, any>
   intent?: string
   tool_use_id?: string
+  deferredCursor?: number
   content?: any
   is_error?: boolean
   details?: any
@@ -60,12 +67,14 @@ export interface ChatMessage {
   content: ContentBlock[]
   turnEnd?: boolean
   delivery?: 'sent' | 'delivered'
+  streamCursor?: number
 }
 
 export interface MessagesResponse {
   messages: ChatMessage[]
   hasMore: boolean
   cursor: number
+  olderCursor?: number
   nextBefore: number
   working?: boolean
   activeToolIntent?: string | null
@@ -164,20 +173,26 @@ export interface PinMeta {
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), init)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
+    throw new Error('Sign in to Feather again. Your message has not been confirmed.')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  if (data === null && res.status !== 204) throw new Error('Invalid response from Feather')
   return data as T
 }
 
-const post = <T>(path: string, body?: any, headers?: Record<string, string>) =>
+const post = <T>(path: string, body?: any, headers?: Record<string, string>, signal?: AbortSignal) =>
   req<T>(path, {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', ...(headers || {}) },
     body: body === undefined ? '{}' : JSON.stringify(body),
   })
 
 export const fetchHealth = () => req<{ status: string; version: string; uptime: number; capabilities?: Record<string, boolean> }>('/api/health')
 export const fetchAgents = () => req<{ agents: AgentInfo[]; defaultAgent: string }>('/api/agents')
+export const fetchChatModels = (ids: string[], signal: AbortSignal) =>
+  req<{ models: Record<string, ChatModel> }>('/api/session-models?ids='+ids.join(','), { signal, cache:'no-store' })
 export const fetchSessions = (q = '', limit = 300, { includeArchived = false, signal }: { includeArchived?: boolean; signal?: AbortSignal } = {}) =>
   req<{ sessions: SessionItem[] }>(
     `/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}${includeArchived ? '&includeArchived=1' : ''}`,
@@ -185,10 +200,42 @@ export const fetchSessions = (q = '', limit = 300, { includeArchived = false, si
   )
 export const createChat = (body: { agent?: string; name?: string; title?: string; cwd?: string; prompt?: string; model?: string; requestId?: string }) =>
   post<{ id: string; cwd: string; agent: string; title: string; fromPool?: boolean }>('/api/chats', body)
-export const fetchMessages = (id: string, limit = 120, before = 0, opts?: { signal?: AbortSignal }) =>
-  req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?limit=${limit}&before=${before}`, { signal: opts?.signal })
+export async function fetchMessages(id: string, signal: AbortSignal, {
+  limit = 120, before = 0, end, compact = true,
+}: { limit?: number; before?: number; end?: number; compact?: boolean } = {}) {
+  const query = new URLSearchParams({ limit: String(limit), before: String(before) })
+  if (compact) query.set('view', 'chat')
+  if (end !== undefined) query.set('end', String(end))
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal.aborted) cancel()
+  signal.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(cancel, 15_000)
+  try {
+    const data = await req<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages?${query}`,
+      { signal: controller.signal, cache: 'no-store' })
+    if (!Array.isArray(data.messages) || !Number.isSafeInteger(data.cursor) || data.cursor < 0 ||
+      typeof data.hasMore !== 'boolean' || !Number.isSafeInteger(data.nextBefore) ||
+      (end !== undefined && data.cursor !== end)) throw new Error('Invalid or expired message page')
+    return data
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
+export async function fetchToolResult(id: string, block: ContentBlock, signal: AbortSignal) {
+  const end = block.deferredCursor
+  if (!end || !block.tool_use_id) throw new Error('Missing output reference')
+  const page = await fetchMessages(id, signal, { limit: 1, end, compact: false })
+  const result = page.messages[0]?.content.find(b => b.type === 'tool_result' && b.tool_use_id === block.tool_use_id)
+  if (!result) throw new Error('Output is no longer available at this position')
+  return result
+}
 export const sendMessage = (id: string, text: string, messageId?: string) =>
-  post<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/send`, { text }, messageId ? { 'X-Feather-Message-ID': messageId } : undefined)
+  post<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/send`, { text },
+    messageId ? { 'X-Feather-Message-ID': messageId } : undefined,
+    messageId?.startsWith('quick-') ? AbortSignal.timeout(45_000) : undefined)
 export const resumeChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/resume`)
 export const interruptChat = (id: string) => post(`/api/sessions/${encodeURIComponent(id)}/interrupt`)
 export const renameChat = (id: string, title: string) => post(`/api/sessions/${encodeURIComponent(id)}/rename`, { title })
@@ -259,6 +306,11 @@ export const deleteRule = (id: string) => req(`/api/scheduler/rules/${encodeURIC
 export const stopAllAutopilot = () => post<{ ok: boolean; stopped: number }>('/api/scheduler/stop-all')
 export const stopAutopilotChat = (id: string) => post(`/api/scheduler/chats/${encodeURIComponent(id)}/stop`)
 
+export const fetchCodexQuota = () => req<CodexQuota>('/api/usage/codex')
+export interface CodexQuota {
+  windows: Array<{ name: string; utilization: number; resetsAt?: string | null }>
+  observedAt?: string | null
+}
 export const fetchUsage = (refresh = false) => req<any>(`/api/usage${refresh ? '?refresh=1' : ''}`)
 export const fetchQuickLinks = () => req<QuickLink[]>('/api/quick-links')
 export const saveQuickLinks = (links: QuickLink[]) => post('/api/quick-links', links)
@@ -302,21 +354,22 @@ export async function uploadFile(
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new MediaHttpError(res.status, data.error || `Upload HTTP ${res.status}`)
+    if (typeof data.path !== 'string') throw new MediaHttpError(401, 'Upload incomplete. Sign in again.')
     return data
   })
 }
 
-export async function transcribeAudio(blob: Blob, onAttempt?: (attempt: number) => void): Promise<string> {
+export async function transcribeAudio(blob: Blob, onAttempt?: (attempt: number) => void, signal?: AbortSignal): Promise<string> {
   return retryMediaOperation(async (attempt) => {
     onAttempt?.(attempt)
     const res = await fetch(apiUrl('/api/transcribe'), {
       method: 'POST',
       headers: { 'Content-Type': blob.type || 'audio/webm' },
       body: blob,
-      signal: AbortSignal.timeout(120_000),
+      signal: signal || AbortSignal.timeout(120_000),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new MediaHttpError(res.status, data.error || `Transcribe HTTP ${res.status}`)
     return String(data.transcript ?? data.text ?? '').trim()
-  })
+  }, signal ? { attempts: 1 } : undefined)
 }

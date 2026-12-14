@@ -274,7 +274,7 @@ export default {
 
   parseUsage(text, sessionId) {
     const events = []
-    for (const line of text.split('\n')) {
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line || !line.includes('PLANNER_RESPONSE')) continue
       let d
       try { d = JSON.parse(line) } catch { continue }

@@ -190,7 +190,7 @@ export default {
   parseUsage(text, sessionId) {
     const byId = new Map()
     let order = 0
-    for (const line of text.split('\n')) {
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line.includes('"usage"')) continue
       let entry
       try { entry = JSON.parse(line) } catch { continue }

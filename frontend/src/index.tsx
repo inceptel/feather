@@ -2,6 +2,37 @@ import { render } from 'solid-js/web'
 import 'katex/dist/katex.min.css'
 import './styles/app.css'
 import './styles/inbox.css'
-import App from './App'
+import { beginWindow } from './lib/chatWindow'
+import { isPhoneLayout, resolveBookmark } from './lib/navigation'
 
-render(() => <App />, document.getElementById('root')!)
+const root = document.getElementById('root')!
+async function start() {
+  const phone = isPhoneLayout()
+  const entry = phone ? import('./mobile/MobileApp') : import('./App')
+  const [leaving, { default: App }, enter] = await Promise.all([resolveBookmark(), entry, beginWindow(root)])
+  if (leaving || (enter && !enter())) return
+  root.replaceChildren()
+  render(() => <App />, root)
+  if (enter) requestAnimationFrame(() => {
+    const input = document.querySelector<HTMLTextAreaElement>('.composer-input')
+    input?.focus()
+    if (input) input.setSelectionRange(input.value.length, input.value.length)
+  })
+  if (phone && 'serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .catch(error => console.warn('[Feather] offline page unavailable:', error))
+  }
+}
+
+void start().catch(error => {
+  console.error('[Feather] unable to start:', error)
+  const panel = document.createElement('main')
+  panel.className = 'card'
+  panel.textContent = 'Feather couldn’t load. Check your connection and try again.'
+  const button = document.createElement('button')
+  button.className = 'btn'
+  button.textContent = 'Reload Feather'
+  button.onclick = () => window.location.reload()
+  panel.appendChild(button)
+  root.replaceChildren(panel)
+})

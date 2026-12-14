@@ -1,0 +1,32 @@
+/* The harness keeps its own icon and color. The model stays secondary. */
+.model-label,.phone .hit-body small .model-label,.topbar-title .model-label {
+  display:inline-flex; align-items:baseline; gap:.3em; flex:0 1 auto; min-width:0; max-width:100%;
+  color:var(--text-secondary); font-weight:530; line-height:1.35;
+  white-space:nowrap; overflow:hidden; text-align:left;
+}
+.model-label .model-name,.topbar-title .model-name {
+  font:inherit; color:inherit; min-width:0; overflow:hidden; text-overflow:ellipsis;
+}
+.model-label .model-effort,.topbar-title .model-effort {
+  font:inherit; font-weight:450; color:var(--text-muted); flex:none;
+}
+.phone .chat-info .chat-summary { flex-wrap:wrap; justify-content:center; max-width:100%; gap:2px 6px; }
+.phone .chat-harness { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.phone .chat-info:has(.model-label) { padding:5px 0; gap:2px; }
+.phone .conversation-head:has(.model-label) { height:auto; min-height:59px; }
+.phone .chat-info .model-label,.phone .hit-body small .model-label,.topbar-title .model-label {
+  padding:1px 6px; border-radius:6px; background:var(--bg-elevated);
+  font-size:11.5px; letter-spacing:-.01em;
+}
+.phone .hit-body small .model-label { margin-left:3px; flex:none; }
+.phone .hit-body small:has(.model-label) { container:chat-meta / inline-size; flex-wrap:wrap; row-gap:3px; }
+.phone .hit-body small .mint:has(+ .model-label) { flex:none; }
+.phone .hit-body small:has(i ~ i) .model-effort { display:none; }
+@container chat-meta (max-width:245px) {
+  .phone .hit-body .model-effort { display:none; }
+}
+.topbar-title .desktop-summary { display:flex; align-items:center; gap:6px; margin-top:1px; }
+.topbar-title .desktop-cwd { min-width:0; flex:0 5 auto; }
+.topbar-title .desktop-summary .model-label { flex-shrink:0; max-width:calc(100% - 48px); }
+.chat-row > .model-label { font-size:11px; color:var(--text-muted); }
+.chat-row.active > .model-label { color:var(--text-secondary); }

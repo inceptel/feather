@@ -110,6 +110,7 @@ export function loadConfig(env = process.env) {
     publicOrigin: (env.FEATHER_PUBLIC_ORIGIN || '').replace(/\/+$/, ''),
     publicHost: (env.FEATHER_PUBLIC_HOST || '').trim().toLowerCase(),
     deepgramKey: env.FEATHER_DEEPGRAM_API_KEY || readKeyvaultKey('FEATHER_DEEPGRAM_API_KEY', home, env) || '',
+    openaiKey: env.FEATHER_OPENAI_API_KEY || readKeyvaultKey('FEATHER_OPENAI_API_KEY', home, env) || '',
     ompAuthGatewayUrl: (env.FEATHER_OMP_AUTH_GATEWAY_URL || '').replace(/\/+$/, ''),
     ompAuthGatewayTokenFile: path.resolve(env.FEATHER_OMP_AUTH_GATEWAY_TOKEN_FILE || path.join(home, '.omp/auth-gateway.token')),
     ompModel: (env.FEATHER_OMP_MODEL ?? 'anthropic/claude-opus-5-5').trim(),

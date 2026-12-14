@@ -1,3 +1,4 @@
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { deleteRule, fetchScheduler, runRule, saveRule, stopAllAutopilot, stopAutopilotChat, toggleRule, type SessionItem } from '../api'
 
@@ -73,10 +74,10 @@ export function SchedulerView(props: {
           <strong>Working now ({activeAutopilot().length})</strong>
           <For each={activeAutopilot()} fallback={<div style={{ color: 'var(--text-muted)', 'font-size': '13px' }}>No chats on autopilot right now.</div>}>{(chat) => (
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'border-top': '1px solid var(--border-subtle)', 'padding-top': '8px' }}>
-              <button class="btn btn-ghost" style={{ flex: '1', 'justify-content': 'flex-start' }} onClick={() => props.onOpenChat?.(chat.id)}>
+              <ChatLink chatId={chat.id} class="btn btn-ghost" style={{ flex: '1', 'justify-content': 'flex-start' }} open={() => props.onOpenChat?.(chat.id)}>
                 <span>{chat.title}</span>
                 <span class="badge" style={{ background: 'rgba(240,180,76,0.2)', color: 'var(--warn)' }}>iter {chat.autopilot?.iteration || 0}</span>
-              </button>
+              </ChatLink>
               <button class="btn btn-danger" onClick={async () => { await stopAutopilotChat(chat.id); props.onSessionsChanged?.() }}>Stop</button>
             </div>
           )}</For>
@@ -119,9 +120,9 @@ export function SchedulerView(props: {
               <span style={{ color: 'var(--text-muted)', 'font-size': '12px' }}>
                 {r.after ? `after ${r.after}` : (r.cron || `every ${Math.round((r.every || 0) / 60_000)}m`)}
               </span>
-              <Show when={r.runtime?.running?.sessionId}>
-                <button class="btn" onClick={() => props.onOpenChat?.(r.runtime.running.sessionId)}>Open ↗</button>
-              </Show>
+              <Show when={r.runtime?.running?.sessionId || r.sessionId}>{id =>
+                <ChatLink class="btn" chatId={id()} open={props.onOpenChat}>Open chat</ChatLink>
+              }</Show>
               <button class="btn" onClick={async () => { await toggleRule(r.id, !r.enabled); await load() }}>{r.enabled ? 'Pause' : 'Enable'}</button>
               <button class="btn btn-primary" disabled={!!r.runtime?.running} onClick={async () => { await runRule(r.id); await load() }}>
                 {r.runtime?.running ? 'Running…' : 'Run now'}
@@ -149,7 +150,7 @@ export function SchedulerView(props: {
                 <span style={{ color: run.outcome === 'done' ? 'var(--accent)' : 'var(--danger)' }}>{run.outcome}</span>
                 <span style={{ flex: '1', color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{run.detail || ''}</span>
                 <Show when={run.sessionId}>
-                  <button class="btn btn-ghost" style={{ 'min-height': '28px', padding: '2px 8px', 'font-size': '11px' }} onClick={() => props.onOpenChat?.(run.sessionId)}>Open</button>
+                  <ChatLink chatId={run.sessionId} class="btn btn-ghost" style={{ 'min-height': '28px', padding: '2px 8px', 'font-size': '11px' }} open={() => props.onOpenChat?.(run.sessionId)}>Open</ChatLink>
                 </Show>
                 <span style={{ color: 'var(--text-muted)' }}>{String(run.finishedAt || '').slice(5, 16).replace('T', ' ')}</span>
               </div>

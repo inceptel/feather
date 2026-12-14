@@ -14,6 +14,7 @@ export function createVoiceRecorder(opts: {
   getSessionId: () => string
   onCaptured: (blob: Blob, originSessionId: string, autoSend: boolean) => Promise<void>
   onError: (msg: string) => void
+  dictation?: boolean
 }) {
   const [recording, setRecording] = createSignal(false)
   const [recSec, setRecSec] = createSignal(0)
@@ -27,9 +28,10 @@ export function createVoiceRecorder(opts: {
   const [mocap, setMocap] = createSignal(motionController.getSnapshot())
 
   let recorder: MediaRecorder | null = null
-  let recChunks: Blob[] = []
+  let generation = 0
+  let opening = false
+  let disposed = false
   let recTimer: ReturnType<typeof setInterval> | undefined
-  let recOriginSessionId = ''
   let sendAfterStop = false
   let audioCtx: AudioContext | null = null
   let levelRaf = 0
@@ -70,7 +72,7 @@ export function createVoiceRecorder(opts: {
           setCalStats(s => ({ ...s, maxPeakDps: Math.max(s.maxPeakDps, res.peakDps), maxDegrees: Math.max(s.maxDegrees, res.integratedDegrees) }))
         }
       } else if (res.triggered && recording() && !sendAfterStop) {
-        stopAndSend()
+        stop(true)
       }
     }
     window.addEventListener('devicemotion', motionListener, { passive: true })
@@ -79,7 +81,7 @@ export function createVoiceRecorder(opts: {
   createEffect(() => {
     const isRec = recording()
     const snap = mocap()
-    if (!isRec) { detachMotion('off'); return }
+    if (opts.dictation || !isRec) { detachMotion('off'); return }
     if (!snap.supported) { detachMotion('unsupported'); return }
     if (!snap.enabled) { detachMotion('off'); return }
     if (snap.permission === 'unknown') { detachMotion('needs-permission'); return }
@@ -93,20 +95,32 @@ export function createVoiceRecorder(opts: {
     setAudioLevel(0)
   }
 
-  function stopAndSend() {
-    sendAfterStop = true
+  function stop(send = false) {
+    generation++
+    opening = false
+    if (!recorder || recorder.state === 'inactive') return
+    sendAfterStop = send
     detachMotion('off')
     stopAudioMeter()
     setRecording(false)
     clearInterval(recTimer)
-    try { recorder?.stop() } catch {}
+    try { recorder.stop() } catch (e) { console.warn('[voice] stop',e) }
+    recorder.stream.getTracks().forEach(track => track.stop())
   }
 
-  function startAudioMeter(stream: MediaStream) {
+  function prepareMeter() {
+    if (audioCtx) return
     try {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext
       if (!Ctx) return
       audioCtx = new Ctx()
+      if (audioCtx?.state === 'suspended') void audioCtx.resume().catch(e=>console.warn('[voice] meter unavailable',e))
+    } catch { /* a meter is optional */ }
+  }
+  function startAudioMeter(stream: MediaStream) {
+    prepareMeter()
+    if (!audioCtx) return
+    try {
       const src = audioCtx.createMediaStreamSource(stream)
       const analyser = audioCtx.createAnalyser()
       analyser.fftSize = 256
@@ -124,42 +138,62 @@ export function createVoiceRecorder(opts: {
   }
 
   async function toggleMic() {
-    if (recording()) {
-      sendAfterStop = false
-      detachMotion('off')
-      stopAudioMeter()
-      setRecording(false)
-      clearInterval(recTimer)
-      try { recorder?.stop() } catch {}
-      return
-    }
+    if (recording()) { stop(); return }
+    if (disposed || opening || recorder) return
+    const origin = opts.getSessionId()
+    const turn = ++generation
+    opening = true
+    let stream: MediaStream | undefined
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-      recOriginSessionId = opts.getSessionId()
-      recChunks = []
+      if (opts.dictation) prepareMeter() // still in the microphone button gesture
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      if (disposed || turn !== generation || origin !== opts.getSessionId()) {
+        stream.getTracks().forEach(t => t.stop())
+        return
+      }
+      const chunks: Blob[] = []
       sendAfterStop = false
       const mimeType = pickAudioMime()
-      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
-      recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data) }
-      recorder.onerror = () => { try { recorder?.stop() } catch {} }
-      recorder.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop())
+      const current = recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      current.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+      current.onerror = () => {
+        if (current !== recorder) return
+        stop()
+        if (opts.dictation) {
+          recorder = null
+          // A device can disappear after the browser has already set the
+          // recorder to inactive. Discard its partial, unapproved capture.
+          current.stream.getTracks().forEach(track=>track.stop())
+          stopAudioMeter()
+          setRecording(false)
+          clearInterval(recTimer)
+          opts.onError('Recording stopped unexpectedly.')
+        }
+      }
+      current.onstop = async () => {
+        current.stream.getTracks().forEach(t => t.stop())
+        if (recorder !== current) return
+        recorder = null
         detachMotion('off')
         stopAudioMeter()
+        setRecording(false)
+        clearInterval(recTimer)
         const autoSend = sendAfterStop
         sendAfterStop = false
-        const blob = new Blob(recChunks, { type: recorder?.mimeType || mimeType || 'audio/webm' })
-        if (blob.size) await opts.onCaptured(blob, recOriginSessionId, autoSend)
+        const blob = new Blob(chunks, { type: current.mimeType || mimeType || 'audio/webm' })
+        if (blob.size) await opts.onCaptured(blob, origin, autoSend)
+        else opts.onError('The recording was empty.')
       }
-      recorder.start(1000)
+      current.start(1000)
       setRecSec(0)
       const started = Date.now()
       recTimer = setInterval(() => setRecSec(Math.floor((Date.now() - started) / 1000)), 250)
       setRecording(true)
       startAudioMeter(stream)
     } catch (err: any) {
-      opts.onError(err?.message || 'Mic unavailable')
-    }
+      stream?.getTracks().forEach(track => track.stop())
+      if (turn === generation) { stopAudioMeter(); recorder = null; opts.onError(err?.message || 'Mic unavailable') }
+    } finally { if (turn === generation) opening = false }
   }
 
   function toggleCalibration() {
@@ -170,6 +204,8 @@ export function createVoiceRecorder(opts: {
 
   function cleanup() {
     unsubMotion()
+    disposed = true
+    stop()
     clearInterval(recTimer)
     detachMotion('off')
     stopAudioMeter()
@@ -177,6 +213,6 @@ export function createVoiceRecorder(opts: {
 
   return {
     recording, recSec, audioLevel, spinState, motionPeakDps, motionDegrees, motionSeries,
-    tossCal, calStats, toggleMic, stopAndSend, toggleCalibration, cleanup,
+    tossCal, calStats, toggleMic, stopAndSend: () => stop(true), leave: () => stop(), toggleCalibration, cleanup,
   }
 }

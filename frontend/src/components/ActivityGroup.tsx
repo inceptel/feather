@@ -1,5 +1,5 @@
-import { For, Show, createMemo } from 'solid-js'
-import type { ChatMessage, ContentBlock } from '../api'
+import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js'
+import { fetchToolResult, type ChatMessage, type ContentBlock } from '../api'
 import { ansiToHtml, renderMarkdown } from '../lib/markdown'
 import { fileUrl } from '../lib/path'
 import {
@@ -17,6 +17,7 @@ import {
 } from '../lib/tools'
 
 export function ToolBlock(props: {
+  sessionId: string
   block: ContentBlock
   result?: ContentBlock
   onLightbox: (src: string) => void
@@ -32,7 +33,24 @@ export function ToolBlock(props: {
   const steps = createMemo(() => pres().name === 'Steps' ? extractSteps(inp()) : null)
   const isAgent = () => pres().name === 'Agent'
   const viewImg = () => toolImagePath(props.block.name || '', inp())
-  const output = createMemo(() => toolOutputDisplay(props.result))
+  const [detail, setDetail] = createSignal<ContentBlock>()
+  const [loadStatus, setLoadStatus] = createSignal<'idle' | 'loading' | 'error'>('idle')
+  const output = createMemo(() => toolOutputDisplay(detail() ?? props.result))
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  async function loadOutput() {
+    const ref = props.result
+    if (!ref?.deferredCursor || detail() || loadStatus() === 'loading') return
+    setLoadStatus('loading')
+    try {
+      const result = await fetchToolResult(props.sessionId, ref, request.signal)
+      if (!request.signal.aborted) { setDetail(result); setLoadStatus('idle') }
+    } catch (error) {
+      if (request.signal.aborted) return
+      console.warn('[chat] could not fetch tool output:', error)
+      setLoadStatus('error')
+    }
+  }
   const lineCount = () => output().text ? output().text.split('\n').length : 0
   const kvRows = createMemo(() => formatReadableKv(inp()))
 
@@ -47,7 +65,7 @@ export function ToolBlock(props: {
   }
 
   return (
-    <details class="tool-card">
+    <details class="tool-card" onToggle={e => { if (e.currentTarget.open) void loadOutput() }}>
       <summary>
         <span style={{ color: statusColor(), 'font-weight': '700', 'flex-shrink': '0' }}>{statusMark()}</span>
         <span style={{ 'font-weight': '600', 'white-space': 'nowrap', 'flex-shrink': '0' }}>{icon()} {pres().name}</span>
@@ -146,6 +164,10 @@ export function ToolBlock(props: {
           </div>
         </Show>
 
+        <Show when={loadStatus() === 'loading'}><div class="muted" role="status">Loading output…</div></Show>
+        <Show when={loadStatus() === 'error'}>
+          <button type="button" class="btn" onClick={loadOutput}>Retry loading output</button>
+        </Show>
         <Show when={output().images.length > 0}>
           <div class="msg-attachments" style={{ padding: '8px 10px', 'border-top': '1px solid var(--border)' }}>
             <For each={output().images}>{(img) => {
@@ -181,6 +203,7 @@ export function ToolBlock(props: {
 }
 
 export function ActivityGroup(props: {
+  sessionId: string
   groupKey: string
   messages: ChatMessage[]
   resultsById: Map<string, ContentBlock>
@@ -189,6 +212,9 @@ export function ActivityGroup(props: {
   onLightbox: (src: string) => void
   onOpenFile?: (path: string, line?: number) => void
 }) {
+  // Long sessions can have hundreds of hidden tools. Build their cards only
+  // while the activity is expanded, leaving the summary and counts available.
+  const [expanded, setExpanded] = createSignal(props.open)
   const flatBlocks = createMemo(() => {
     const out: ContentBlock[] = []
     for (const m of props.messages) {
@@ -223,8 +249,8 @@ export function ActivityGroup(props: {
   return (
     <details
       class="activity-group"
-      open={props.open}
-      onToggle={e => props.onToggle((e.currentTarget as HTMLDetailsElement).open)}
+      open={expanded()}
+      onToggle={e => { setExpanded(e.currentTarget.open); props.onToggle(e.currentTarget.open) }}
     >
       <summary class="activity-summary">
         <span class="activity-dot" style={{ color: indicatorColor() }}>
@@ -235,7 +261,7 @@ export function ActivityGroup(props: {
         <span class="activity-count">{stats().count} {stats().count === 1 ? 'step' : 'steps'}</span>
       </summary>
       <div class="activity-body">
-        <For each={flatBlocks()}>{(block) => (
+        <For each={expanded() ? flatBlocks() : []}>{(block) => (
           <>
             <Show when={block.type === 'thinking' && block.thinking}>
               <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
@@ -247,6 +273,7 @@ export function ActivityGroup(props: {
             </Show>
             <Show when={block.type === 'tool_use'}>
               <ToolBlock
+                sessionId={props.sessionId}
                 block={block}
                 result={block.id ? props.resultsById.get(block.id) : undefined}
                 onLightbox={props.onLightbox}

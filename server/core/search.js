@@ -85,21 +85,40 @@ export function createSearchIndex({ dbPath }) {
     }
   })()
 
-  async function readLines(fpath, from, size, onLine) {
+  async function readLines(fpath, from, size, adapter, onLine) {
     const fd = await fs.promises.open(fpath, 'r')
     try {
-      let pos = from, consumed = from, carry = Buffer.alloc(0)
+      let pos = from, consumed = from
       const buf = Buffer.allocUnsafe(READ_CHUNK)
       while (pos < size) {
         const { bytesRead } = await fd.read(buf, 0, Math.min(READ_CHUNK, size - pos), pos)
         if (!bytesRead) break
+        const chunk = buf.subarray(0, bytesRead)
+        // A multi-chunk record only needs to be materialized once. For
+        // ignored records read just the header, even if it straddles a chunk.
+        for (let nl = chunk.indexOf(10); nl >= 0; nl = chunk.indexOf(10, nl + 1)) {
+          const length = pos + nl - consumed
+          const start = consumed
+          consumed += length + 1
+          if (!length) continue
+          if (start >= pos) {
+            const begin = start - pos
+            if (length > 65536 && adapter.ignoreRecord?.(chunk.toString('utf8', begin, begin + 160))) continue
+            onLine(chunk.toString('utf8', begin, nl))
+            continue
+          }
+          if (length > 65536 && adapter.ignoreRecord) {
+            const head = Buffer.allocUnsafe(160)
+            const result = await fd.read(head, 0, head.length, start)
+            if (result.bytesRead !== head.length) throw new Error('Transcript changed during search')
+            if (adapter.ignoreRecord(head.toString('utf8'))) continue
+          }
+          const row = Buffer.allocUnsafe(length)
+          const result = await fd.read(row, 0, length, start)
+          if (result.bytesRead !== length) throw new Error('Transcript changed during search')
+          onLine(row.toString('utf8'))
+        }
         pos += bytesRead
-        const chunk = carry.length ? Buffer.concat([carry, buf.subarray(0, bytesRead)]) : buf.subarray(0, bytesRead)
-        const lastNl = chunk.lastIndexOf(10)
-        if (lastNl < 0) { carry = Buffer.from(chunk); continue }
-        for (const line of chunk.toString('utf8', 0, lastNl).split('\n')) if (line) onLine(line)
-        carry = Buffer.from(chunk.subarray(lastNl + 1))
-        consumed = pos - carry.length
       }
       return consumed
     } finally { await fd.close() }
@@ -121,7 +140,7 @@ export function createSearchIndex({ dbPath }) {
       const from = rewritten ? 0 : existing.indexed_bytes
       const rows = []
       try {
-        const consumed = await readLines(c.fpath, from, c.size, line => {
+        const consumed = await readLines(c.fpath, from, c.size, adapter, line => {
           const msg = adapter.parseLine(line)
           if (!msg || msg.internal) return
           const text = messageText(msg)
@@ -140,6 +159,7 @@ export function createSearchIndex({ dbPath }) {
         indexedMessages += rows.length
       } catch (err) {
         if (err.code === 'ENOENT') { stmts.delMsgs.run(c.fpath); stmts.delFile.run(c.fpath) }
+        else console.warn('[search] transcript indexing failed:', c.id.slice(0, 8), err.message)
       }
     }
     for (const { fpath } of stmts.allFiles.all()) {
