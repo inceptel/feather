@@ -1,4 +1,4 @@
-export const DEFAULT_PAGE_TITLE = 'Feather v3'
+export const DEFAULT_PAGE_TITLE = 'Feather'
 
 // Browser tab / home-screen title: the open chat's title, so several Feather tabs can be told apart.
 export function pageTitle(chatTitle?: string | null): string {

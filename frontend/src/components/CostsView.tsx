@@ -1,5 +1,6 @@
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { fetchUsage } from '../api'
+import { fetchUsage, fetchCodexQuota, type CodexQuota } from '../api'
 
 function fmtTokens(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`
@@ -55,15 +56,63 @@ function QuotaBar(props: { name: string; utilization: number; resetsAt?: string 
   )
 }
 
+function CodexAllowance(props: { quota: CodexQuota }) {
+  const date = new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit',
+  })
+  return (
+    <div class="card" aria-label="OpenAI Codex allowance">
+      <div style={{ display:'flex', 'justify-content':'space-between', 'flex-wrap':'wrap', gap:'4px' }}>
+        <strong>OpenAI Codex</strong>
+        <Show when={props.quota.observedAt}>{at => <small style={{ color:'var(--text-muted)' }}>seen {fmtAgo(at())}</small>}</Show>
+      </div>
+      <For each={props.quota.windows} fallback={<span>No recent Codex allowance available.</span>}>{w => {
+        const used = Math.max(0, Math.min(100, Math.round(w.utilization > 1.5 ? w.utilization : w.utilization*100)))
+        const reset = Date.parse(w.resetsAt || '')
+        const expired = Number.isFinite(reset) && reset <= Date.now()
+        const period = w.name === '7d' ? 'Weekly' : w.name
+        return (
+          <Show when={!expired} fallback={<span>The {period.toLowerCase()} window ended. Waiting for a fresh reading.</span>}>
+            <div style={{ display:'flex', 'align-items':'baseline', 'flex-wrap':'wrap', gap:'8px' }}>
+              <strong style={{ 'font-size':'22px' }}>{100-used}% left</strong>
+              <span>{period} allowance</span>
+            </div>
+            <QuotaBar name="Used" utilization={used/100} />
+            <Show when={Number.isFinite(reset)}><span>Resets {Number.isFinite(reset) ? date.format(reset) : ''} ET</span></Show>
+          </Show>
+        )
+      }}</For>
+    </div>
+  )
+}
+
 export function CostsView(props: { onOpenChat: (id: string) => void }) {
   const [data, setData] = createSignal<any>(null)
   const [winKey, setWinKey] = createSignal<'5h' | '24h' | '7d'>('24h')
   const [loading, setLoading] = createSignal(false)
 
+  const [quick, setQuick] = createSignal<CodexQuota>()
+  const [failed, setFailed] = createSignal(false)
+  const quota = () => {
+    const full: CodexQuota | undefined = data()?.providers?.codex
+    const fast = quick()
+    if (!fast?.windows?.length) return full
+    if (!full?.windows?.length) return fast
+    return (Date.parse(full.observedAt || '')||0) >= (Date.parse(fast.observedAt || '')||0) ? full : fast
+  }
+  let generation = 0
   async function load(refresh = false) {
+    const request = ++generation
+    setFailed(false)
+    void fetchCodexQuota().then(q => {
+      if (request === generation) setQuick(q)
+    }).catch(() => { /* The full cost response supplies the same meter. */ })
     setLoading(true)
-    try { setData(await fetchUsage(refresh)) }
-    finally { setLoading(false) }
+    try {
+      const result = await fetchUsage(refresh)
+      if (request === generation) setData(result)
+    } catch { if (request === generation) setFailed(true) }
+    finally { if (request === generation) setLoading(false) }
   }
 
   createEffect(() => { void load() })
@@ -86,6 +135,9 @@ export function CostsView(props: { onOpenChat: (id: string) => void }) {
           <button class="btn" disabled={loading()} onClick={() => load(true)}>{loading() ? 'Refreshing…' : 'Refresh'}</button>
         </div>
 
+        <Show when={quota()}>{q => <CodexAllowance quota={q()} />}</Show>
+        <Show when={failed()}><div role="status">Couldn’t refresh the full breakdown. Check the reading time or try Refresh.</div></Show>
+        <Show when={data()?.incomplete > 0}><div role="status">Some chat histories could not be read. The totals are incomplete.</div></Show>
         <Show when={data()}>{(d) => (
           <>
             <div class="grid-auto">
@@ -102,18 +154,6 @@ export function CostsView(props: { onOpenChat: (id: string) => void }) {
                 <Show when={d().providers?.anthropic?.error && (d().providers?.anthropic?.windows?.length || 0) > 0}>
                   <span style={{ 'font-size': '11px', color: 'var(--warn)' }}>{d().providers.anthropic.error}</span>
                 </Show>
-              </div>
-
-              <div class="card">
-                <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'baseline' }}>
-                  <strong>OpenAI Codex</strong>
-                  <Show when={d().providers?.codex?.observedAt}>
-                    <span style={{ 'font-size': '11px', color: 'var(--text-muted)' }}>seen {fmtAgo(d().providers.codex.observedAt)}</span>
-                  </Show>
-                </div>
-                <For each={d().providers?.codex?.windows || []} fallback={<span style={{ color: 'var(--text-muted)', 'font-size': '12px' }}>{d().providers?.codex?.error || 'No quota data yet'}</span>}>
-                  {(w: any) => <QuotaBar name={w.name} utilization={w.utilization} resetsAt={w.resetsAt} />}
-                </For>
               </div>
 
               <div class="card">
@@ -177,14 +217,14 @@ export function CostsView(props: { onOpenChat: (id: string) => void }) {
                 <div class="card">
                   <strong>Top Sessions (all harnesses clickable)</strong>
                   <For each={w().bySession} fallback={<span style={{ color: 'var(--text-muted)' }}>No sessions in this window.</span>}>{(r: any) => (
-                    <button class="chat-row" style={{ padding: '8px' }} onClick={() => r.sessionId && props.onOpenChat(r.sessionId)}>
+                    <ChatLink chatId={r.sessionId} class="chat-row" style={{ padding: '8px' }} open={() => r.sessionId && props.onOpenChat(r.sessionId)}>
                       <div class="chat-row-top">
                         <span class={`badge badge-${r.harness}`}>{r.harness}</span>
                         <span class="chat-row-title">{r.title}</span>
                         <span style={{ 'font-size': '12px', color: 'var(--text-muted)' }}>{fmtTokens(r.input + r.cacheRead + r.output)}</span>
                         <strong style={{ 'font-size': '12px' }}>{fmtUsd(r.cost)}</strong>
                       </div>
-                    </button>
+                    </ChatLink>
                   )}</For>
                 </div>
               </>

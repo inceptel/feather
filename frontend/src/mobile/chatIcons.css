@@ -1,0 +1,42 @@
+/* Keep the desktop badge palette, using the phone's softer tones. */
+.phone .orange { color:#ffb170; --tint:#412d22; }
+.phone .gold { color:#f6d85b; --tint:#393523; }
+.phone .chat-symbol { display:inline-grid; place-items:center; flex:none; }
+.phone .chat-info .chat-symbol svg { width:15px; height:15px; stroke-width:2.1; }
+.phone .menu-line > .chat-symbol svg { color:inherit; }
+.phone .sheet-inner:has(.icon-picker) {
+  display:flex; flex-direction:column; max-height:86dvh; padding-bottom:var(--bottom);
+}
+.phone .sheet-inner:has(.icon-picker) > :is(header,.sheet-handle) { flex:none; }
+.phone .icon-picker { display:flex; flex-direction:column; min-height:0; }
+.phone .icon-current { display:flex; gap:12px; align-items:center; }
+.phone .icon-current > div { min-width:0; }
+.phone .icon-current strong {
+  display:block; font-size:15px; line-height:1.35; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.phone .icon-current small { color:var(--text-muted); }
+.phone .auto-icon, .phone .icon-grid button {
+  min-height:46px; min-width:44px; display:flex; justify-content:center; align-items:center;
+  color:var(--text-secondary); background:var(--bg-elevated); border:1px solid var(--border);
+  border-radius:14px; touch-action:manipulation;
+}
+.phone .auto-icon { flex:none; gap:12px; padding:0 12px; margin:16px 0 4px; font-size:15px; font-weight:550; }
+.phone .auto-icon span { flex:1; text-align:left; }
+.phone .auto-icon svg:first-child, .phone .icon-grid svg { width:22px; height:22px; }
+.phone .icon-picker button[aria-pressed=true] { border-color:currentColor; color:inherit; background:var(--tint); }
+.phone .icon-scroll { padding-bottom:18px; }
+.phone .icon-scroll .section-label { margin:18px 0 10px; }
+.phone .icon-grid {
+  display:grid; grid-template-columns:repeat(6,minmax(44px,1fr)); gap:clamp(4px,1.9vw,10px);
+}
+@media (max-width:349px) {
+  .phone .icon-grid { gap:4px; }
+}
+@media (max-width:315px) {
+  .phone .icon-grid { grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); }
+}
+@media (max-height:440px) {
+  .phone .icon-current { display:none; }
+  .phone .auto-icon { margin-top:0; }
+  .phone .sheet-inner:has(.icon-picker) > header { margin-bottom:5px; }
+}

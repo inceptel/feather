@@ -1,3 +1,4 @@
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { bulkMarkInbox, fetchInbox, markInbox, replyInbox, type InboxCard, type InboxCounts } from '../api'
 import {
@@ -369,7 +370,7 @@ export function InboxView(props: {
                             {busyId() === card.id ? 'Sending…' : 'Reply'}
                           </button>
                           <Show when={card.sessionId}>
-                            <button class="btn" onClick={() => props.onOpenChat(card.sessionId!)}>Open chat</button>
+                            <ChatLink chatId={card.sessionId} class="btn" open={() => props.onOpenChat(card.sessionId!)}>Open chat</ChatLink>
                           </Show>
                           <Show when={card.rawText}>
                             <button class="btn btn-ghost" onClick={() => setShowRaw(m => ({ ...m, [card.id]: !m[card.id] }))}>

@@ -2,16 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Feather" />
-    <meta name="theme-color" content="#0b0f14" />
-    <link rel="manifest" href="./manifest.json" />
-    <link rel="apple-touch-icon" href="./icon-180.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
-    <title>Feather v3</title>
+    <meta name="theme-color" content="#101619" />
+    <link rel="manifest" href="./manifest.json" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="./mobile/feather-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./mobile/feather-192.png" />
+    <title>Feather</title>
     <script>
       // Proven iOS Safari / PWA keyboard fix: pin #root to the visual viewport so no black gap appears
       function syncViewport() {
@@ -27,6 +27,8 @@
         var h = (floatingBar || stale) ? layoutH : visualH;
         var root = document.getElementById('root');
         if (root) {
+          document.documentElement.style.setProperty('--visual-height', h + 'px');
+          document.documentElement.style.setProperty('--visual-top', ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px');
           root.style.height = h + 'px';
           root.style.top = ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px';
         }
@@ -46,9 +48,6 @@
       window.addEventListener('orientationchange', resyncSoon);
       window.addEventListener('pageshow', resyncSoon);
       document.addEventListener('visibilitychange', function () { if (!document.hidden) resyncSoon(); });
-      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
-        document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
-      });
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncViewport);
       else syncViewport();
       try {
@@ -60,7 +59,7 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="launch" role="status"><img height="52" width="52" src="./mobile/feather-180.png" alt="">Opening Feather…</div></div>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

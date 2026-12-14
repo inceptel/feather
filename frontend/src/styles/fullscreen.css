@@ -1,0 +1,70 @@
+/* One viewer and one button throughout. Keep their place in the tab order. */
+.viewer-bar .viewer-toggle {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  min-height:44px; min-width:44px; padding:0 12px; gap:7px; cursor:pointer;
+  background:var(--accent-dim); color:var(--accent); border:0; border-radius:14px;
+  font:600 13px/1.2 var(--sans); white-space:nowrap; touch-action:manipulation;
+}
+.viewer-bar .viewer-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (max-width:350px) {
+  .viewer-bar .viewer-toggle { padding:0 8px; gap:5px; font-size:12px; }
+}
+
+.modal.file-preview { width:min(920px,100%); height:86vh; padding:0; gap:0; }
+.modal.file-preview:not(.viewer-full) .scroll-body > video { max-width:100%; max-height:72vh; border-radius:8px; }
+.pdf-attachment .viewer-bar { gap:6px; }
+.pdf-attachment .viewer-bar > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pdf-attachment .btn-ghost { min-height:44px; min-width:44px; font-size:20px; }
+.pdf-attachment > iframe { flex:1; border:none; width:100%; }
+
+/* Also covers Safari when no element fullscreen API is available. */
+.reader.viewer-full, .modal.file-preview.viewer-full, .pdf-attachment.viewer-full {
+  position:fixed; inset:0; width:100%; height:100%; height:100dvh;
+  max-height:none; max-width:none; margin:0; border:none; border-radius:0;
+  background:black; z-index:250; isolation:isolate; overflow:hidden;
+}
+.viewer-full::backdrop { background:black; }
+.viewer-full .viewer-bar {
+  position:absolute; z-index:5; right:calc(env(safe-area-inset-right,0px) + 10px);
+  left:calc(env(safe-area-inset-left,0px) + 10px); justify-content:flex-end; pointer-events:none;
+  top:calc(env(safe-area-inset-top,0px) + 10px); padding:0; height:auto;
+  width:auto; min-height:0; border:none; background:none;
+}
+.viewer-full .viewer-bar > :not(.viewer-toggle), .viewer-full .reader-actions,
+.viewer-full .external-bar { display:none; }
+.phone:has(.reader.viewer-full) .phone-dock { visibility:hidden; }
+.keyboard .phone .reader.viewer-full {
+  top:var(--visual-top,0px); bottom:auto; height:var(--visual-height,100dvh);
+}
+.viewer-full .viewer-bar .viewer-toggle {
+  color:white; background:rgba(12,18,21,.83); border-radius:24px;
+  padding:0 15px; pointer-events:auto; box-shadow:0 2px 8px #0002,inset 0 0 0 1px #ffffff38;
+}
+.viewer-full .viewer-bar .viewer-scale { margin-right:auto; }
+.viewer-full .media-view, .viewer-full > .scroll-body { background:black; overflow:hidden; }
+.viewer-full .media-view > video, .viewer-full > .scroll-body > video {
+  display:block; object-fit:contain; height:100%; width:100%; background:black;
+}
+.viewer-full.viewer-fill .media-view > video, .viewer-full.viewer-fill > .scroll-body > video { object-fit:cover; }
+.file-preview.viewer-full > .scroll-body iframe { display:block; }
+
+/* Overlay the PDF controls so showing them never resizes the page. */
+.phone .viewer-full .pdf-controls {
+  position:absolute; z-index:4; left:50%; transform:translateX(-50%);
+  bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+  width:min(390px,calc(100% - 12px)); padding:3px 4px; background:rgba(16,24,27,.95);
+  border-radius:17px; color:white; box-shadow:0 3px 14px #0003,inset 0 0 0 1px #ffffff26;
+}
+.phone .viewer-full .pdf-controls input { border-radius:10px; }
+.phone .viewer-full .pdf-stack {
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+.viewer-full .viewer-bar,.viewer-full .pdf-controls { transition:opacity .15s ease; }
+.viewer-full.viewer-quiet .viewer-bar, .viewer-full.viewer-quiet .pdf-controls {
+  opacity:0; pointer-events:none;
+}
+.viewer-full.viewer-quiet .viewer-bar .viewer-toggle { pointer-events:none; }
+@media (prefers-reduced-motion:reduce) {
+  .viewer-full .viewer-bar, .viewer-full .pdf-controls { transition:none; }
+}

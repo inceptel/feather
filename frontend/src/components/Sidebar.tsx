@@ -1,5 +1,6 @@
+import { ModelLabel } from './ModelLabel'
+import { ChatLink } from './ChatLink'
 import { For, Show, createMemo, createSignal } from 'solid-js'
-import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
 import {
   COLLAPSED_SECTIONS_KEY,
   NAV_EXPANDED_KEY,
@@ -9,6 +10,8 @@ import {
   writeBoolPref,
   writeStringSetPref,
 } from '../lib/sidebarPrefs'
+import { hasEarlierApp } from '../lib/navigation'
+import type { AgentInfo, ChatModel, PinMeta, QuickLink, SessionItem } from '../api'
 
 export type RouteView =
   | { kind: 'inbox' }
@@ -41,12 +44,14 @@ function dateBucket(iso: string): 'Today' | 'Yesterday' | 'This Week' | 'Older' 
 }
 
 export function Sidebar(props: {
+  modelFor: (id:string) => ChatModel | undefined
   open: boolean
   desktopCollapsed?: boolean
   onClose: () => void
   route: RouteView
   onNavigate: (r: RouteView) => void
   agents: AgentInfo[]
+  onOpenAgentMenu: () => void
   sessions: SessionItem[]
   pins: Record<string, PinMeta>
   quickLinks: QuickLink[]
@@ -59,6 +64,7 @@ export function Sidebar(props: {
   onRenameChat: (id: string, title: string) => void
   onNewChat: (agent?: string) => void
   creating: boolean
+  startFailed: boolean
   onAddQuickLink: () => void
   onRemoveQuickLink: (index: number) => void
 }) {
@@ -100,10 +106,13 @@ export function Sidebar(props: {
     return Object.entries(buckets).filter(([, items]) => items.length > 0).map(([label, items]) => ({ label, items }))
   })
 
+  function frontFirst(s: SessionItem) {
+    return props.pins[s.id]?.openPage && s.hasFrontPage
+  }
+
   function openChat(s: SessionItem) {
     if (editingId() === s.id) return
-    const pin = props.pins[s.id]
-    const tab = pin?.openPage && s.hasFrontPage ? 'page' : 'chat'
+    const tab = frontFirst(s) ? 'page' : 'chat'
     props.onNavigate({ kind: 'chat', id: s.id, tab })
     props.onClose()
   }
@@ -114,69 +123,80 @@ export function Sidebar(props: {
     setEditingVal(s.title)
   }
 
-  function commitInlineRename(id: string) {
+  function commitInlineRename({ id, title }: SessionItem) {
+    if (editingId() !== id) return
     const next = editingVal().trim()
     setEditingId(null)
-    if (next) props.onRenameChat(id, next)
+    if (next && next !== title) props.onRenameChat(id, next)
   }
 
   function renderChatRow(s: SessionItem) {
     const isActiveRoute = () => props.route.kind === 'chat' && props.route.id === s.id
     return (
       <div>
-        <button
-          class={`chat-row ${isActiveRoute() ? 'active' : ''}`}
-          onClick={() => openChat(s)}
-          onDblClick={e => startInlineRename(e, s)}
-        >
-          <div class="chat-row-top">
-            <Show when={s.isActive}><span class="dot" style={{ background: 'var(--accent)' }} /></Show>
-            <Show when={editingId() === s.id} fallback={<span class="chat-row-title">{s.title}</span>}>
-              <input
-                class="search-input"
-                style={{ padding: '2px 6px', 'font-size': '13px', 'min-height': '26px', flex: '1' }}
-                value={editingVal()}
-                onClick={e => e.stopPropagation()}
-                onInput={e => setEditingVal(e.currentTarget.value)}
-                onBlur={() => commitInlineRename(s.id)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') commitInlineRename(s.id)
-                  else if (e.key === 'Escape') setEditingId(null)
-                }}
-                autofocus
-              />
-            </Show>
-            <Show when={s.hasFrontPage}><span title="Has Front Page" style={{ 'font-size': '11px' }}>▤</span></Show>
-            <Show when={s.autopilot?.enabled}><span class="badge" style={{ background: 'rgba(240,180,76,0.2)', color: 'var(--warn)' }}>auto</span></Show>
-            <span class={`badge badge-${s.agent}`}>{s.agent}</span>
-            <span class="chat-row-time">{relTime(s.updatedAt)}</span>
+        <Show when={editingId() !== s.id} fallback={
+          <div class="chat-row">
+            <input
+              class="search-input"
+              style={{ padding: '2px 6px', 'font-size': '13px', 'min-height': '26px', flex: '1' }}
+              value={editingVal()}
+              onClick={e => e.stopPropagation()}
+              onInput={e => setEditingVal(e.currentTarget.value)}
+              onBlur={() => commitInlineRename(s)}
+              onKeyDown={e => {
+                e.stopPropagation()
+                if (e.key === 'Enter') commitInlineRename(s)
+                else if (e.key === 'Escape') setEditingId(null)
+              }}
+              ref={el => queueMicrotask(() => { el.focus(); el.select() })}
+            />
           </div>
-          <Show when={s.match}>{(m) => (
-            <div class="chat-row-snippet">
-              <For each={m().snippet}>{(p) => p.match ? <mark>{p.text}</mark> : p.text}</For>
-            </div>
-          )}</Show>
-        </button>
+        }>
+          <div class="chat-choice">
+            <ChatLink chatId={s.id} suffix={frontFirst(s) ? '/files' : ''}
+              class={`chat-row ${isActiveRoute() ? 'active' : ''}`}
+              open={() => openChat(s)} onDblClick={e => startInlineRename(e, s)}>
+              <div class="chat-row-top">
+                <Show when={s.isActive}><span class="dot" style={{ background: 'var(--accent)' }} /></Show>
+                <span class="chat-row-title">{s.title}</span>
+                <Show when={s.hasFrontPage}><span title="Has Front Page" style={{ 'font-size': '11px' }}>▤</span></Show>
+                <Show when={s.autopilot?.enabled}><span class="badge" style={{ background: 'rgba(240,180,76,0.2)', color: 'var(--warn)' }}>auto</span></Show>
+                <span class={`badge badge-${s.agent}`}>{s.agent}</span>
+                <span class="chat-row-time">{relTime(s.updatedAt)}</span>
+              </div>
+              <Show when={!s.match && (s.hasTmux || s.isActive) && props.modelFor(s.id)}>{info=>
+                <ModelLabel info={info()}/>
+              }</Show>
+              <Show when={s.match}>{(m) => (
+                <div class="chat-row-snippet">
+                  <For each={m().snippet}>{(p) => p.match ? <mark>{p.text}</mark> : p.text}</For>
+                </div>
+              )}</Show>
+            </ChatLink>
+            <a class="chat-new-tab" href={'#' + s.id} target="_blank" rel="noopener"
+              title="Open chat in new tab" aria-label={'Open ' + s.title + ' in new tab'}>↗</a>
+          </div>
+        </Show>
 
         <Show when={(s.sidecars?.length || 0) > 0}>
           <div class="nested-sidecars">
             <For each={s.sidecars}>{(g) => (
               <div class="nested-sidecar-row">
-                <button
+                <ChatLink chatId={s.id} suffix="/sidecar"
                   class="nested-sidecar-link"
-                  onClick={() => { props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' }); props.onClose() }}
+                  open={() => { props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' }); props.onClose() }}
                   title="Open Sidecar thread"
                 >
                   ↳ 🛰️
-                </button>
+                </ChatLink>
                 <For each={g.peers}>{(p) => (
-                  <button
+                  <ChatLink chatId={p.sessionId}
                     class="nested-peer-chip"
-                    onClick={() => { props.onNavigate({ kind: 'chat', id: p.sessionId, tab: 'chat' }); props.onClose() }}
+                    open={() => { props.onNavigate({ kind: 'chat', id: p.sessionId, tab: 'chat' }); props.onClose() }}
                     title={`Open ${p.role} chat`}
                   >
                     {p.role}
-                  </button>
+                  </ChatLink>
                 )}</For>
               </div>
             )}</For>
@@ -192,14 +212,17 @@ export function Sidebar(props: {
       <aside class={`sidebar ${props.open ? 'open' : ''} ${props.desktopCollapsed ? 'collapsed' : ''}`} data-testid="sidebar">
         <div class="sidebar-head">
           <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-            <strong style={{ 'font-size': '16px', flex: '1' }}>Feather <span style={{ color: 'var(--accent)', 'font-size': '12px' }}>v3</span></strong>
+            <strong style={{ 'font-size': '16px', flex: '1' }}>Feather</strong>
             <div style={{ display: 'flex', position: 'relative' }}>
-              <button class="btn btn-primary" disabled={props.creating} onClick={() => { props.onNewChat(); props.onClose() }}>
+              <button class="btn btn-primary" title="Start a Codex chat in a new window" disabled={props.creating} onClick={() => { setAgentMenu(false); props.onNewChat(); props.onClose() }}>
                 {props.creating ? 'Starting…' : '+ Chat'}
               </button>
               <button class="btn btn-primary" aria-label="Choose agent" disabled={props.creating}
                 style={{ 'margin-left': '2px', padding: '6px 9px' }}
-                onClick={() => setAgentMenu(!agentMenu())}>▾</button>
+                onClick={() => {
+                  if (!agentMenu()) props.onOpenAgentMenu()
+                  setAgentMenu(!agentMenu())
+                }}>▾</button>
               <Show when={agentMenu()}>
                 <div class="card" style={{ position: 'absolute', top: '44px', right: '0', width: '210px', 'z-index': '60', padding: '6px', gap: '2px' }}>
                   <For each={props.agents.filter(a => a.available)}>{(a) => (
@@ -214,6 +237,9 @@ export function Sidebar(props: {
             </div>
           </div>
 
+          <Show when={props.startFailed}>
+            <span role="alert">Couldn’t open the chat. Pick the same agent to retry.</span>
+          </Show>
           <nav class="nav-grid">
             <button class={`nav-btn ${props.route.kind === 'inbox' ? 'active' : ''}`} onClick={() => { props.onNavigate({ kind: 'inbox' }); props.onClose() }}>
               Inbox <Show when={props.inboxUnread > 0}><span class="badge badge-alert">{props.inboxUnread}</span></Show>
@@ -297,12 +323,12 @@ export function Sidebar(props: {
               <Show when={props.showArchived}>
                 <For each={archivedList()} fallback={<div class="muted" style={{ padding: '8px', 'font-size': '12px' }}>No archived chats.</div>}>{(s) => (
                   <div style={{ display: 'flex', 'align-items': 'center', gap: '4px', 'margin-top': '4px' }}>
-                    <button class="chat-row" style={{ flex: '1', opacity: '0.75' }} onClick={() => openChat(s)}>
+                    <ChatLink chatId={s.id} class="chat-row" style={{ flex: '1', opacity: '0.75' }} open={() => openChat(s)}>
                       <div class="chat-row-top">
                         <span class="chat-row-title">{s.title}</span>
                         <span class={`badge badge-${s.agent}`}>{s.agent}</span>
                       </div>
-                    </button>
+                    </ChatLink>
                     <button class="btn" style={{ 'min-height': '32px', padding: '4px 8px', 'font-size': '11px' }} onClick={() => props.onRestoreChat(s.id)}>Restore</button>
                   </div>
                 )}</For>
@@ -326,6 +352,10 @@ export function Sidebar(props: {
             )}</For>
           </div>
         </Show>
+        <div class="layout-access">
+          <Show when={hasEarlierApp()}><a href="/legacy/">Earlier chat history</a></Show>
+          <a class="phone-link" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}>Phone layout</a>
+        </div>
       </aside>
     </>
   )

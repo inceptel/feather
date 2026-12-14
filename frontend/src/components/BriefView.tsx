@@ -1,3 +1,4 @@
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createSignal, onMount } from 'solid-js'
 import {
   captureIntake, createChat, deleteBriefItem, discussBriefItem, fetchBrief,
@@ -99,7 +100,6 @@ export function BriefView(props: {
   }
 
   async function handleDiscuss(item: BriefItem) {
-    if (item.chatId) { props.onOpenChat(item.chatId); return }
     setStatusMsg('Opening chat…')
     try {
       const res = await discussBriefItem(item.id)
@@ -216,9 +216,11 @@ export function BriefView(props: {
                 <Show when={item.url}>
                   <a class="btn" href={item.url} target="_blank" rel="noopener">Open ↗</a>
                 </Show>
-                <button class="btn" onClick={() => void handleDiscuss(item)}>
-                  {item.chatId ? 'Open chat' : 'Discuss in chat'}
-                </button>
+                <Show when={item.chatId} fallback={
+                  <button class="btn" onClick={() => void handleDiscuss(item)}>Discuss in chat</button>
+                }>
+                  <ChatLink class="btn" chatId={item.chatId} open={props.onOpenChat}>Open chat</ChatLink>
+                </Show>
                 <button class="btn" onClick={() => void handleToggleArchive(item)}>
                   {item.status === 'archived' ? 'Restore' : 'Archive'}
                 </button>

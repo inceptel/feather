@@ -1,8 +1,24 @@
 import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { enhanceMarkdownDom, highlightSource, renderMarkdown } from '../lib/markdown'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
+import { createFileFullscreen, FullscreenButton } from './FileFullscreen'
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
+
+export function AttachmentPdf(props: { src: string; name: string; close: () => void }) {
+  let modal!: HTMLDivElement
+  const view = createFileFullscreen(() => modal)
+  return <div ref={modal} class="md-table-modal pdf-attachment" role="dialog" aria-modal="true"
+    aria-label={props.name} classList={view.classes()}>
+    <div class="md-table-modal-bar viewer-bar">
+      <span>{props.name}</span>
+      <FullscreenButton view={view}/>
+      <a class="btn" href={props.src} target="_blank" rel="noopener">Open ↗</a>
+      <button class="btn btn-ghost" aria-label="Close PDF" onClick={props.close}>×</button>
+    </div>
+    <iframe src={props.src} title={props.name} />
+  </div>
+}
 
 export function FilePreviewDrawer(props: {
   path: string
@@ -17,6 +33,8 @@ export function FilePreviewDrawer(props: {
   const [wrap, setWrap] = createSignal(true)
   const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   let bodyRef: HTMLDivElement | undefined
+  let panel!: HTMLDivElement
+  const view = createFileFullscreen(() => panel)
   let loadGen = 0
 
   const kind = () => fileKind(props.path)
@@ -88,8 +106,8 @@ export function FilePreviewDrawer(props: {
 
   return (
     <div class="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) props.onClose() }}>
-      <div class="modal" style={{ width: 'min(920px, 100%)', height: '86vh', padding: '0', gap: '0' }}>
-        <div class="topbar" style={{ 'border-radius': '12px 12px 0 0', 'flex-wrap': 'wrap', gap: '6px' }}>
+      <div class="modal file-preview" ref={panel} classList={view.classes()}>
+        <div class="topbar viewer-bar" style={{ 'flex-wrap': 'wrap', gap: '6px' }}>
           <strong style={{ flex: '1', 'font-size': '13px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'min-width': '120px' }}>
             {props.path}{props.line ? `:${props.line}` : ''}
           </strong>
@@ -103,22 +121,23 @@ export function FilePreviewDrawer(props: {
           <Show when={kind() === 'html'}>
             <a class="btn btn-primary" href={pageUrl(props.path)} target="_blank" rel="noopener">Live ↗</a>
           </Show>
+          <Show when={kind() === 'video' || kind() === 'pdf'}><FullscreenButton view={view}/></Show>
           <a class="btn" href={fileUrl(props.path, undefined, true)} download="">Download</a>
           <button class="btn btn-ghost" aria-label="Close file preview" onClick={props.onClose}>✕</button>
         </div>
 
-        <div ref={bodyRef} class="scroll-body" style={{ padding: kind() === 'pdf' || (kind() === 'html' && mode() === 'preview') ? '0' : '16px' }}>
+        <div ref={bodyRef} class="scroll-body" style={{ padding: view.active() || kind() === 'pdf' || (kind() === 'html' && mode() === 'preview') ? '0' : '16px' }}>
           <Show when={kind() === 'image'}>
             <img src={fileUrl(props.path)} alt={props.path} style={{ 'max-width': '100%', 'border-radius': '8px' }} />
           </Show>
           <Show when={kind() === 'video'}>
-            <video src={fileUrl(props.path)} controls playsinline style={{ 'max-width': '100%', 'max-height': '72vh', 'border-radius': '8px' }} />
+            <video src={fileUrl(props.path)} controls playsinline />
           </Show>
           <Show when={kind() === 'audio'}>
             <audio src={fileUrl(props.path)} controls style={{ width: '100%' }} />
           </Show>
           <Show when={kind() === 'pdf'}>
-            <iframe src={fileUrl(props.path)} style={{ width: '100%', height: '100%', border: 'none' }} />
+            <iframe title="PDF preview" src={fileUrl(props.path)} style={{ width: '100%', height: '100%', border: 'none' }} />
           </Show>
           <Show when={kind() === 'html' && mode() === 'preview'}>
             <iframe src={fileUrl(props.path)} sandbox="" style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }} />

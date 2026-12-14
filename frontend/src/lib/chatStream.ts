@@ -11,6 +11,8 @@ export interface SessionStreamCallbacks {
   onFrontUpdated?: () => void
   onStatus?: (status: StreamStatus) => void
   onReconnected?: () => void
+  onJoined?: (cursor: number) => void
+  onResync?: () => void
 }
 
 const HEARTBEAT_WATCHDOG_MS = 40_000
@@ -24,7 +26,7 @@ export function subscribeSessionStream(
   sessionId: string,
   initialCursor: number | null,
   cb: SessionStreamCallbacks,
-): { close: () => void; setCursor: (cursor: number) => void } {
+) {
   let closed = false
   let es: EventSource | null = null
   let watchdog: ReturnType<typeof setTimeout> | null = null
@@ -79,25 +81,37 @@ export function subscribeSessionStream(
     const myGen = ++gen
     closeSocket()
     clearTimers()
-    const qs = cursor !== null ? `?lastEventId=${cursor}` : ''
+    const qs = cursor !== null ? `?view=chat&lastEventId=${cursor}` : '?view=chat'
     const url = apiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/stream${qs}`)
     const sock = new EventSource(url)
     es = sock
     armWatchdog(myGen)
 
-    sock.addEventListener('connected', () => {
+    sock.addEventListener('connected', (event: MessageEvent) => {
       if (closed || myGen !== gen) return
       const wasReconnect = everConnected
       everConnected = true
       attempt = 0
       armWatchdog(myGen)
       cb.onStatus?.('connected')
+      if (event.data) {
+        try {
+          const at = JSON.parse(event.data).cursor
+          if (Number.isSafeInteger(at) && at >= 0) cb.onJoined?.(at)
+        } catch (error) { console.warn('[stream] invalid initial position:', error) }
+      }
       if (wasReconnect) cb.onReconnected?.()
     })
 
     sock.addEventListener('heartbeat', () => {
       if (closed || myGen !== gen) return
       armWatchdog(myGen)
+    })
+
+    sock.addEventListener('resync', () => {
+      if (closed || myGen !== gen) return
+      cursor = null
+      cb.onResync?.()
     })
 
     sock.addEventListener('message', (e: MessageEvent) => {
@@ -142,6 +156,7 @@ export function subscribeSessionStream(
   connect()
 
   return {
+    reconnect: connect,
     setCursor(next: number) {
       if (Number.isFinite(next) && next >= 0) cursor = cursor === null ? next : Math.max(cursor, next)
     },

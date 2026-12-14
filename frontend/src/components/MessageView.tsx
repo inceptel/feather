@@ -2,11 +2,17 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { ChatMessage, ContentBlock } from '../api'
 import { agentNotice } from '../lib/agentNotice'
 import { extractAttachments } from '../lib/attachments'
+import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
+import { questionStates, type AnswerSender } from '../lib/questionReplies'
+import { QuestionCard, QuestionJump } from './QuestionCard'
+import type { HistoryStatus } from '../lib/useChatSession'
 import { linkTarget } from '../lib/linkTarget'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
-import { fileKind, fileUrl, pageUrl } from '../lib/path'
+import { fileKind, pageUrl } from '../lib/path'
 import { ActivityGroup, ToolBlock } from './ActivityGroup'
+import { TextWithAttachments } from './TextWithAttachments'
 import { Lightbox } from './Lightbox'
+import { AttachmentPdf } from './FilePreview'
 
 function formatClock(iso?: string): string {
   if (!iso) return ''
@@ -22,57 +28,18 @@ function plainMessageText(msg: ChatMessage): string {
     .join('\n\n')
 }
 
-function isTraceOnlyMessage(msg: ChatMessage): boolean {
-  if (msg.role !== 'assistant') return false
-  const blocks = msg.content || []
-  const hasVisibleText = blocks.some(b => b.type === 'text' && b.text?.trim())
-  const hasTrace = blocks.some(b => (b.type === 'thinking' && b.thinking?.trim()) || b.type === 'tool_use')
-  return hasTrace && !hasVisibleText
-}
-
-type TimelineItem =
-  | { kind: 'activity'; key: string; messages: ChatMessage[] }
-  | { kind: 'message'; key: string; msg: ChatMessage }
-
-function TextWithAttachments(props: {
-  text: string
-  onLightbox: (src: string) => void
-  onPdf: (src: string, name: string) => void
-  onOpenFile: (path: string, line?: number) => void
-}) {
-  const parsed = createMemo(() => extractAttachments(props.text))
-  return (
-    <>
-      <Show when={parsed().images.length > 0 || parsed().files.length > 0}>
-        <div class="msg-attachments">
-          <For each={parsed().images}>{(imgPath) => (
-            <img class="msg-img" src={fileUrl(imgPath)} alt={imgPath.split('/').pop() || 'image'} loading="lazy"
-              onClick={() => props.onLightbox(fileUrl(imgPath))} />
-          )}</For>
-          <For each={parsed().files}>{(f) => (
-            <button
-              class="chip"
-              style={{ cursor: 'pointer' }}
-              onClick={() => fileKind(f.path) === 'pdf' ? props.onPdf(fileUrl(f.path), f.name) : props.onOpenFile(f.path)}
-            >
-              📎 {f.name}
-            </button>
-          )}</For>
-        </div>
-      </Show>
-      <Show when={parsed().cleanText}>
-        <div class="markdown" innerHTML={renderMarkdown(parsed().cleanText)} />
-      </Show>
-    </>
-  )
-}
-
 export function MessageView(props: {
   sessionId: string
+  agent?: string
+  inAppFiles?: boolean
+  onAnswer?: AnswerSender
   cwd?: string
   messages: ChatMessage[]
   hasMore: boolean
-  loading?: boolean
+  embeddedError?: boolean
+  historyStatus: HistoryStatus
+  onRetry: () => void
+  olderFailed: boolean
   loadingMore: boolean
   onLoadMore: () => void
   onOpenFile: (path: string, line?: number) => void
@@ -90,7 +57,20 @@ export function MessageView(props: {
   let scrollRef: HTMLDivElement | undefined
   let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
+  let lastQuickSend = ''
   let lastCount = 0
+  let firstId: string | undefined
+  let paging: { id: string; top: number; height: number; scroll: number } | undefined
+
+  function loadEarlier() {
+    if (!scrollRef) return
+    const el = scrollRef.querySelector<HTMLElement>('[data-message-id]')
+    paging = {
+      id: el?.dataset.messageId || '', top: el?.getBoundingClientRect().top || 0,
+      height: scrollRef.scrollHeight, scroll: scrollRef.scrollTop,
+    }
+    props.onLoadMore()
+  }
 
   const resultsById = createMemo(() => {
     const map = new Map<string, ContentBlock>()
@@ -102,32 +82,15 @@ export function MessageView(props: {
     return map
   })
 
-  const timeline = createMemo<TimelineItem[]>(() => {
-    const visible = props.messages.filter(m =>
-      (m.content || []).some(b =>
-        (b.type === 'text' && b.text?.trim()) ||
-        (b.type === 'thinking' && b.thinking?.trim()) ||
-        b.type === 'tool_use',
-      ),
-    )
-    const items: TimelineItem[] = []
-    let traceBuf: ChatMessage[] = []
-    const flushTrace = () => {
-      if (!traceBuf.length) return
-      items.push({ kind: 'activity', key: `act:${traceBuf[0].uuid}`, messages: traceBuf })
-      traceBuf = []
-    }
-    for (const msg of visible) {
-      if (isTraceOnlyMessage(msg)) {
-        traceBuf.push(msg)
-      } else {
-        flushTrace()
-        items.push({ kind: 'message', key: msg.uuid, msg })
-      }
-    }
-    flushTrace()
-    return items
-  })
+  // Session metadata may arrive after the transcript or be refreshed independently.
+  const agent = createMemo(() => props.agent)
+  let timelineSession = ''
+  const timeline = createMemo<TimelineItem[]>(previous => {
+    const same = props.sessionId === timelineSession
+    timelineSession = props.sessionId
+    return chatTimeline(props.messages, agent(), resultsById(), same ? previous : [])
+  }, [])
+  const states = createMemo(() => questionStates(timeline()))
 
   function scrollToBottom(smooth = false) {
     if (!scrollRef) return
@@ -166,22 +129,49 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
-    const sid = props.sessionId, list = props.messages, count = list.length, streamLen = (props.liveStreamText || '').length
+    const sid = props.sessionId
+    const count = timeline().length
+    const streamLen = (props.liveStreamText || '').length
+    const rows = props.messages
+    const earlier = firstId && rows[0]?.uuid !== firstId && rows.some(m => m.uuid === firstId)
+    firstId = rows[0]?.uuid
+    if (props.olderFailed || props.historyStatus !== 'ready') paging = undefined
     queueMicrotask(() => {
       if (scrollRef) enhanceMarkdownDom(scrollRef, (html, trigger) => setExpandedTable({ html, trigger }))
       if (sid !== lastSession) {
-        lastSession = sid; lastCount = count; openActivity.clear(); setNearBottom(true); setUnseen(0); scrollToBottom(false)
+        lastSession = sid
+        setNearBottom(true)
+        setUnseen(0)
+        paging = undefined
+        lastCount = count
+        openActivity.clear()
+        scrollToBottom(false)
         return
       }
       const delta = count - lastCount
       lastCount = count
-      if (nearBottom()) scrollToBottom(false)
-      else if (delta > 0 || streamLen > 0) { if (delta > 0) setUnseen(u => u + delta) }
+      const newest = rows.at(-1)?.uuid
+      if (newest?.startsWith('opt-quick-') && newest !== lastQuickSend) {
+        lastQuickSend = newest
+        paging = undefined
+        scrollToBottom(false)
+        return
+      }
+      if (earlier && paging && scrollRef) {
+        const anchor = paging.id && scrollRef.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(paging.id) + '"]')
+        scrollRef.scrollTop = anchor ? scrollRef.scrollTop + anchor.getBoundingClientRect().top - paging.top
+          : paging.scroll + scrollRef.scrollHeight - paging.height
+        paging = undefined
+        handleScroll()
+        return
+      }
+      if (nearBottom() && !document.activeElement?.closest('.codex-questions')) scrollToBottom(false)
+      else if (!earlier && (delta > 0 || streamLen > 0)) { if (delta > 0) setUnseen(u => u + delta) }
     })
   })
 
   function openResolvedPath(rawPath: string, line?: number) {
-    if (fileKind(rawPath) === 'html') {
+    if (!props.inAppFiles && fileKind(rawPath) === 'html') {
       window.open(pageUrl(rawPath), '_blank', 'noopener')
       return
     }
@@ -250,18 +240,29 @@ export function MessageView(props: {
 
   return (
     <div class="msg-wrap">
+      <Show when={props.historyStatus === 'error' && props.embeddedError !== false}>
+        <div class="history-retry" role="status">
+          <span>Couldn’t load chat history. Retrying…</span>
+          <button type="button" class="btn" onClick={props.onRetry}>Retry now</button>
+        </div>
+      </Show>
+      <QuestionJump states={states()} enabled={!!props.onAnswer}/>
       <div class="scroll-body" ref={scrollRef} onScroll={handleScroll}>
         <div class="chat-column" onClick={handleClick}>
           <Show when={props.hasMore}>
-            <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore} onClick={props.onLoadMore}>
-              {props.loadingMore ? 'Loading…' : 'Load earlier messages'}
+            <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore || props.historyStatus === 'refreshing'} onClick={loadEarlier}>
+              {props.loadingMore ? 'Loading…' : props.olderFailed ? 'Retry earlier messages' : 'Load earlier messages'}
             </button>
           </Show>
 
-          <For each={timeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : 'Send a message to start the conversation.'}</div>}>{(item) => {
+          <For each={timeline()} fallback={<div class="history-empty" role="status">
+            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || props.loadingMore
+              ? 'Loading messages…' : props.hasMore ? 'Earlier messages are available.' : 'Send a message to start the conversation.'}
+          </div>}>{(item) => {
             if (item.kind === 'activity') {
               return (
                 <ActivityGroup
+                  sessionId={props.sessionId}
                   groupKey={item.key}
                   messages={item.messages}
                   resultsById={resultsById()}
@@ -276,7 +277,7 @@ export function MessageView(props: {
             const notice = noticeFor(msg)
             if (notice) {
               return (
-                <details class="agent-notice">
+                <details data-message-id={msg.uuid} class="agent-notice">
                   <summary>
                     <span>{notice.icon}</span>
                     <span>{notice.label}</span>
@@ -289,8 +290,12 @@ export function MessageView(props: {
               )
             }
             return (
-              <div class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
-                <For each={msg.content || []}>{(block) => (
+              <div data-message-id={msg.uuid} class={msg.role === 'user' ? 'msg-user' : 'msg-assistant'}>
+                <Show when={item.questions}>{questions => (
+                  <QuestionCard sessionId={props.sessionId} callId={item.key}
+                    questions={questions()} states={states().get(item.key) || []} send={props.onAnswer}/>
+                )}</Show>
+                <For each={item.questions ? [] : msg.content || []}>{(block) => (
                   <>
                     <Show when={block.type === 'text' && block.text}>
                       <TextWithAttachments
@@ -309,7 +314,7 @@ export function MessageView(props: {
                       </details>
                     </Show>
                     <Show when={block.type === 'tool_use'}>
-                      <ToolBlock block={block} result={block.id ? resultsById().get(block.id) : undefined} onLightbox={setLightbox} onOpenFile={openResolvedPath} />
+                      <ToolBlock sessionId={props.sessionId} block={block} result={block.id ? resultsById().get(block.id) : undefined} onLightbox={setLightbox} onOpenFile={openResolvedPath} />
                     </Show>
                   </>
                 )}</For>
@@ -376,16 +381,7 @@ export function MessageView(props: {
       )}</Show>
 
       <Show when={pdfModal()}>{(pdf) => (
-        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label={pdf().name}>
-          <div class="md-table-modal-bar">
-            <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pdf().name}</span>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <a class="btn" href={pdf().src} target="_blank" rel="noopener">Open ↗</a>
-              <button class="btn btn-ghost" aria-label="Close PDF" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setPdfModal(null)}>×</button>
-            </div>
-          </div>
-          <iframe src={pdf().src} style={{ flex: '1', border: 'none', width: '100%' }} />
-        </div>
+        <AttachmentPdf src={pdf().src} name={pdf().name} close={() => setPdfModal(null)}/>
       )}</Show>
 
       <Show when={lightbox()}>{(src) => (
