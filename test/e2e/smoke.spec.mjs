@@ -174,6 +174,22 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.keyboard.press('Escape')
     assert.equal(await page.locator('.modal-box').count(), 0, 'rename modal did not close on Escape')
 
+    // A long-lived tab should pick up upgrades when the agent menu reopens.
+    let version = '1.0'
+    await page.route('**/api/agents', route => route.fulfill({ json: {
+      agents: [{ id: 'codex', label: `Codex codex-cli ${version}`, available: true, color: 'purple' }],
+      defaultAgent: 'codex',
+    } }))
+    const chooser = page.getByRole('button', { name: 'Choose agent' })
+    for (version of ['1.0', '1.1']) {
+      await chooser.click()
+      await page.getByRole('button', { name: `Codex codex-cli ${version}` }).waitFor()
+      await chooser.click()
+    }
+    await page.unroute('**/api/agents')
+
+    // When a browser blocks popups, start here and preserve early typing.
+    await page.evaluate(() => { window.savedOpen = window.open; window.open = () => null })
     // Regression (BUG #1): keys typed right after "+ Chat", before the composer mounts, land in the new draft
     await page.locator('.sidebar .nav-btn', { hasText: 'Inbox' }).click()
     await page.route('**/api/chats', async route => {
@@ -190,6 +206,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     assert.equal(await page.locator('.composer-input').inputValue(), 'STARTUP_DRAFT_12345_MORE')
     await page.locator('.composer-input').fill('')
     await page.unroute('**/api/chats')
+    await page.evaluate(() => { window.open = window.savedOpen; delete window.savedOpen })
 
     // Regression: switching chats clears stale previous-chat messages immediately, shows error + Retry on failure, and recovers + caches
     await page.locator('.sidebar .chat-row', { hasText: 'E2E Demo Chat' }).click()
@@ -242,7 +259,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     mpage.on('console', m => { if (m.type() === 'error') mobileErrors.push(m.text()) })
     mpage.on('pageerror', err => mobileErrors.push(String(err)))
 
-    await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.chat-column', { timeout: 10000 })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
@@ -296,12 +313,12 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
       .map(x => `${x.label} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`))
     assert.ok((await mpage.locator('.scroll-body button').count()) > 3)
     assert.deepEqual(await smallTargets(), [], 'Files view has touch targets under 44px')
-    await mpage.goto(`${base}/#costs`, { waitUntil: 'domcontentloaded' })
+    await mpage.goto(`${base}/?layout=desktop#costs`, { waitUntil: 'domcontentloaded' })
     await mpage.locator('.pill', { hasText: '24h' }).waitFor()
     assert.deepEqual(await smallTargets(), [], 'Costs view has touch targets under 44px')
 
     // Brief view: capture item, check Write/Prefs/iOS Shortcut tabs, verify >=44px touch targets
-    await mpage.goto(`${base}/#brief`, { waitUntil: 'domcontentloaded' })
+    await mpage.goto(`${base}/?layout=desktop#brief`, { waitUntil: 'domcontentloaded' })
     await mpage.locator('button.pill', { hasText: /^Read/ }).waitFor()
     await mpage.locator('input[placeholder*="Paste any URL"]').fill('Watch Severance Season 2')
     await mpage.locator('select[aria-label="Capture bucket"]').selectOption('watch')
@@ -315,7 +332,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.locator('button.pill', { hasText: 'iOS Shortcut' }).click()
     await mpage.locator('button', { hasText: 'Copy Bearer Header' }).waitFor()
 
-    await mpage.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
     // Open mobile sidebar, expand More nav, and verify Terminal nav item is present

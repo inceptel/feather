@@ -146,9 +146,19 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
 
     // Static built SPA index + fallback route
     const rootHtml = await fetch(`${base}/`).then(r => r.text())
-    assert.match(rootHtml, /<div id="root"><\/div>/)
+    assert.match(rootHtml, /<div id="root"><div class="launch" role="status">/)
+    assert.doesNotMatch(rootHtml, /feather-previous-mount/)
+    const promoted = await fetch(base + '/', { headers:{ 'X-Feather-Previous-Mount':'/v3' } })
+    assert.match(await promoted.text(), /name="feather-previous-mount" content="\/v3"/)
+    assert.equal(promoted.headers.get('cache-control'),'no-store')
+    const manifest = await fetch(base + '/manifest.json').then(r => r.json())
+    assert.equal(manifest.display,'standalone')
+    assert.equal(manifest.start_url,'./')
+    assert.equal(manifest.name,'Feather')
+    assert.match((await fetch(base + '/sw.js')).headers.get('cache-control'), /no-store/)
+    assert.equal((await fetch(base + '/mobile/missing.png')).status,404)
     const spaHtml = await fetch(`${base}/some/client/view`).then(r => r.text())
-    assert.match(spaHtml, /<div id="root"><\/div>/)
+    assert.equal(spaHtml, rootHtml)
   } finally {
     instance.close()
     fs.rmSync(root, { recursive: true, force: true })
