@@ -187,21 +187,38 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     }
   })
 
-  // Deepgram voice memo transcription
+  // Voice memo transcription: Deepgram if configured, else OpenAI Whisper
   app.post('/api/transcribe', async (req, res) => {
     try {
-      if (!config.deepgramKey) return res.status(503).json({ error: 'FEATHER_DEEPGRAM_API_KEY not configured' })
+      if (!config.deepgramKey && !config.openaiKey) return res.status(503).json({ error: 'No transcription key configured (FEATHER_DEEPGRAM_API_KEY or FEATHER_OPENAI_API_KEY)' })
       const audio = await readBounded(req, MAX_AUDIO_BYTES, 'audio exceeds 25 MB limit')
-      const contentType = req.headers['content-type'] || 'audio/webm'
-      const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true', {
+      if (!audio.length) return res.status(400).json({ error: 'The recording is empty.' })
+      const contentType = String(req.headers['content-type'] || 'audio/webm').split(';')[0].trim()
+      if (config.deepgramKey) {
+        const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true', {
+          method: 'POST',
+          headers: { Authorization: `Token ${config.deepgramKey}`, 'Content-Type': contentType },
+          body: audio,
+          signal: AbortSignal.timeout(120_000),
+        })
+        if (!dg.ok) return res.status(dg.status >= 400 && dg.status < 600 ? dg.status : 502).json({ error: `Deepgram HTTP ${dg.status}` })
+        const data = await dg.json()
+        const transcript = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || ''
+        return res.json({ text: transcript, transcript })
+      }
+      const ext = ({ 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/mp4': 'mp4', 'video/mp4': 'mp4', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'video/webm': 'webm' })[contentType] || 'webm'
+      const form = new FormData()
+      form.append('file', new Blob([audio], { type: contentType }), `voice.${ext}`)
+      form.append('model', 'whisper-1')
+      const oa = await fetchImpl('https://api.openai.com/v1/audio/transcriptions', {
         method: 'POST',
-        headers: { Authorization: `Token ${config.deepgramKey}`, 'Content-Type': contentType },
-        body: audio,
+        headers: { Authorization: `Bearer ${config.openaiKey}` },
+        body: form,
         signal: AbortSignal.timeout(120_000),
       })
-      if (!dg.ok) return res.status(dg.status >= 400 && dg.status < 600 ? dg.status : 502).json({ error: `Deepgram HTTP ${dg.status}` })
-      const data = await dg.json()
-      const transcript = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || ''
+      if (!oa.ok) return res.status(oa.status >= 400 && oa.status < 600 ? oa.status : 502).json({ error: `Whisper HTTP ${oa.status}` })
+      const data = await oa.json()
+      const transcript = String(data?.text || '').trim()
       res.json({ text: transcript, transcript })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
