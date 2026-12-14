@@ -1,6 +1,5 @@
-import fs from 'node:fs'
 import path from 'node:path'
-import { allAdapters } from '../harnesses/index.js'
+import { makeUsageReader } from './usage-reader.js'
 import { createProviderLimits } from './provider-limits.js'
 
 const WINDOWS = [
@@ -53,8 +52,7 @@ function groupBy(events, keyOf, metaOf) {
 }
 
 export function createUsageService({ config, chatsState, fetchImpl = globalThis.fetch, env = process.env }) {
-  const fileCache = new Map() // fpath -> { size, mtimeMs, events, rateLimits }
-  const retentionMs = 8 * 86_400_000
+  const scanLedger = makeUsageReader(config, chatsState)
   const providerLimits = createProviderLimits({
     ompAuthFile: path.join(config.home, '.omp/agent/auth.json'),
     claudeCredentialsFile: path.join(config.home, '.claude/.credentials.json'),
@@ -66,41 +64,8 @@ export function createUsageService({ config, chatsState, fetchImpl = globalThis.
     env,
   })
 
-  function scanLedger() {
-    const now = Date.now()
-    const cutoff = now - retentionMs
-    const meta = chatsState.read()
-    const events = []
-    let codexRateLimits = null
-    let files = 0
-    const seen = new Set()
-
-    for (const adapter of allAdapters()) {
-      for (const c of adapter.discoverOnDisk(meta, config)) {
-        if (c.mtimeMs < cutoff) continue
-        seen.add(c.fpath)
-        files++
-        let rec = fileCache.get(c.fpath)
-        if (!rec || rec.size !== c.size || rec.mtimeMs !== c.mtimeMs) {
-          try {
-            const text = fs.readFileSync(c.fpath, 'utf8')
-            const parsed = adapter.parseUsage(text, c.id)
-            rec = Array.isArray(parsed)
-              ? { size: c.size, mtimeMs: c.mtimeMs, events: parsed, rateLimits: null }
-              : { size: c.size, mtimeMs: c.mtimeMs, events: parsed.events || [], rateLimits: parsed.rateLimits || null }
-            fileCache.set(c.fpath, rec)
-          } catch { continue }
-        }
-        for (const ev of rec.events) if (ev.at >= cutoff) events.push(ev)
-        if (rec.rateLimits && (!codexRateLimits || rec.rateLimits.at > codexRateLimits.at)) codexRateLimits = rec.rateLimits
-      }
-    }
-    for (const k of fileCache.keys()) if (!seen.has(k)) fileCache.delete(k)
-    return { events, codexRateLimits, files, scannedAt: now }
-  }
-
   async function snapshot(force = false) {
-    const ledger = scanLedger()
+    const ledger = await scanLedger()
     const providers = await providerLimits.snapshot({ codexRateLimits: ledger.codexRateLimits, force })
     const now = Date.now()
     const meta = chatsState.read()
@@ -121,7 +86,7 @@ export function createUsageService({ config, chatsState, fetchImpl = globalThis.
         })).slice(0, 15),
       }
     })
-    return { generatedAt: new Date(now).toISOString(), files: ledger.files, providers, windows }
+    return { generatedAt: new Date(now).toISOString(), files: ledger.files, incomplete: ledger.incomplete, providers, windows }
   }
 
   return { snapshot }

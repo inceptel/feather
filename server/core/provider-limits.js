@@ -77,13 +77,14 @@ export function normalizeCodexRateLimits(rateLimits) {
   for (const key of ['primary', 'secondary']) {
     const value = rateLimits[key]
     if (!value || typeof value !== 'object') continue
+    if (value.used_percent == null) continue
     const utilization = Number(value.used_percent)
     if (!Number.isFinite(utilization)) continue
     const minutes = Number(value.window_minutes)
     windows.push({
       name: Number.isFinite(minutes) ? (minutes >= 1440 ? `${Math.round(minutes / 1440)}d` : `${Math.round(minutes / 60)}h`) : key,
       utilization: utilization / 100,
-      resetsAt: Number.isFinite(Number(value.resets_at)) ? new Date(Number(value.resets_at) * 1000).toISOString() : null,
+      resetsAt: Number(value.resets_at) > 0 && Number(value.resets_at) <= 8.64e12 ? new Date(Number(value.resets_at) * 1000).toISOString() : null,
     })
   }
   return windows
