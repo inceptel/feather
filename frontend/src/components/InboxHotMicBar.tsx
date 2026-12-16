@@ -1,9 +1,32 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js'
 import { sendInboxVoiceCommand, transcribeAudio, type InboxVoiceResult } from '../api'
+import { resizeImage } from '../lib/attachments'
+import { captureScreenBlob } from '../lib/bugCapture'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
+
+async function captureCompactScreenDataUrl(): Promise<string | null> {
+  try {
+    const cap = await captureScreenBlob()
+    if (!cap.blob) return null
+    const small = await resizeImage(cap.blob, 760)
+    return await new Promise<string | null>((resolve) => {
+      const fr = new FileReader()
+      fr.onload = () => {
+        const res = typeof fr.result === 'string' ? fr.result : null
+        resolve(res && res.length <= 360_000 ? res : null)
+      }
+      fr.onerror = () => resolve(null)
+      fr.readAsDataURL(small)
+    })
+  } catch {
+    return null
+  }
+}
 
 export function InboxHotMicBar(props: {
   selectedCardId: string | null
+  activeTabLabel: string
+  getVisibleCardIds: () => string[]
   onExecuted: (res: InboxVoiceResult) => Promise<void>
   onUndoIds: (ids: string[]) => Promise<void>
 }) {
@@ -11,6 +34,7 @@ export function InboxHotMicBar(props: {
   const [busy, setBusy] = createSignal(false)
   const [status, setStatus] = createSignal('')
   const [speakBack, setSpeakBack] = createSignal(true)
+  const [visionOn, setVisionOn] = createSignal(true)
   const [lastRes, setLastRes] = createSignal<InboxVoiceResult | null>(null)
 
   function speak(msg: string) {
@@ -27,9 +51,17 @@ export function InboxHotMicBar(props: {
     const clean = raw.trim()
     if (!clean || busy()) return
     setBusy(true)
-    setStatus('Running tools…')
+    const visibleCardIds = props.getVisibleCardIds()
+    setStatus(visionOn() ? 'Snapping screen & running tools…' : 'Running tools…')
     try {
-      const res = await sendInboxVoiceCommand(clean, props.selectedCardId)
+      const screenImage = visionOn() ? await captureCompactScreenDataUrl() : null
+      const res = await sendInboxVoiceCommand({
+        text: clean,
+        selectedCardId: props.selectedCardId,
+        activeTab: props.activeTabLabel,
+        visibleCardIds,
+        screenImage,
+      })
       setLastRes(res)
       setText('')
       setStatus('')
@@ -78,7 +110,7 @@ export function InboxHotMicBar(props: {
   }
 
   return (
-    <div class="imsg-hotmic-dock" data-testid="hot-mic-bar">
+    <div class="imsg-hotmic-dock" data-testid="hot-mic-bar" data-bug-ignore="true">
       <Show when={lastRes()}>{(res) => (
         <div class="imsg-hotmic-receipt">
           <div class="imsg-hotmic-reply">
@@ -128,10 +160,20 @@ export function InboxHotMicBar(props: {
 
         <input
           class="imsg-hotmic-input"
-          placeholder={voice.recording() ? 'Listening… say anything, tap Done' : 'Say or type anything (“clear Twilio, snooze HOA”)…'}
+          placeholder={voice.recording() ? 'Listening… say anything, tap Done' : 'Say anything (“archive Meta, snooze these”)…'}
           value={text()}
           onInput={e => setText(e.currentTarget.value)}
         />
+
+        <button
+          type="button"
+          class={`imsg-hotmic-mute ${visionOn() ? 'vision-on' : ''}`}
+          title={visionOn() ? 'Screen vision ON (sees what you are looking at)' : 'Screen vision OFF'}
+          aria-label="Toggle screen vision"
+          onClick={() => setVisionOn(v => !v)}
+        >
+          👁
+        </button>
 
         <button
           type="button"

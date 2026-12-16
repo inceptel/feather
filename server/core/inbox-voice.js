@@ -163,45 +163,67 @@ Every single card id MUST appear in exactly one tab.`,
     return { tabs, source, count: active.length }
   }
 
-  async function executeVoiceCommand({ text, selectedCardId = null } = {}) {
+  async function executeVoiceCommand({ text, selectedCardId = null, activeTab = null, visibleCardIds = [], screenImage = null } = {}) {
     const clean = String(text || '').trim()
     if (!clean) throw httpError(400, 'voice command text is required')
 
     const active = inbox.list({ includeArchived: false }).filter(c => !(c.snoozedUntil && c.snoozedUntil > nowFn()))
     const byId = new Map(active.map(c => [c.id, c]))
+    const onScreenSet = new Set(Array.isArray(visibleCardIds) ? visibleCardIds.map(String) : [])
+    const validImage = typeof screenImage === 'string' && /^data:image\/(?:png|jpeg|jpg|webp);base64,/i.test(screenImage) && screenImage.length <= 420_000
+      ? screenImage
+      : null
     let plan = null
+    let usedVision = false
 
     if (llm?.complete) {
-      const listStr = active.slice(0, 50).map((c, i) =>
-        `${i + 1}. id="${c.id}"${c.id === selectedCardId ? ' [CURRENTLY OPEN]' : ''} | ${c.chatTitle} :: ${c.headline} | ${(c.summary || '').slice(0, 90)}`
-      ).join('\n')
-      try {
-        const res = await llm.complete({
-          system: `You are the Hot-Mic Voice Commander for Feather Inbox. The user speaks naturally while looking at their inbox and expects you to call the exact right tools immediately.
+      const listStr = active.slice(0, 50).map((c, i) => {
+        const flags = [
+          c.id === selectedCardId ? 'CURRENTLY OPEN' : '',
+          onScreenSet.has(c.id) ? 'ON SCREEN' : '',
+        ].filter(Boolean).join(', ')
+        return `${i + 1}. id="${c.id}"${flags ? ` [${flags}]` : ''} | ${c.chatTitle} :: ${c.headline} | ${(c.summary || '').slice(0, 90)}`
+      }).join('\n')
+      const system = `You are the Screen-Aware Hot-Mic Voice Commander for Feather Inbox. You can see the user's current screen, which tab they are viewing, which cards are [ON SCREEN], and which card is [CURRENTLY OPEN].
+Call ALL appropriate tools immediately to satisfy natural multi-part requests (e.g. "anything from Meta archive it", "archive these on screen", "snooze the second one to tomorrow", "tell Zak yes", "start a new chat about X").
 Return ONLY valid JSON:
 {
   "spokenReply": "1 crisp spoken sentence confirming what you did (max 140 chars)",
   "actions": [ ...one or more tool objects... ]
 }
 Allowed tools in "actions":
-- {"tool":"archive_cards","cardIds":["id",...]} — archive/clear/dismiss matching cards (e.g. "clear all Twilio", "archive this")
+- {"tool":"archive_cards","cardIds":["id",...]} — archive/clear/dismiss matching cards
 - {"tool":"snooze_cards","cardIds":["id",...],"preset":"4h|evening|tomorrow|weekend|week|month|someday"}
 - {"tool":"move_to_list","cardIds":["id",...],"bucket":"read|buy|watch"} — save to Brief list & archive
 - {"tool":"reply_card","cardId":"id","text":"concise message to send"} — reply to a specific inbox thread/chat
 - {"tool":"huh_cards","cardIds":["id",...]} — send low-effort HUH check-in to specific chats (or omit cardIds to HUH all open chats)
 - {"tool":"add_autoswipe","match":"sender/title keyword","action":"archive|snooze_tomorrow|snooze_weekend|snooze_someday|list_read|list_buy|list_watch"}
 - {"tool":"open_card","cardId":"id"} — focus/open a thread on screen
-- {"tool":"route_message","text":"user request"} — when the user asks a new question, starts a new task, or talks about something not in the inbox list`,
-          user: `Spoken request: "${clean}"\n\nActive inbox items:\n${listStr || '(empty)'}`,
-          maxTokens: 450,
-          temperature: 0.1,
-          json: true,
-          timeoutMs: 10_000,
-        })
+- {"tool":"route_message","text":"user request"} — when the user asks a new question, starts a new task, or talks about something not in the inbox list`
+      const textPrompt = `Active tab: ${activeTab || 'All'}\nSpoken request: "${clean}"\n\nActive inbox items:\n${listStr || '(empty)'}`
+      const userPayload = validImage
+        ? [{ type: 'text', text: textPrompt }, { type: 'image_url', image_url: { url: validImage } }]
+        : textPrompt
+
+      try {
+        const res = await llm.complete({ system, user: userPayload, maxTokens: 450, temperature: 0.1, json: true, timeoutMs: 12_000 })
         const cleaned = res.text.replace(/^```(?:json)?\s*|\s*```$/g, '')
         const parsed = JSON.parse(cleaned)
-        if (parsed && Array.isArray(parsed.actions)) plan = parsed
-      } catch { /* fall back */ }
+        if (parsed && Array.isArray(parsed.actions)) {
+          plan = parsed
+          usedVision = Boolean(validImage)
+        }
+      } catch {
+        // Retry text-only if upstream gateway rejected multimodal image_url
+        if (validImage) {
+          try {
+            const res = await llm.complete({ system, user: textPrompt, maxTokens: 450, temperature: 0.1, json: true, timeoutMs: 10_000 })
+            const cleaned = res.text.replace(/^```(?:json)?\s*|\s*```$/g, '')
+            const parsed = JSON.parse(cleaned)
+            if (parsed && Array.isArray(parsed.actions)) plan = parsed
+          } catch { /* fall back below */ }
+        }
+      }
     }
 
     if (!plan) plan = fallbackVoicePlan(clean, active, selectedCardId)
@@ -262,6 +284,7 @@ Allowed tools in "actions":
       executed,
       undoIds: [...new Set(undoIds)],
       openCardId,
+      usedVision,
     }
   }
 

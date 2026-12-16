@@ -54,8 +54,24 @@ export function InboxView(props: {
   const [undo, setUndo] = createSignal<UndoEntry | null>(null)
   const [fullscreen, setFullscreen] = createSignal<{ card: InboxCard; attachment?: InboxAttachment | null } | null>(null)
 
+  let listScrollRef: HTMLDivElement | undefined
   let focusReplyFn: (() => void) | null = null
   let undoTimer: ReturnType<typeof setTimeout> | undefined
+
+  function getVisibleCardIds(): string[] {
+    if (!listScrollRef) return visible().slice(0, 8).map(c => c.id)
+    const box = listScrollRef.getBoundingClientRect()
+    const nodes = listScrollRef.querySelectorAll<HTMLElement>('[data-card-id]')
+    const out: string[] = []
+    for (const el of nodes) {
+      const r = el.getBoundingClientRect()
+      if (r.bottom > box.top + 8 && r.top < box.bottom - 8) {
+        const id = el.dataset.cardId
+        if (id) out.push(id)
+      }
+    }
+    return out.length ? out : visible().slice(0, 8).map(c => c.id)
+  }
 
   const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
   const staleCount = createMemo(() => countStaleActive(cards(), 72))
@@ -344,7 +360,7 @@ export function InboxView(props: {
           </div>
         </Show>
 
-        <div class="imsg-list">
+        <div class="imsg-list" ref={listScrollRef}>
           <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
             <InboxSwipeRow
               card={card}
@@ -362,6 +378,8 @@ export function InboxView(props: {
 
         <InboxHotMicBar
           selectedCardId={selectedCard()?.id || null}
+          activeTabLabel={activeAutoTab()?.label || (filter() === 'snoozed' ? 'Snoozed' : filter() === 'done' ? 'Archive' : 'All')}
+          getVisibleCardIds={getVisibleCardIds}
           onExecuted={handleVoiceExecuted}
           onUndoIds={undoByIds}
         />

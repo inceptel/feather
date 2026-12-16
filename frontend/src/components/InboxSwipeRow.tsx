@@ -91,7 +91,7 @@ export function InboxSwipeRow(props: {
   }
 
   return (
-    <div class="imsg-swipe-shell" data-testid="inbox-card">
+    <div class="imsg-swipe-shell" data-testid="inbox-card" data-card-id={props.card.id}>
       <Show when={swiping() || dx() !== 0}>
         <div class={`imsg-swipe-bg ${bgTone()}`}>
           <span class={`imsg-swipe-cue ${dx() > 0 ? 'show' : ''}`}>{leftCue()}</span>

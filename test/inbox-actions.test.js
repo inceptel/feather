@@ -269,6 +269,27 @@ test('inboxVoice computes Auto-Tabs and executes multi-tool voice commands with 
     assert.equal(snz.ok, true)
     assert.deepEqual(snz.undoIds, [cDelta.id])
     assert.equal(inbox.counts().snoozed, 1)
+
+    // Screen-aware vision payload passes image_url + [ON SCREEN] context to multimodal LLM
+    let seenUserPayload = null
+    const mockVisionLlm = {
+      complete: async ({ user }) => {
+        seenUserPayload = user
+        return { text: JSON.stringify({ spokenReply: 'Opened HOA.', actions: [{ tool: 'open_card', cardId: cHoa.id }] }) }
+      },
+    }
+    const visionVoice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm: mockVisionLlm })
+    const vRes = await visionVoice.executeVoiceCommand({
+      text: 'open the HOA one on screen',
+      activeTab: 'Home & HOA',
+      visibleCardIds: [cHoa.id],
+      screenImage: 'data:image/png;base64,iVBORw0KGgo=',
+    })
+    assert.equal(vRes.usedVision, true)
+    assert.equal(vRes.openCardId, cHoa.id)
+    assert.ok(Array.isArray(seenUserPayload))
+    assert.match(seenUserPayload[0].text, /\[ON SCREEN\]/)
+    assert.equal(seenUserPayload[1].type, 'image_url')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

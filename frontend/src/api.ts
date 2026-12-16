@@ -297,8 +297,13 @@ export const deleteAutoSwipeRule = (id: string) =>
   req<{ ok: boolean; rules: AutoSwipeRule[] }>(`/api/inbox/autoswipe/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const fetchInboxTabs = (refresh = false) =>
   req<{ tabs: InboxAutoTab[]; source: string; count: number }>(`/api/inbox/tabs${refresh ? '?refresh=1' : ''}`)
-export const sendInboxVoiceCommand = (text: string, selectedCardId: string | null = null) =>
-  post<InboxVoiceResult>('/api/inbox/voice-command', { text, selectedCardId })
+export const sendInboxVoiceCommand = (body: {
+  text: string
+  selectedCardId?: string | null
+  activeTab?: string | null
+  visibleCardIds?: string[]
+  screenImage?: string | null
+}) => post<InboxVoiceResult>('/api/inbox/voice-command', body)
 export const clearInboxForChat = (sessionId: string) =>
   post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 
