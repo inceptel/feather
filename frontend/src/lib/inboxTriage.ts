@@ -1,7 +1,19 @@
 import type { InboxCard } from '../api'
 
 export type InboxFilter = 'all' | 'action' | 'updates' | 'email' | 'chat' | 'snoozed' | 'done'
-export type SnoozePreset = '4h' | 'tomorrow' | 'week'
+export type SnoozePreset = '4h' | 'evening' | 'tomorrow' | 'weekend' | 'week' | 'two_weeks'
+export type SwipeAction = 'none' | 'archive' | 'dismiss' | 'snooze' | 'huh'
+
+export const SWIPE_SHORT_PX = 72
+export const SWIPE_LONG_PX = 168
+
+export function resolveSwipeAction(dx: number, archived = false): SwipeAction {
+  if (dx >= SWIPE_LONG_PX) return archived ? 'archive' : 'dismiss'
+  if (dx >= SWIPE_SHORT_PX) return 'archive'
+  if (dx <= -SWIPE_LONG_PX) return 'huh'
+  if (dx <= -SWIPE_SHORT_PX) return 'snooze'
+  return 'none'
+}
 
 export function isCardSnoozed(card: Pick<InboxCard, 'archived' | 'snoozedUntil'>, now = Date.now()): boolean {
   return !card.archived && typeof card.snoozedUntil === 'number' && card.snoozedUntil > now
@@ -39,9 +51,26 @@ export function countStaleActive(cards: InboxCard[], hours = 72, now = Date.now(
 export function computeSnoozeUntil(preset: SnoozePreset, now = Date.now()): number {
   if (preset === '4h') return now + 4 * 3600_000
   const d = new Date(now)
+  if (preset === 'evening') {
+    if (d.getHours() >= 18) d.setDate(d.getDate() + 1)
+    d.setHours(18, 0, 0, 0)
+    return d.getTime()
+  }
   if (preset === 'tomorrow') {
     d.setDate(d.getDate() + 1)
     d.setHours(8, 0, 0, 0)
+    return d.getTime()
+  }
+  if (preset === 'weekend') {
+    const day = d.getDay()
+    const add = day === 6 ? 7 : ((6 - day + 7) % 7 || 7)
+    d.setDate(d.getDate() + add)
+    d.setHours(9, 0, 0, 0)
+    return d.getTime()
+  }
+  if (preset === 'two_weeks') {
+    d.setDate(d.getDate() + 14)
+    d.setHours(9, 0, 0, 0)
     return d.getTime()
   }
   // Next Monday 8:00 AM (or +7 days if already Monday morning)

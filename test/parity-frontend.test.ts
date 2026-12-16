@@ -17,7 +17,7 @@ import {
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
 import { createMotionController } from '../frontend/src/lib/motionPermission.ts'
-import { ageLabel, computeSnoozeUntil, countStaleActive, filterInboxCards, previewLine } from '../frontend/src/lib/inboxTriage.ts'
+import { ageLabel, computeSnoozeUntil, countStaleActive, filterInboxCards, previewLine, resolveSwipeAction } from '../frontend/src/lib/inboxTriage.ts'
 import { createChatSnapshotCache } from '../frontend/src/lib/chatCache.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
@@ -368,6 +368,14 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
   assert.equal(previewLine(cards[1]), 'All 5 renders finished')
   assert.equal(ageLabel(now - 3600_000, now), '1h')
   assert.equal(computeSnoozeUntil('4h', now), now + 4 * 3600_000)
+  assert.ok(computeSnoozeUntil('evening', now) > now)
+  assert.ok(computeSnoozeUntil('weekend', now) > now)
+  assert.ok(computeSnoozeUntil('two_weeks', now) > now + 13 * 86400_000)
+  assert.equal(resolveSwipeAction(30), 'none')
+  assert.equal(resolveSwipeAction(90), 'archive')
+  assert.equal(resolveSwipeAction(190), 'dismiss')
+  assert.equal(resolveSwipeAction(-90), 'snooze')
+  assert.equal(resolveSwipeAction(-190), 'huh')
   assert.ok(computeSnoozeUntil('tomorrow', now) > now)
   assert.ok(computeSnoozeUntil('week', now) > computeSnoozeUntil('tomorrow', now))
 })

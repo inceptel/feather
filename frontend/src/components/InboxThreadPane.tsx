@@ -5,7 +5,7 @@ import {
 } from '../api'
 import {
   ageLabel, cardAvatarTone, cardBadgeLabel, cardInitials, hasArchiveAck,
-  tightBubbleText, type SnoozePreset,
+  tightBubbleText,
 } from '../lib/inboxTriage'
 import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
@@ -24,12 +24,11 @@ export function InboxThreadPane(props: {
   onBack: () => void
   onOpenChat: (sessionId: string) => void
   onFullscreen: (card: InboxCard, att?: InboxAttachment | null) => void
-  onClear: (card: InboxCard) => Promise<void>
-  onSnooze: (card: InboxCard, preset: SnoozePreset) => Promise<void>
+  onArchive: (card: InboxCard) => Promise<void>
+  onRequestSnooze: (card: InboxCard) => void
   onReload: () => Promise<void>
   onFocusRef?: (fn: () => void) => void
 }) {
-  const [snoozeOpen, setSnoozeOpen] = createSignal(false)
   const [draft, setDraft] = createSignal('')
   const [busy, setBusy] = createSignal(false)
   const [voiceStatus, setVoiceStatus] = createSignal('')
@@ -46,7 +45,6 @@ export function InboxThreadPane(props: {
   createEffect(() => {
     const c = props.card
     msgAbort?.abort()
-    setSnoozeOpen(false)
     setVoiceStatus('')
     if (!c.sessionId) { setThreadMsgs([]); setThreadLoading(false); return }
     const ac = new AbortController()
@@ -142,21 +140,17 @@ export function InboxThreadPane(props: {
           <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onFullscreen(props.card)}>⤢</button>
         </Show>
         <Show when={!props.card.archived}>
-          <button type="button" class="imsg-btn" title="Snooze (s)" onClick={() => setSnoozeOpen(v => !v)}>⏰</button>
+          <button type="button" class="imsg-btn" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onRequestSnooze(props.card)}>⏰</button>
         </Show>
-        <button type="button" class="imsg-btn" title={props.card.archived ? 'Restore' : 'Clear (e)'} onClick={() => void props.onClear(props.card)}>
-          {props.card.archived ? '↩' : '✓'}
+        <button
+          type="button"
+          class={`imsg-btn ${props.card.archived ? '' : 'arch'}`}
+          title={props.card.archived ? 'Restore to Inbox' : 'Archive (e)'}
+          onClick={() => void props.onArchive(props.card)}
+        >
+          {props.card.archived ? '↩ Restore' : '✓ Archive'}
         </button>
       </header>
-
-      <Show when={snoozeOpen()}>
-        <div class="imsg-snooze-bar">
-          <span>Snooze:</span>
-          <button type="button" class="imsg-chip-btn" onClick={() => { setSnoozeOpen(false); void props.onSnooze(props.card, '4h') }}>In 4 hours</button>
-          <button type="button" class="imsg-chip-btn" onClick={() => { setSnoozeOpen(false); void props.onSnooze(props.card, 'tomorrow') }}>Tomorrow 8am</button>
-          <button type="button" class="imsg-chip-btn" onClick={() => { setSnoozeOpen(false); void props.onSnooze(props.card, 'week') }}>Next week</button>
-        </div>
-      </Show>
 
       <div class="imsg-chat" ref={chatScrollRef}>
         <div class="imsg-sep">{props.card.headline}</div>
@@ -186,7 +180,7 @@ export function InboxThreadPane(props: {
             </Show>
             <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>
-              <button type="button" class="imsg-chip-btn ack" onClick={() => void props.onClear(props.card)}>Archive thread ✓</button>
+              <button type="button" class="imsg-chip-btn ack" onClick={() => void props.onArchive(props.card)}>Archive thread ✓</button>
             </Show>
           </div>
         </div>

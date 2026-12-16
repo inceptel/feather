@@ -1,0 +1,151 @@
+import { Show, createSignal } from 'solid-js'
+import type { InboxCard } from '../api'
+import {
+  ageLabel, cardAvatarTone, cardBadgeLabel, cardInitials, hasArchiveAck,
+  previewLine, resolveSwipeAction, snoozeLabel, tightBubbleText,
+  type InboxFilter, type SwipeAction,
+} from '../lib/inboxTriage'
+
+export function InboxSwipeRow(props: {
+  card: InboxCard
+  index: number
+  selected: boolean
+  filter: InboxFilter
+  onSelect: (card: InboxCard) => void
+  onArchive: (card: InboxCard) => void
+  onDismiss: (card: InboxCard) => void
+  onSnooze: (card: InboxCard) => void
+  onHuh: (card: InboxCard) => void
+}) {
+  const [dx, setDx] = createSignal(0)
+  const [swiping, setSwiping] = createSignal(false)
+
+  let touch: { x0: number; y0: number; locked: 'h' | 'v' | null } | null = null
+  let suppressClick = false
+
+  const action = (): SwipeAction => resolveSwipeAction(dx(), props.card.archived)
+
+  function onTouchStart(e: TouchEvent) {
+    if (e.touches.length !== 1) return
+    const t = e.touches[0]
+    if (t.clientX < 28) return // preserve edge swipe for sidebar
+    touch = { x0: t.clientX, y0: t.clientY, locked: null }
+  }
+
+  function onTouchMove(e: TouchEvent) {
+    if (!touch || !e.touches.length) return
+    const curX = e.touches[0].clientX - touch.x0
+    const curY = e.touches[0].clientY - touch.y0
+    if (!touch.locked) {
+      if (Math.abs(curY) > 10 && Math.abs(curY) >= Math.abs(curX)) {
+        touch.locked = 'v'
+        return
+      }
+      if (Math.abs(curX) > 12 && Math.abs(curX) > Math.abs(curY) * 1.25) {
+        touch.locked = 'h'
+        setSwiping(true)
+      }
+    }
+    if (touch.locked === 'h') {
+      e.preventDefault()
+      setDx(Math.max(-230, Math.min(230, curX)))
+    }
+  }
+
+  function onTouchEnd() {
+    if (!touch) return
+    const wasH = touch.locked === 'h'
+    const act = action()
+    touch = null
+    setSwiping(false)
+    setDx(0)
+    if (!wasH) return
+    suppressClick = true
+    setTimeout(() => { suppressClick = false }, 220)
+    if (act === 'archive') props.onArchive(props.card)
+    else if (act === 'dismiss') props.onDismiss(props.card)
+    else if (act === 'snooze') props.onSnooze(props.card)
+    else if (act === 'huh') props.onHuh(props.card)
+  }
+
+  const ack = () => hasArchiveAck(props.card)
+  const stCls = () => ack() ? 'done' : props.card.kind === 'needs_you' ? 'needs' : props.card.unread ? 'unread' : 'read'
+  const bgTone = () => {
+    const a = action()
+    if (a === 'archive') return 'tone-archive'
+    if (a === 'dismiss') return 'tone-dismiss'
+    if (a === 'snooze') return 'tone-snooze'
+    if (a === 'huh') return 'tone-huh'
+    return dx() > 0 ? 'tone-hint-right' : dx() < 0 ? 'tone-hint-left' : ''
+  }
+
+  const leftCue = () => {
+    const a = action()
+    if (a === 'dismiss') return '✕ Dismiss'
+    return props.card.archived ? '↩ Restore' : '✓ Archive'
+  }
+
+  const rightCue = () => {
+    const a = action()
+    if (a === 'huh') return '⚡ Send HUH'
+    return '⏰ Snooze'
+  }
+
+  return (
+    <div class="imsg-swipe-shell" data-testid="inbox-card">
+      <Show when={swiping() || dx() !== 0}>
+        <div class={`imsg-swipe-bg ${bgTone()}`}>
+          <span class={`imsg-swipe-cue ${dx() > 0 ? 'show' : ''}`}>{leftCue()}</span>
+          <span class={`imsg-swipe-cue ${dx() < 0 ? 'show' : ''}`}>{rightCue()}</span>
+        </div>
+      </Show>
+
+      <div
+        class={`imsg-row imsg-enter ${props.selected ? 'on' : ''} ${swiping() ? 'swiping' : ''}`}
+        style={{
+          '--stagger': String(Math.min(props.index, 7)),
+          ...(dx() !== 0 ? { transform: `translateX(${dx()}px)` } : {}),
+        }}
+        role="button"
+        tabIndex={0}
+        onClick={() => { if (!suppressClick) props.onSelect(props.card) }}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); props.onSelect(props.card) } }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
+      >
+        <div class={`imsg-av ${cardAvatarTone(props.card)}`}>{cardInitials(props.card)}</div>
+        <div class="imsg-rcopy">
+          <div class="imsg-rtop">
+            <i class={`imsg-st ${stCls()}`} aria-hidden="true" />
+            <span class="imsg-rname">{props.card.chatTitle || props.card.headline}</span>
+            <time class="imsg-rtime">{ageLabel(props.card.updatedAt)}</time>
+          </div>
+          <div class="imsg-rtxt">
+            {props.card.snoozedUntil && props.filter === 'snoozed'
+              ? `Returns ${snoozeLabel(props.card.snoozedUntil)} · ${previewLine(props.card)}`
+              : tightBubbleText(props.card)}
+          </div>
+          <div class="imsg-rtags">
+            <span class="imsg-tag">{cardBadgeLabel(props.card)}</span>
+            <Show when={(props.card.attachments?.length || 0) > 0}><span class="imsg-tag vis">Visual</span></Show>
+            <Show when={ack()}><span class="imsg-tag ack">✓ Archive OK</span></Show>
+          </div>
+        </div>
+        <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
+          <Show when={!props.card.archived}>
+            <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}>⏰</button>
+          </Show>
+          <button
+            type="button"
+            class="imsg-mini-act arch"
+            title={props.card.archived ? 'Restore to Inbox' : 'Archive (e)'}
+            aria-label={props.card.archived ? 'Restore' : 'Archive'}
+            onClick={() => props.onArchive(props.card)}
+          >{props.card.archived ? '↩' : '✓'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
