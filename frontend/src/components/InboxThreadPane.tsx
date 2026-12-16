@@ -7,6 +7,7 @@ import {
   ageLabel, cardAvatarTone, cardBadgeLabel, cardInitials, hasArchiveAck,
   tightBubbleText, type SnoozePreset,
 } from '../lib/inboxTriage'
+import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { InboxAttachmentCard } from './InboxRichCard'
 
@@ -135,10 +136,10 @@ export function InboxThreadPane(props: {
           </span>
         </div>
         <Show when={props.card.sessionId}>
-          <button type="button" class="imsg-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Chat ↗</button>
+          <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onOpenChat(props.card.sessionId!)}>Chat ↗</button>
         </Show>
         <Show when={props.card.rawText || (props.card.attachments?.length || 0) > 0}>
-          <button type="button" class="imsg-btn" onClick={() => props.onFullscreen(props.card)}>⤢</button>
+          <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onFullscreen(props.card)}>⤢</button>
         </Show>
         <Show when={!props.card.archived}>
           <button type="button" class="imsg-btn" title="Snooze (s)" onClick={() => setSnoozeOpen(v => !v)}>⏰</button>
@@ -177,8 +178,11 @@ export function InboxThreadPane(props: {
           </Show>
 
           <div class="imsg-chips">
-            <Show when={props.card.rawText}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onFullscreen(props.card)}>📄 Full Markdown</button>
+            <Show when={props.card.rawText || (props.card.attachments?.length || 0) > 0}>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onFullscreen(props.card)}>⤢ Fullscreen</button>
+            </Show>
+            <Show when={props.card.sessionId}>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat ↗</button>
             </Show>
             <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>
@@ -194,11 +198,16 @@ export function InboxThreadPane(props: {
         <For each={threadMsgs()}>{(msg) => {
           const txt = extractMessageText(msg)
           const isMe = msg.role === 'user'
+          const clipped = txt.length > 520 ? `${txt.slice(0, 517).trimEnd()}…` : txt
           return (
             <div class={`imsg-grp ${isMe ? 'me' : 'them'}`}>
-              <div class={`imsg-bub ${isMe ? 'me' : 'them'}`}>
-                {txt.length > 420 ? `${txt.slice(0, 417).trimEnd()}…` : txt}
-              </div>
+              <Show when={!isMe} fallback={<div class="imsg-bub me">{clipped}</div>}>
+                <div
+                  class="imsg-bub them imsg-bub-md"
+                  innerHTML={renderMarkdown(clipped)}
+                  onClick={() => { if (txt.length > 300) props.onFullscreen(props.card) }}
+                />
+              </Show>
             </div>
           )
         }}</For>
