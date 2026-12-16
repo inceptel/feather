@@ -27,10 +27,12 @@
         var h = (floatingBar || stale) ? layoutH : visualH;
         var root = document.getElementById('root');
         if (root) {
-          root.style.height = h + 'px';
-          root.style.top = ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px';
+          var nextH = h + 'px';
+          var nextTop = ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px';
+          if (root.style.height !== nextH) root.style.height = nextH;
+          if (root.style.top !== nextTop) root.style.top = nextTop;
         }
-        window.scrollTo(0, 0);
+        if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
       }
       function resyncSoon() {
         syncViewport();

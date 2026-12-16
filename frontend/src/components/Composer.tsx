@@ -11,8 +11,9 @@ import {
 } from '../lib/mediaOutbox'
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
-import { downloadBlob, extractPastedImages, getInputHistory, pushInputHistory } from '../lib/composerUtils'
-import { draftKey } from '../lib/typeAhead'
+import { downloadBlob, extractPastedImages, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
+import { draftKey, isEditableFocused } from '../lib/typeAhead'
+import { AttachButton } from './AttachButton'
 import { VoiceMotionBar } from './VoiceMotionBar'
 
 interface Props {
@@ -52,7 +53,6 @@ export function Composer(props: Props) {
 
   let savedDraft = ''
   let taRef: HTMLTextAreaElement | undefined
-  let fileInputRef: HTMLInputElement | undefined
   let pendingSend: { sessionId: string; fingerprint: string; messageId: string } | null = null
 
   const voice = createVoiceRecorder({
@@ -137,7 +137,7 @@ export function Composer(props: Props) {
     const items = Array.from(list)
     const added: PendingAttachment[] = []
     for (const raw of items) {
-      const isImage = raw.type.startsWith('image/')
+      const isImage = isImageFile(raw)
       const blob = isImage ? await resizeImage(raw) : raw
       const id = crypto.randomUUID()
       const name = raw.name || (isImage ? `pasted-${Date.now().toString(36)}.png` : 'attachment')
@@ -275,10 +275,17 @@ export function Composer(props: Props) {
       collapse: () => setExpanded(false),
     })
     const onOnline = () => { const m = failedAudio(); if (m && isRetryableVoiceMemo(m)) void processAudioRecord(m) }
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || e.target === taRef || isEditableFocused() || document.querySelector('.modal-backdrop')) return
+      const pasted = extractPastedImages(e.clipboardData)
+      if (pasted.length) { e.preventDefault(); void addFiles(pasted); return }
+      const txt = e.clipboardData?.getData('text/plain')
+      if (txt) { e.preventDefault(); taRef?.focus(); updateText(text() + txt) }
+    }
     window.addEventListener('online', onOnline)
-    onCleanup(() => { window.removeEventListener('online', onOnline); voice.cleanup(); clearPreviews(files()) })
+    window.addEventListener('paste', onWindowPaste)
+    onCleanup(() => { window.removeEventListener('online', onOnline); window.removeEventListener('paste', onWindowPaste); voice.cleanup(); clearPreviews(files()) })
   })
-
   const fmtTimer = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   const recentHistory = () => getInputHistory().slice(-25).reverse()
 
@@ -344,8 +351,13 @@ export function Composer(props: Props) {
         </Show>
 
         <div class="composer-row">
-          <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }} onChange={e => { void addFiles(e.currentTarget.files); e.currentTarget.value = '' }} />
-          <button type="button" class="icon-btn" title="Attach files or images" aria-label="Attach files" onClick={() => fileInputRef?.click()}>+</button>
+          <AttachButton
+            buttonClass="icon-btn"
+            multiple
+            onFiles={list => { void addFiles(list) }}
+            onText={t => { updateText(text() ? `${text()}${t}` : t); taRef?.focus() }}
+            onError={msg => setStatus(msg)}
+          />
           <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}>↑</button>
           <textarea
             ref={taRef}

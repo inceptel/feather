@@ -7,8 +7,11 @@ import {
   ageLabel, cardBadgeLabel, cardInitials, hasArchiveAck,
   tightBubbleText,
 } from '../lib/inboxTriage'
+import { resizeImage } from '../lib/attachments'
+import { extractPastedImages, isImageFile } from '../lib/composerUtils'
 import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
+import { AttachButton } from './AttachButton'
 import { InboxAttachmentCard } from './InboxRichCard'
 
 function extractMessageText(msg: ChatMessage): string {
@@ -38,7 +41,6 @@ export function InboxThreadPane(props: {
 
   let chatScrollRef: HTMLDivElement | undefined
   let replyInputRef: HTMLInputElement | undefined
-  let fileInputRef: HTMLInputElement | undefined
   let msgAbort: AbortController | null = null
 
   props.onFocusRef?.(() => replyInputRef?.focus())
@@ -101,18 +103,34 @@ export function InboxThreadPane(props: {
 
   onCleanup(() => { msgAbort?.abort(); voice.cleanup() })
 
-  async function handleFilePick(files: FileList | null) {
+  async function handleFilePick(files: FileList | File[] | null) {
     if (!files?.length) return
-    const f = files[0]
-    setVoiceStatus(`Uploading ${f.name}…`)
+    const items = Array.from(files)
+    const notes: string[] = []
     try {
-      const up = await uploadFile(f, f.name, crypto.randomUUID())
-      const note = f.type.startsWith('image/') ? `[Attached image: ${up.path}]` : `[Attached file: ${up.path}]`
-      setDraft(prev => [prev.trim(), note].filter(Boolean).join('\n'))
+      for (const raw of items) {
+        const isImg = isImageFile(raw)
+        const name = raw.name || (isImg ? `pasted-${Date.now().toString(36)}.png` : 'attachment')
+        setVoiceStatus(`Uploading ${name}…`)
+        const blob = isImg ? await resizeImage(raw) : raw
+        const up = await uploadFile(blob, name, crypto.randomUUID())
+        notes.push(isImg ? `[Attached image: ${up.path}]` : `[Attached file: ${up.path}] (${name})`)
+      }
+      if (notes.length) {
+        setDraft(prev => [prev.trim(), ...notes].filter(Boolean).join('\n'))
+      }
       setVoiceStatus('')
       replyInputRef?.focus()
     } catch (err: any) {
       setVoiceStatus(err?.message || 'Upload failed')
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent) {
+    const pasted = extractPastedImages(e.clipboardData)
+    if (pasted.length) {
+      e.preventDefault()
+      void handleFilePick(pasted)
     }
   }
 
@@ -231,8 +249,15 @@ export function InboxThreadPane(props: {
           >
             {voice.recording() ? `${voice.recSec()}s` : '🎙'}
           </button>
-          <button type="button" class="imsg-bar-icon" title="Attach photo or file" aria-label="Attach photo or file" onClick={() => fileInputRef?.click()}>＋</button>
-          <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={e => { void handleFilePick(e.currentTarget.files); e.currentTarget.value = '' }} />
+          <AttachButton
+            buttonClass="imsg-bar-icon"
+            label="＋"
+            multiple
+            light
+            onFiles={list => { void handleFilePick(list) }}
+            onText={t => { setDraft(prev => prev ? `${prev}${t}` : t); replyInputRef?.focus() }}
+            onError={msg => setVoiceStatus(msg)}
+          />
           <input
             ref={replyInputRef}
             data-reply-id={props.card.id}
@@ -240,6 +265,7 @@ export function InboxThreadPane(props: {
             placeholder={voice.recording() ? 'Recording… tap ↑ to transcribe & send' : 'iMessage reply…'}
             value={draft()}
             onInput={e => setDraft(e.currentTarget.value)}
+            onPaste={handlePaste}
           />
           <button type="submit" class="imsg-send" disabled={busy()} aria-label="Send">{busy() ? '…' : '↑'}</button>
         </form>

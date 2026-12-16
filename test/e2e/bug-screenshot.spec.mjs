@@ -119,6 +119,54 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
     await page.locator('.imsg-row', { hasText: 'Bug: Header spacing looks off on phone' }).click()
     await page.waitForSelector('.imsg-rich-img', { timeout: 10000 })
 
+    // Verify Inbox reply bar accepts pasted images directly (ClipboardEvent) AND via + -> Paste from clipboard (iOS PWA path)
+    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    await page.evaluate((b64) => {
+      const el = document.querySelector('.imsg-bar-input')
+      el.focus()
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'inbox-shot.png', { type: 'image/png' }))
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, pngB64)
+    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
+
+    // Test + -> Paste from clipboard button (Async Clipboard API path for iOS PWA) in Inbox and Chat
+    await page.evaluate((b64) => {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          read: async () => [{
+            types: ['image/png'],
+            getType: async () => new Blob([bytes], { type: 'image/png' }),
+          }],
+        },
+      })
+    }, pngB64)
+    await page.locator('.imsg-bar-input').fill('')
+    await page.locator('.imsg-bar button[aria-label="Attach files or paste image"]').click()
+    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
+    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
+
+    await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.composer-input', { timeout: 10000 })
+    await page.evaluate((b64) => {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          read: async () => [{
+            types: ['image/png'],
+            getType: async () => new Blob([bytes], { type: 'image/png' }),
+          }],
+        },
+      })
+    }, pngB64)
+    await page.locator('.composer button[aria-label="Attach files or paste image"]').click()
+    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
+    await page.waitForSelector('.attach-chip', { timeout: 5000 })
+
     assert.deepEqual(errors, [], `unexpected page errors: ${errors.join('; ')}`)
     await mobile.close()
   } finally {

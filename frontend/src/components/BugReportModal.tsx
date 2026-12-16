@@ -2,7 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
 import { fileBugReport, uploadFile, type AgentInfo } from '../api'
 import { resizeImage } from '../lib/attachments'
 import { captureScreenBlob, collectBugContext, type BugContext } from '../lib/bugCapture'
-import { extractPastedImages } from '../lib/composerUtils'
+import { extractPastedImages, readClipboardMedia } from '../lib/composerUtils'
 
 export interface BugDraftState {
   screenshot: Blob | null
@@ -98,6 +98,14 @@ export function BugReportModal(props: {
     void applyPickedFile(imgs[0])
   }
 
+  async function pasteFromClipboard() {
+    if (submitting()) return
+    const res = await readClipboardMedia()
+    if (res.files.length) void applyPickedFile(res.files[0])
+    else if (res.error) setError(res.error)
+    else setError('No image found in clipboard')
+  }
+
   async function submit() {
     const d = props.draft
     if (!d || submitting()) return
@@ -173,6 +181,9 @@ export function BugReportModal(props: {
             />
             <button type="button" class="btn" disabled={retaking() || submitting()} onClick={() => void retakeScreenshot()}>
               {retaking() ? 'Capturing…' : '↻ Retake'}
+            </button>
+            <button type="button" class="btn" disabled={submitting()} onClick={() => void pasteFromClipboard()}>
+              📋 Paste
             </button>
             <button type="button" class="btn" disabled={submitting()} onClick={() => fileInputRef?.click()}>
               🖼 Pick photo
