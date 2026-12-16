@@ -34,6 +34,8 @@ export function ChatHeader(props: {
   pins: Record<string, PinMeta>
   menuOpen: boolean
   buildStamp: string
+  capturingBug?: boolean
+  onCaptureBug: () => void
   onOpenMenu: () => void
   onToggleOverflow: () => void
   onCloseOverflow: () => void
@@ -80,6 +82,16 @@ export function ChatHeader(props: {
           </Show>
         </div>
       </Show>
+      <button
+        type="button"
+        class="btn btn-icon bug-capture-btn"
+        aria-label="Screenshot bug report"
+        title="Capture screenshot & file bug"
+        disabled={props.capturingBug}
+        onClick={props.onCaptureBug}
+      >
+        {props.capturingBug ? '…' : '📸'}
+      </button>
     </header>
   )
 }

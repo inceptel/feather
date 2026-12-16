@@ -384,6 +384,7 @@ export function createInboxService({
     unreadCount,
     actionCount,
     pruneStale,
+    upsertCard,
     recordTurnEnd,
     addDigest,
     reply,

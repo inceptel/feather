@@ -23,6 +23,7 @@ import { DiffTab, FilePreviewDrawer, FilesView } from './components/FilesView'
 import { SchedulerView } from './components/SchedulerView'
 import { CostsView } from './components/CostsView'
 import { Modal, type ModalSpec } from './components/Modal'
+import { BugFiledToast, BugReportModal, createBugReporter } from './components/BugReportModal'
 
 declare const __BUILD_VERSION__: string | undefined
 declare const __BUILD_TIME__: string | undefined
@@ -89,6 +90,13 @@ export default function App() {
   })
 
   const checkBuildVersion = () => checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
+  const bugReporter = createBugReporter({
+    getRouteKind: () => route().kind,
+    getSessionId: currentChatId,
+    getSessionTitle: () => currentSession()?.title || null,
+    buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
+    onFiled: () => { void refreshSessions(); setInboxTick(t => t + 1) },
+  })
 
   createEffect(() => {
     document.title = route().kind === 'inbox' ? 'Feather Inbox' : pageTitle(currentSession()?.title)
@@ -126,7 +134,7 @@ export default function App() {
     const onVis = () => { if (!document.hidden) { void refreshSessions(); void checkBuildVersion() } }
     const onOnline = () => { void refreshSessions(); void checkBuildVersion() }
     const onGlobalKey = (e: KeyboardEvent) => {
-      if (modalSpec() || preview()) return
+      if (modalSpec() || preview() || bugReporter.draft()) return
       if (e.key === 'Escape') {
         if (composerApi?.isExpanded()) { composerApi.collapse(); return }
         const cid = currentChatId()
@@ -267,6 +275,8 @@ export default function App() {
           pins={pins()}
           menuOpen={menuOpen()}
           buildStamp={buildStamp}
+          capturingBug={bugReporter.capturing()}
+          onCaptureBug={() => void bugReporter.capture()}
           onOpenMenu={() => window.innerWidth <= 820 ? (setSidebarOpen(true), void refreshSessions()) : setSidebarCollapsed(c => (writeBoolPref(SIDEBAR_COLLAPSED_KEY, !c), !c))}
           onToggleOverflow={() => setMenuOpen(!menuOpen())}
           onCloseOverflow={() => setMenuOpen(false)}
@@ -397,6 +407,8 @@ export default function App() {
         <FilePreviewDrawer path={pr().path} line={pr().line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
       )}</Show>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
+      <BugReportModal draft={bugReporter.draft()} agents={agents()} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
+      <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => navigate({ kind: 'inbox' })} onDismiss={bugReporter.dismissNotice} />
     </div>
   )
 }
