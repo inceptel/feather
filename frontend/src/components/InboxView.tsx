@@ -233,6 +233,11 @@ export function InboxView(props: {
   }
 
   async function handleVoiceExecuted(res: InboxVoiceResult) {
+    if (res.switchTabId) {
+      setFilter('all')
+      setActiveTabId(res.switchTabId)
+      setMobileInChat(false)
+    }
     if (res.openCardId) {
       setSelectedId(res.openCardId)
       setMobileInChat(true)

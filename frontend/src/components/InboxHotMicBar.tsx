@@ -1,13 +1,8 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import {
-  clearInboxVoiceBuffer, fetchInboxVoiceProviders, sendInboxVoiceCommand,
-  type InboxVoiceProviderInfo, type InboxVoiceResult,
-} from '../api'
+import { For, Show, createSignal, onCleanup } from 'solid-js'
+import { sendInboxVoiceCommand, transcribeAudio, type InboxVoiceResult } from '../api'
 import { resizeImage } from '../lib/attachments'
 import { captureScreenBlob } from '../lib/bugCapture'
-import { createInboxLiveVoiceClient, type LiveVoicePhase } from '../lib/inboxLiveVoice'
-
-const PROVIDER_STORAGE_KEY = 'feather.inboxVoice.provider'
+import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 
 async function captureCompactScreenDataUrl(): Promise<string | null> {
   try {
@@ -28,6 +23,37 @@ async function captureCompactScreenDataUrl(): Promise<string | null> {
   }
 }
 
+function playWalkieTone(kind: 'start' | 'roger' | 'cancel', enabled: boolean) {
+  if (!enabled || typeof window === 'undefined') return
+  try {
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext
+    if (!Ctx) return
+    const ctx = new Ctx()
+    const now = ctx.currentTime
+    const notes = kind === 'start'
+      ? [[880, 0, 0.055]]
+      : kind === 'roger'
+        ? [[1046, 0, 0.05], [784, 0.065, 0.06]]
+        : [[330, 0, 0.08]]
+    for (const [freq, offset, dur] of notes) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + offset)
+      gain.gain.setValueAtTime(0.0001, now + offset)
+      gain.gain.exponentialRampToValueAtTime(0.06, now + offset + 0.01)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur)
+      osc.connect(gain).connect(ctx.destination)
+      osc.start(now + offset)
+      osc.stop(now + offset + dur + 0.01)
+    }
+    setTimeout(() => { void ctx.close().catch(() => {}) }, 250)
+  } catch { /* audio cues optional */ }
+}
+
+const MIN_HOLD_MS = 320
+const CANCEL_SLIDE_PX = 64
+
 export function InboxHotMicBar(props: {
   selectedCardId: string | null
   selectedCardTitle: string
@@ -36,205 +62,149 @@ export function InboxHotMicBar(props: {
   onExecuted: (res: InboxVoiceResult) => Promise<void>
   onUndoIds: (ids: string[]) => Promise<void>
 }) {
-  const voiceSessionId = `inbox-live-${Math.random().toString(36).slice(2, 10)}`
   const [text, setText] = createSignal('')
   const [busy, setBusy] = createSignal(false)
-  const [phase, setPhase] = createSignal<LiveVoicePhase>('idle')
   const [status, setStatus] = createSignal('')
-  const [liveTicker, setLiveTicker] = createSignal('')
-  const [heldChunks, setHeldChunks] = createSignal<string[]>([])
-  const [level, setLevel] = createSignal(0)
-  const [muted, setMuted] = createSignal(false)
+  const [holding, setHolding] = createSignal(false)
+  const [cancelArmed, setCancelArmed] = createSignal(false)
   const [speakBack, setSpeakBack] = createSignal(true)
   const [visionOn, setVisionOn] = createSignal(true)
-  const [providers, setProviders] = createSignal<InboxVoiceProviderInfo[]>([])
-  const [providerId, setProviderId] = createSignal<string>('codex-live')
   const [lastRes, setLastRes] = createSignal<InboxVoiceResult | null>(null)
 
-  const isLive = () => phase() !== 'idle' && phase() !== 'error'
+  let pressAt = 0
+  let pressX = 0
+  let pressY = 0
+  let activePointerId: number | null = null
+  let startingMic = false
+  let discardNext = false
 
-  function currentContextSummary() {
-    const tab = props.activeTabLabel || 'All'
-    const open = props.selectedCardTitle ? `Open thread: "${props.selectedCardTitle}".` : 'No thread open.'
-    return `Viewing tab "${tab}". ${open}`
+  function speak(msg: string) {
+    if (!speakBack() || !msg || typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    try {
+      window.speechSynthesis.cancel()
+      const u = new SpeechSynthesisUtterance(msg)
+      u.rate = 1.08
+      window.speechSynthesis.speak(u)
+    } catch { /* speech synthesis optional */ }
   }
 
-  async function executeBrainCommand(opts: { text?: string; allowHold: boolean; forceFlush?: boolean }) {
+  async function runCommand(raw: string) {
+    const clean = raw.trim()
+    if (!clean || busy()) return
+    setBusy(true)
     const visibleCardIds = props.getVisibleCardIds()
-    const screenImage = visionOn() ? await captureCompactScreenDataUrl() : null
-    const res = await sendInboxVoiceCommand({
-      text: opts.text,
-      sessionId: voiceSessionId,
-      allowHold: opts.allowHold,
-      forceFlush: opts.forceFlush,
-      selectedCardId: props.selectedCardId,
-      activeTab: props.activeTabLabel,
-      visibleCardIds,
-      screenImage,
-    })
-    if (res.decision === 'hold') {
-      setHeldChunks(res.heldChunks || [])
-      setStatus(res.holdReason || 'Holding chunk — keep talking…')
-    } else if (res.decision === 'discard') {
-      setHeldChunks([])
-      setStatus('')
-    } else {
-      setHeldChunks([])
+    setStatus(visionOn() ? 'Reading screen & acting…' : 'Running tools…')
+    try {
+      const screenImage = visionOn() ? await captureCompactScreenDataUrl() : null
+      const res = await sendInboxVoiceCommand({
+        text: clean,
+        selectedCardId: props.selectedCardId,
+        activeTab: props.activeTabLabel,
+        visibleCardIds,
+        screenImage,
+      })
       setLastRes(res)
+      setText('')
       setStatus('')
       await props.onExecuted(res)
+      speak(res.spokenReply)
+    } catch (err: any) {
+      setStatus(err?.message || 'Voice command failed')
+    } finally {
+      setBusy(false)
     }
-    return res
   }
 
-  const live = createInboxLiveVoiceClient({
-    onPhase: (p, detail) => {
-      setPhase(p)
-      if (detail && (p === 'connecting' || p === 'error')) setStatus(detail)
-      else if (p === 'live') setStatus('')
-    },
-    onLevel: (lvl) => setLevel(lvl),
-    onTranscript: (role, txt, final) => {
-      if (!txt) return
-      setLiveTicker(`${role === 'user' ? 'You' : 'Codex'}: ${txt.slice(-110)}`)
-      if (final && role === 'assistant') setStatus('')
-    },
-    onDelegate: async ({ text: handoff, heard }) => {
+  const voice = createVoiceRecorder({
+    getSessionId: () => 'inbox-walkie',
+    onError: (msg) => { setHolding(false); setCancelArmed(false); setStatus(msg) },
+    onCaptured: async (blob, _originId, autoSend) => {
+      if (!autoSend || discardNext) {
+        discardNext = false
+        return
+      }
       setBusy(true)
+      setStatus('Transcribing…')
       try {
-        return await executeBrainCommand({ text: handoff || heard, allowHold: true })
-      } finally {
+        const transcript = await transcribeAudio(blob)
+        if (!transcript) { setStatus('Heard silence — hold and try again'); setBusy(false); return }
+        setBusy(false)
+        await runCommand(transcript)
+      } catch (err: any) {
+        setStatus(err?.message || 'Transcription failed')
         setBusy(false)
       }
     },
-    onError: (msg) => setStatus(msg),
   })
 
-  onMount(async () => {
-    try {
-      const data = await fetchInboxVoiceProviders()
-      setProviders(data.providers || [])
-      let saved = ''
-      try { saved = localStorage.getItem(PROVIDER_STORAGE_KEY) || '' } catch { /* ignore */ }
-      const match = (data.providers || []).find(p => p.id === saved && p.ready)
-      setProviderId(match?.id || data.defaultProvider || 'codex-live')
-    } catch { /* keep default codex-live */ }
-  })
+  onCleanup(() => voice.cleanup())
 
-  // Push live screen context silently to Codex whenever tab or open card changes during a live call
-  createEffect(() => {
-    const summary = currentContextSummary()
-    if (isLive()) live.pushContext(`Screen updated: ${summary}`, 'commentary')
-  })
+  async function onPttDown(e: PointerEvent) {
+    if (busy() || holding() || startingMic) return
+    e.preventDefault()
+    activePointerId = e.pointerId
+    pressAt = Date.now()
+    pressX = e.clientX
+    pressY = e.clientY
+    discardNext = false
+    setCancelArmed(false)
+    setHolding(true)
+    setStatus('')
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* optional */ }
+    try { navigator.vibrate?.(12) } catch { /* optional */ }
+    playWalkieTone('start', speakBack())
 
-  onCleanup(() => {
-    live.stop()
-    void clearInboxVoiceBuffer(voiceSessionId).catch(() => {})
-  })
+    startingMic = true
+    await voice.toggleMic()
+    startingMic = false
 
-  async function toggleLiveCall() {
-    if (isLive()) {
-      live.stop()
-      setMuted(false)
-      setLiveTicker('')
-      setStatus('')
+    // User released before getUserMedia resolved -> abort cleanly without stuck recording
+    if (!holding() && voice.recording()) {
+      discardNext = true
+      void voice.toggleMic()
+    }
+  }
+
+  function onPttMove(e: PointerEvent) {
+    if (!holding() || activePointerId !== e.pointerId) return
+    const dx = pressX - e.clientX
+    const dy = pressY - e.clientY
+    setCancelArmed(dx > CANCEL_SLIDE_PX || dy > CANCEL_SLIDE_PX)
+  }
+
+  function finishPtt(forceCancel = false) {
+    if (!holding()) return
+    const heldMs = Date.now() - pressAt
+    const shouldCancel = forceCancel || cancelArmed() || heldMs < MIN_HOLD_MS
+    setHolding(false)
+    setCancelArmed(false)
+    activePointerId = null
+
+    if (shouldCancel) {
+      discardNext = true
+      playWalkieTone('cancel', speakBack())
+      if (voice.recording()) void voice.toggleMic()
+      if (!forceCancel && !cancelArmed() && heldMs < MIN_HOLD_MS) {
+        setStatus('Hold to talk · release to send')
+      } else {
+        setStatus('Cancelled')
+        setTimeout(() => { if (status() === 'Cancelled') setStatus('') }, 1200)
+      }
       return
     }
-    setStatus('')
-    setLiveTicker('')
-    live.setMuted(false)
-    live.setSpeakerOff(!speakBack())
-    try {
-      await live.start({ provider: providerId(), contextSummary: currentContextSummary() })
-    } catch { /* status already set by onError */ }
+
+    discardNext = false
+    playWalkieTone('roger', speakBack())
+    if (voice.recording()) voice.stopAndSend()
   }
 
-  async function handleProviderChange(nextId: string) {
-    setProviderId(nextId)
-    try { localStorage.setItem(PROVIDER_STORAGE_KEY, nextId) } catch { /* ignore */ }
-    if (isLive()) {
-      live.stop()
-      try {
-        await live.start({ provider: nextId, contextSummary: currentContextSummary() })
-      } catch { /* status already set */ }
-    }
-  }
-
-  function toggleMuteMic() {
-    const next = !muted()
-    setMuted(next)
-    live.setMuted(next)
-  }
-
-  function toggleSpeaker() {
-    const next = !speakBack()
-    setSpeakBack(next)
-    live.setSpeakerOff(!next)
-  }
-
-  async function flushHeldChunks() {
-    if (!heldChunks().length || busy()) return
-    setBusy(true)
-    setStatus('Sending held chunks…')
-    try {
-      const res = await executeBrainCommand({ allowHold: false, forceFlush: true })
-      if (isLive() && res.spokenReply) live.pushContext(`Completed held request: ${res.spokenReply}`, 'speakable')
-    } catch (err: any) {
-      setStatus(err?.message || 'Flush failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function clearHeld() {
-    setHeldChunks([])
-    setStatus('')
-    await clearInboxVoiceBuffer(voiceSessionId).catch(() => {})
-  }
-
-  async function handleTypedSubmit(e: Event) {
+  function handleTypedSubmit(e: Event) {
     e.preventDefault()
-    const clean = text().trim()
-    if (!clean || busy()) return
-    setBusy(true)
-    setStatus(visionOn() ? 'Snapping screen & running tools…' : 'Running tools…')
-    try {
-      const res = await executeBrainCommand({ text: clean, allowHold: false })
-      setText('')
-      if (isLive() && res.spokenReply) live.pushContext(`Typed command done: ${res.spokenReply}`, 'speakable')
-    } catch (err: any) {
-      setStatus(err?.message || 'Command failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const phaseLabel = () => {
-    switch (phase()) {
-      case 'connecting': return 'Connecting…'
-      case 'listening': return 'Listening'
-      case 'working': return 'Acting…'
-      case 'speaking': return 'Speaking'
-      case 'live': return muted() ? 'Muted' : 'Live'
-      default: return '🎙 Live'
-    }
+    void runCommand(text())
   }
 
   return (
     <div class="imsg-hotmic-dock" data-testid="hot-mic-bar" data-bug-ignore="true">
-      <Show when={heldChunks().length > 0}>
-        <div class="imsg-hotmic-buffer" data-testid="chunk-buffer-pill">
-          <div class="imsg-hotmic-buffer-txt">
-            <strong>⏳ Chunk {heldChunks().length} held</strong>
-            <span>“{heldChunks().join(' … ').slice(-120)}”</span>
-          </div>
-          <div class="imsg-hotmic-buffer-acts">
-            <button type="button" class="imsg-hotmic-flush" disabled={busy()} onClick={() => void flushHeldChunks()}>Send now</button>
-            <button type="button" class="imsg-hotmic-x" aria-label="Clear buffered chunks" onClick={() => void clearHeld()}>×</button>
-          </div>
-        </div>
-      </Show>
-
       <Show when={lastRes()}>{(res) => (
         <div class="imsg-hotmic-receipt">
           <div class="imsg-hotmic-reply">
@@ -260,66 +230,43 @@ export function InboxHotMicBar(props: {
         </div>
       )}</Show>
 
-      <Show when={isLive()}>
-        <div class="imsg-meter" aria-hidden="true">
-          <div class="imsg-meter-fill" style={{ width: `${Math.max(8, Math.round(level() * 100))}%` }} />
+      <Show when={holding() || voice.recording()}>
+        <div class={`imsg-walkie-hud ${cancelArmed() ? 'cancel' : ''}`} data-testid="walkie-hud">
+          <span class="imsg-walkie-tx">{cancelArmed() ? '✕ Release to cancel' : `● TX ${voice.recSec()}s · Slide ↑/← to cancel`}</span>
+          <div class="imsg-meter" aria-hidden="true">
+            <div class="imsg-meter-fill" style={{ width: `${Math.max(10, Math.round(voice.audioLevel() * 100))}%` }} />
+          </div>
         </div>
       </Show>
 
-      <Show when={liveTicker() && isLive()}>
-        <div class="imsg-hotmic-ticker">{liveTicker()}</div>
-      </Show>
-
-      <Show when={status()}>
+      <Show when={status() && !holding()}>
         <div class="imsg-hotmic-status">{status()}</div>
       </Show>
 
       <form class="imsg-hotmic-bar" onSubmit={handleTypedSubmit}>
         <button
           type="button"
-          class={`imsg-hotmic-btn ${isLive() ? 'live' : ''}`}
-          onClick={() => void toggleLiveCall()}
-          aria-label={isLive() ? 'End live voice session' : 'Start hands-free live voice'}
-          title={isLive() ? 'Tap to end hands-free live voice' : 'Tap once for hands-free streaming voice (no Send needed)'}
+          class={`imsg-hotmic-btn walkie ${holding() ? 'live' : ''} ${cancelArmed() ? 'cancel' : ''}`}
+          data-testid="walkie-ptt-btn"
+          disabled={busy() && !holding()}
+          onPointerDown={e => void onPttDown(e)}
+          onPointerMove={onPttMove}
+          onPointerUp={() => finishPtt(false)}
+          onPointerCancel={() => finishPtt(true)}
+          onContextMenu={e => e.preventDefault()}
+          aria-label="Hold to talk, release to run Inbox command"
+          title="Press and hold to talk (Walkie-Talkie). Release to send; slide left/up to cancel."
         >
           <span class="imsg-hotmic-dot" aria-hidden="true" />
-          {phaseLabel()}
+          {cancelArmed() ? '✕ Cancel' : holding() ? `TX · ${voice.recSec()}s` : '📻 Hold to Talk'}
         </button>
-
-        <Show when={isLive()}>
-          <button
-            type="button"
-            class={`imsg-hotmic-mute ${muted() ? 'muted-on' : ''}`}
-            title={muted() ? 'Unmute mic' : 'Mute mic'}
-            aria-label={muted() ? 'Unmute mic' : 'Mute mic'}
-            onClick={toggleMuteMic}
-          >
-            {muted() ? '🎙✕' : '🎙'}
-          </button>
-        </Show>
 
         <input
           class="imsg-hotmic-input"
-          placeholder={isLive() ? 'Hands-free live — just talk naturally…' : 'Tap Live to talk hands-free, or type…'}
+          placeholder={holding() ? 'Release to send…' : 'Hold button to talk, or type…'}
           value={text()}
           onInput={e => setText(e.currentTarget.value)}
         />
-
-        <Show when={providers().length > 0}>
-          <select
-            class="imsg-hotmic-prov"
-            aria-label="Voice provider"
-            title="Hot-swap realtime voice model"
-            value={providerId()}
-            onChange={e => void handleProviderChange(e.currentTarget.value)}
-          >
-            <For each={providers()}>{(p) => (
-              <option value={p.id} disabled={!p.ready}>
-                {p.label}{p.ready ? '' : ' (swap slot)'}
-              </option>
-            )}</For>
-          </select>
-        </Show>
 
         <button
           type="button"
@@ -334,9 +281,9 @@ export function InboxHotMicBar(props: {
         <button
           type="button"
           class="imsg-hotmic-mute"
-          title={speakBack() ? 'Speaker on' : 'Speaker muted'}
-          aria-label="Toggle voice speaker"
-          onClick={toggleSpeaker}
+          title={speakBack() ? 'Walkie tones & voice replies ON' : 'Muted'}
+          aria-label="Toggle audio feedback"
+          onClick={() => setSpeakBack(v => !v)}
         >
           {speakBack() ? '🔊' : '🔇'}
         </button>

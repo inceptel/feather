@@ -333,7 +333,19 @@
   background: var(--im-blue); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
 }
-.imsg-hotmic-btn.live { background: #16a34a; }
+.imsg-hotmic-btn.live { background: #dc2626; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22); }
+.imsg-hotmic-btn.walkie {
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  padding: 0 14px; letter-spacing: -0.01em;
+}
+.imsg-hotmic-btn.walkie.cancel { background: #64748b; box-shadow: none; }
+.imsg-walkie-hud {
+  padding: 6px 10px; border-radius: 11px; background: #fef2f2; box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.22);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.imsg-walkie-hud.cancel { background: #f1f5f9; box-shadow: 0 0 0 1px rgba(100, 116, 139, 0.25); }
+.imsg-walkie-tx { font-size: 11.5px; font-weight: 700; color: #b91c1c; }
+.imsg-walkie-hud.cancel .imsg-walkie-tx { color: #475569; }
 .imsg-hotmic-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); display: none; }
 .imsg-hotmic-btn.live .imsg-hotmic-dot { display: inline-block; }
 .imsg-hotmic-input { border: 0; background: none; outline: none; flex: 1; min-width: 0; min-height: 38px; font-size: 15px; color: var(--im-text); }

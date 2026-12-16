@@ -205,14 +205,12 @@ export interface InboxVoiceSessionResponse {
 
 export interface InboxVoiceResult {
   ok: boolean
-  decision?: 'execute' | 'hold' | 'discard'
-  holdReason?: string
-  heldChunks?: string[]
   transcript: string
   spokenReply: string
-  executed: Array<{ tool: string; label: string; count?: number; cardId?: string; sessionId?: string }>
+  executed: Array<{ tool: string; label: string; count?: number; cardId?: string; sessionId?: string; tabId?: string }>
   undoIds: string[]
   openCardId: string | null
+  switchTabId?: string | null
   usedVision?: boolean
   brain?: string
 }
@@ -360,17 +358,12 @@ export const fetchInboxVoiceProviders = () =>
 export const startInboxVoiceSession = (body: { provider: string; sdp?: string; voice?: string; contextSummary?: string }) =>
   post<InboxVoiceSessionResponse>('/api/inbox/voice/session', body)
 export const sendInboxVoiceCommand = (body: {
-  text?: string
-  sessionId?: string
-  allowHold?: boolean
-  forceFlush?: boolean
+  text: string
   selectedCardId?: string | null
   activeTab?: string | null
   visibleCardIds?: string[]
   screenImage?: string | null
 }) => post<InboxVoiceResult>('/api/inbox/voice-command', body)
-export const clearInboxVoiceBuffer = (sessionId: string) =>
-  post<{ ok: boolean; cleared: number }>('/api/inbox/voice-buffer/clear', { sessionId })
 export const fetchInboxCopilotStatus = () =>
   req<InboxCopilotStatus>('/api/inbox/copilot/status')
 export const runInboxCopilot = (body: { force?: boolean; limit?: number } = {}) =>

@@ -60,7 +60,6 @@ export function installWorkspaceRoutes(app, {
   app.get('/api/inbox/voice/providers', wrap(() => inboxVoiceProviders.listProviders()))
   app.post('/api/inbox/voice/session', wrap(req => inboxVoiceProviders.startLiveSession(req.body || {})))
   app.post('/api/inbox/voice-command', wrap(req => inboxVoice.executeVoiceCommand(req.body || {})))
-  app.post('/api/inbox/voice-buffer/clear', wrap(req => inboxVoice.clearChunkBuffer(req.body?.sessionId)))
   app.get('/api/inbox/copilot/status', wrap(() => inboxCopilot.status()))
   app.post('/api/inbox/copilot/run', wrap(req => inboxCopilot.triggerRun(req.body || {})))
   app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
