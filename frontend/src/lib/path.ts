@@ -10,7 +10,7 @@ function currentLocation(): { protocol: string; host: string; pathname: string }
 }
 
 export function appBasePath(pathname: string = currentLocation().pathname): string {
-  const clean = pathname.replace(/\/+$/, '')
+  const clean = pathname.replace(/\/+$/, '').replace(/\/inbox$/, '')
   if (clean && clean !== '/index.html') return clean
   if (typeof document !== 'undefined') {
     const base = document.querySelector('base')?.getAttribute('href')
