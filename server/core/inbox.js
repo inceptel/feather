@@ -34,6 +34,7 @@ export function createInboxService({
   sendToChat,
   createChat,
   onUpdate = () => {},
+  onIncomingCard = null,
   staleUpdateMs = DEFAULT_STALE_UPDATE_MS,
   nowFn = () => Date.now(),
 }) {
@@ -155,7 +156,7 @@ export function createInboxService({
         })
         cards[idx] = saved
       } else {
-        saved = normalizeCard({
+        let fresh = normalizeCard({
           id: normalizedInput.id || randomUUID(),
           createdAt: now,
           updatedAt: now,
@@ -164,6 +165,8 @@ export function createInboxService({
           snoozedUntil: null,
           ...normalizedInput,
         })
+        if (onIncomingCard) fresh = normalizeCard(onIncomingCard(fresh) || fresh)
+        saved = fresh
         cards.unshift(saved)
       }
       return { cards: cards.slice(0, MAX_CARDS) }

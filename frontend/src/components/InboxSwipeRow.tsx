@@ -15,7 +15,7 @@ export function InboxSwipeRow(props: {
   onArchive: (card: InboxCard) => void
   onDismiss: (card: InboxCard) => void
   onSnooze: (card: InboxCard) => void
-  onHuh: (card: InboxCard) => void
+  onList: (card: InboxCard) => void
 }) {
   const [dx, setDx] = createSignal(0)
   const [swiping, setSwiping] = createSignal(false)
@@ -65,7 +65,7 @@ export function InboxSwipeRow(props: {
     if (act === 'archive') props.onArchive(props.card)
     else if (act === 'dismiss') props.onDismiss(props.card)
     else if (act === 'snooze') props.onSnooze(props.card)
-    else if (act === 'huh') props.onHuh(props.card)
+    else if (act === 'list') props.onList(props.card)
   }
 
   const ack = () => hasArchiveAck(props.card)
@@ -75,7 +75,7 @@ export function InboxSwipeRow(props: {
     if (a === 'archive') return 'tone-archive'
     if (a === 'dismiss') return 'tone-dismiss'
     if (a === 'snooze') return 'tone-snooze'
-    if (a === 'huh') return 'tone-huh'
+    if (a === 'list') return 'tone-list'
     return dx() > 0 ? 'tone-hint-right' : dx() < 0 ? 'tone-hint-left' : ''
   }
 
@@ -87,7 +87,7 @@ export function InboxSwipeRow(props: {
 
   const rightCue = () => {
     const a = action()
-    if (a === 'huh') return '⚡ Send HUH'
+    if (a === 'list') return '☰ Lists'
     return '⏰ Snooze'
   }
 
@@ -135,6 +135,7 @@ export function InboxSwipeRow(props: {
         </div>
         <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
           <Show when={!props.card.archived}>
+            <button type="button" class="imsg-mini-act" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onList(props.card)}>☰</button>
             <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}>⏰</button>
           </Show>
           <button

@@ -17,6 +17,7 @@ import { createAutopilot } from './core/autopilot.js'
 import { createSidecarService } from './core/sidecar.js'
 import { createInboxService } from './core/inbox.js'
 import { createInboxActions, renderInboxPwaHtml } from './core/inbox-actions.js'
+import { createAutoSwipeService } from './core/inbox-autoswipe.js'
 import { createWikiService } from './core/wiki.js'
 import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
@@ -124,6 +125,7 @@ export function createFeatherServer(env = process.env) {
     },
   })
 
+  let autoSwipe
   inbox = createInboxService({
     file: config.files.inbox,
     llm,
@@ -131,6 +133,12 @@ export function createFeatherServer(env = process.env) {
     sendToChat: (id, text) => chats.sendToChat(id, text),
     createChat: (opts) => chats.createChat(opts),
     onUpdate: (ev) => streamHub.broadcastGlobal('inbox_updated', ev),
+    onIncomingCard: (card) => autoSwipe ? autoSwipe.applyOnIncoming(card) : card,
+  })
+  autoSwipe = createAutoSwipeService({
+    file: path.join(config.stateDir, 'inbox-autoswipe.json'),
+    brief,
+    inbox,
   })
   const inboxActions = createInboxActions({
     inbox, chats, chatsState, llm, ompSessionsDir: config.harness.ompSessionsDir,
@@ -295,7 +303,7 @@ export function createFeatherServer(env = process.env) {
   }))
 
   installWorkspaceRoutes(app, {
-    wrap, config, inbox, inboxActions, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, inbox, inboxActions, autoSwipe, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })

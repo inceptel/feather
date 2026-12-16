@@ -26,6 +26,7 @@ export function InboxThreadPane(props: {
   onFullscreen: (card: InboxCard, att?: InboxAttachment | null) => void
   onArchive: (card: InboxCard) => Promise<void>
   onRequestSnooze: (card: InboxCard) => void
+  onRequestList: (card: InboxCard) => void
   onReload: () => Promise<void>
   onFocusRef?: (fn: () => void) => void
 }) {
@@ -140,6 +141,7 @@ export function InboxThreadPane(props: {
           <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onFullscreen(props.card)}>⤢</button>
         </Show>
         <Show when={!props.card.archived}>
+          <button type="button" class="imsg-btn imsg-desk-only" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onRequestList(props.card)}>☰</button>
           <button type="button" class="imsg-btn" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onRequestSnooze(props.card)}>⏰</button>
         </Show>
         <button
@@ -177,6 +179,9 @@ export function InboxThreadPane(props: {
             </Show>
             <Show when={props.card.sessionId}>
               <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat ↗</button>
+            </Show>
+            <Show when={!props.card.archived}>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onRequestList(props.card)}>☰ Lists</button>
             </Show>
             <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>

@@ -7,6 +7,7 @@ import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService } from '../server/core/inbox.js'
 import { createInboxActions, renderInboxPwaHtml, retractOmpUserTurn } from '../server/core/inbox-actions.js'
+import { createAutoSwipeService, SOMEDAY_MS } from '../server/core/inbox-autoswipe.js'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-inbox-actions-'))
@@ -168,6 +169,55 @@ test('renderInboxPwaHtml rewrites manifest and daylight iOS PWA meta tags', () =
     assert.match(out, /content="Feather Inbox"/)
     assert.match(out, /content="default"/)
     assert.equal(retractOmpUserTurn(path.join(dir, 'missing.jsonl'), 'x').retracted, false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('autoSwipe rules apply to existing + incoming cards and moveCardToList files to Brief', async () => {
+  const dir = tmpDir()
+  try {
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    const briefItems = []
+    const brief = { add: (item) => { briefItems.push(item); return { id: 'b-' + briefItems.length, ...item } } }
+    let autoSwipe
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: async () => ({ ok: true }),
+      createChat: async () => ({ id: 'new-1' }),
+      onIncomingCard: (c) => autoSwipe ? autoSwipe.applyOnIncoming(c) : c,
+    })
+    autoSwipe = createAutoSwipeService({ file: path.join(dir, 'autoswipe.json'), brief, inbox })
+
+    const c1 = await inbox.addDigest({ title: 'Rachio Rain Skip', chatTitle: 'Rachio', summary: 'Skipping watering', kind: 'needs_you', source: 'email' })
+    const c2 = await inbox.addDigest({ title: 'Tax Alpha Insider', chatTitle: 'Tax Alpha Insider', summary: 'Wash sale note', kind: 'needs_you', source: 'email' })
+
+    // Move c2 to Brief -> Read list & archive from Inbox
+    const moved = autoSwipe.moveCardToList(c2.id, 'read')
+    assert.equal(moved.bucket, 'read')
+    assert.equal(moved.card.archived, true)
+    assert.equal(briefItems.length, 1)
+    assert.equal(briefItems[0].bucket, 'read')
+
+    // Add Auto-Swipe rule for Rachio -> archive existing c1 and future incoming Rachio cards
+    const added = autoSwipe.addRule({ match: 'Rachio', action: 'archive', applyExisting: true })
+    assert.equal(added.appliedCount, 1)
+    assert.equal(inbox.list().length, 0)
+
+    const c3 = await inbox.addDigest({ title: 'Rachio schedule', chatTitle: 'Rachio', summary: 'Watering tomorrow', kind: 'needs_you', source: 'email' })
+    assert.equal(c3.archived, true)
+
+    // Add Auto-Swipe Someday rule
+    autoSwipe.addRule({ match: 'SomedayVendor', action: 'snooze_someday', applyExisting: false })
+    const c4 = await inbox.addDigest({ title: 'SomedayVendor ping', chatTitle: 'SomedayVendor', summary: 'FYI', kind: 'needs_you', source: 'email' })
+    assert.equal(c4.snoozedUntil, SOMEDAY_MS)
+
+    // Delete rule cleanly
+    const del = autoSwipe.deleteRule(added.rule.id)
+    assert.equal(del.ok, true)
+    assert.equal(autoSwipe.listRules().length, 1)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

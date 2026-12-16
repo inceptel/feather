@@ -131,6 +131,17 @@ export interface InboxRouteCandidate {
   score: number
 }
 
+export type AutoSwipeAction = 'archive' | 'snooze_tomorrow' | 'snooze_weekend' | 'snooze_someday' | 'list_read' | 'list_buy' | 'list_watch'
+
+export interface AutoSwipeRule {
+  id: string
+  match: string
+  action: AutoSwipeAction
+  createdAt: number
+  updatedAt: number
+  hits?: number
+}
+
 export interface InboxRouteResult {
   ok: boolean
   mode: 'existing' | 'new'
@@ -260,6 +271,13 @@ export const routeInboxMessage = (text: string, preferredAgent = 'omp') =>
   post<InboxRouteResult>('/api/inbox/route', { text, preferredAgent })
 export const rerouteInboxTurn = (body: { fromSessionId: string; toSessionId?: string | null; text: string; spawnNew?: boolean }) =>
   post<{ ok: boolean; fromSessionId: string; toSessionId: string; targetTitle: string; targetAgent: string; rerouteSupported: boolean }>('/api/inbox/reroute', body)
+export const moveInboxToList = (id: string, bucket: 'read' | 'buy' | 'watch') =>
+  post<{ ok: boolean; bucket: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/list`, { bucket })
+export const fetchAutoSwipeRules = () => req<{ rules: AutoSwipeRule[] }>('/api/inbox/autoswipe')
+export const addAutoSwipeRule = (body: { match: string; action: AutoSwipeAction; applyExisting?: boolean }) =>
+  post<{ rule: AutoSwipeRule; appliedCount: number; rules: AutoSwipeRule[] }>('/api/inbox/autoswipe', body)
+export const deleteAutoSwipeRule = (id: string) =>
+  req<{ ok: boolean; rules: AutoSwipeRule[] }>(`/api/inbox/autoswipe/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const clearInboxForChat = (sessionId: string) =>
   post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 
