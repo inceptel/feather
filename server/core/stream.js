@@ -43,32 +43,46 @@ function extractToolIntent(msg) {
   return null
 }
 
-function deriveWorkingFromTail(tailEvent, reverseVisible) {
-  if (!tailEvent) return { working: false, activeToolIntent: null }
-  if (tailEvent.turnEnd) return { working: false, activeToolIntent: null }
+function parseEventTs(ts) {
+  if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) return ts > 1e12 ? ts : ts * 1000
+  if (typeof ts === 'string' && ts.trim()) {
+    const ms = Date.parse(ts)
+    if (Number.isFinite(ms) && ms > 0) return ms
+  }
+  return null
+}
+
+function deriveWorkingFromTail(tailEvent, reverseVisible, fallbackMs = null) {
+  if (!tailEvent) return { working: false, activeToolIntent: null, workingSince: null }
+  if (tailEvent.turnEnd) return { working: false, activeToolIntent: null, workingSince: null }
   const blocks = Array.isArray(tailEvent.content) ? tailEvent.content : []
   const hasToolUse = blocks.some(b => b?.type === 'tool_use')
   const hasText = blocks.some(b => b?.type === 'text' && b.text?.trim())
   const isWorking = tailEvent.role === 'user' || hasToolUse || !hasText
-  if (!isWorking) return { working: false, activeToolIntent: null }
+  if (!isWorking) return { working: false, activeToolIntent: null, workingSince: null }
   let activeToolIntent = extractToolIntent(tailEvent)
-  if (!activeToolIntent) {
-    for (const m of reverseVisible) {
-      if (m.role === 'user' && !(m.content || []).some(b => b.type === 'tool_result')) break
+  let workingSince = parseEventTs(tailEvent.timestamp)
+  for (const m of reverseVisible) {
+    const isHumanPrompt = m.role === 'user' && !(m.content || []).some(b => b.type === 'tool_result')
+    if (!activeToolIntent && !isHumanPrompt) {
       activeToolIntent = extractToolIntent(m)
-      if (activeToolIntent) break
+    }
+    if (isHumanPrompt) {
+      workingSince = parseEventTs(m.timestamp) || workingSince
+      break
     }
   }
-  return { working: true, activeToolIntent }
+  return { working: true, activeToolIntent, workingSince: workingSince || fallbackMs || null }
 }
 
 export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
-  if (!fpath || !fs.existsSync(fpath)) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null }
+  if (!fpath || !fs.existsSync(fpath)) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null, workingSince: null }
   const wanted = Math.max(1, count) + Math.max(0, before)
   const reverse = []
   let tailEvent = null
   const fd = fs.openSync(fpath, 'r')
-  const cursor = lastCompleteLineOffset(fd, fs.fstatSync(fd).size)
+  const stat = fs.fstatSync(fd)
+  const cursor = lastCompleteLineOffset(fd, stat.size)
   let pos = cursor
   let suffix = Buffer.alloc(0)
   try {
@@ -104,7 +118,7 @@ export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
   const all = reverse.slice(0, wanted).reverse()
   const sliceEnd = Math.max(0, all.length - Math.max(0, before))
   const sliceStart = Math.max(0, sliceEnd - Math.max(1, count))
-  const { working, activeToolIntent } = deriveWorkingFromTail(tailEvent, reverse)
+  const { working, activeToolIntent, workingSince } = deriveWorkingFromTail(tailEvent, reverse, Math.round(stat.mtimeMs))
   return {
     messages: all.slice(sliceStart, sliceEnd),
     hasMore: reverse.length > wanted || sliceStart > 0,
@@ -112,6 +126,7 @@ export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
     nextBefore: Math.max(0, before) + (sliceEnd - sliceStart),
     working,
     activeToolIntent,
+    workingSince,
   }
 }
 

@@ -1,7 +1,7 @@
 import { Show, createSignal } from 'solid-js'
 import type { InboxCard } from '../api'
 import {
-  ageLabel, cardBadgeLabel, cardInitials, hasArchiveAck,
+  ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
   previewLine, resolveSwipeAction, snoozeLabel, tightBubbleText,
   type InboxFilter, type SwipeAction,
 } from '../lib/inboxTriage'
@@ -125,6 +125,12 @@ export function InboxSwipeRow(props: {
           </div>
           <div class="imsg-rtags">
             <span class="imsg-tag">{cardBadgeLabel(props.card)}</span>
+            <Show when={props.card.liveActivity?.working}>
+              <span class="imsg-tag working" data-testid="row-working-pill">
+                <i class="imsg-work-dot" aria-hidden="true" />
+                Working · {formatElapsedDuration(props.card.liveActivity?.since)}
+              </span>
+            </Show>
             <Show when={(props.card.attachments?.length || 0) > 0}><span class="imsg-tag vis">Visual</span></Show>
             <Show when={ack()}><span class="imsg-tag ack">✓ Archive OK</span></Show>
           </div>

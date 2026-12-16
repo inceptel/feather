@@ -167,6 +167,16 @@
 .imsg-tag { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(16, 20, 28, 0.06); color: var(--im-mut); }
 .imsg-tag.vis { background: #e0f2fe; color: #0369a1; }
 .imsg-tag.ack { background: #dcfce7; color: #15803d; }
+.imsg-tag.working { background: #eff6ff; color: var(--im-blue); display: inline-flex; align-items: center; gap: 5px; }
+.imsg-work-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--im-blue); display: inline-block; flex: none; animation: imsg-work-pulse 1.3s ease-in-out infinite; }
+@keyframes imsg-work-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.imsg-activity-bar {
+  display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+  background: #f8fafc; box-shadow: 0 -1px 0 rgba(16, 20, 28, 0.07);
+  font-size: 12px; color: var(--im-mut);
+}
+.imsg-activity-bar strong { color: var(--im-text); font-weight: 650; white-space: nowrap; }
+.imsg-activity-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Main Conversation */
 .imsg-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--im-surface); }

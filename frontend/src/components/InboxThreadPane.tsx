@@ -4,9 +4,11 @@ import {
   type ChatMessage, type InboxAttachment, type InboxCard,
 } from '../api'
 import {
-  ageLabel, cardBadgeLabel, cardInitials, hasArchiveAck,
+  ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
   tightBubbleText,
 } from '../lib/inboxTriage'
+import { apiUrl } from '../lib/path'
+import { toolIntentTransition } from '../lib/toolIntentStatus'
 import { resizeImage } from '../lib/attachments'
 import { extractPastedImages, isImageFile } from '../lib/composerUtils'
 import { renderMarkdown } from '../lib/markdown'
@@ -38,17 +40,67 @@ export function InboxThreadPane(props: {
   const [voiceStatus, setVoiceStatus] = createSignal('')
   const [threadMsgs, setThreadMsgs] = createSignal<ChatMessage[]>([])
   const [threadLoading, setThreadLoading] = createSignal(false)
+  const [isWorking, setIsWorking] = createSignal(false)
+  const [activityLabel, setActivityLabel] = createSignal('')
+  const [workingSince, setWorkingSince] = createSignal<number | null>(null)
+  const [nowTick, setNowTick] = createSignal(Date.now())
 
   let chatScrollRef: HTMLDivElement | undefined
   let replyInputRef: HTMLInputElement | undefined
   let msgAbort: AbortController | null = null
+  let streamEs: EventSource | null = null
+  let elapsedTimer: ReturnType<typeof setInterval> | null = null
 
   props.onFocusRef?.(() => replyInputRef?.focus())
+
+  function closeLiveStream() {
+    if (streamEs) { streamEs.close(); streamEs = null }
+  }
+
+  function startLiveStream(sessionId: string, cursor: number) {
+    closeLiveStream()
+    if (typeof EventSource === 'undefined') return
+    const es = new EventSource(apiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/stream?cursor=${cursor}`))
+    streamEs = es
+    es.addEventListener('message', (ev: MessageEvent) => {
+      if (streamEs !== es) return
+      let msg: ChatMessage
+      try { msg = JSON.parse(ev.data) } catch { return }
+      const next = toolIntentTransition({ status: activityLabel(), working: isWorking() }, msg)
+      setIsWorking(next.working)
+      if (next.status) setActivityLabel(next.status)
+      if (next.working && !workingSince()) setWorkingSince(Date.now())
+      const txt = extractMessageText(msg)
+      if (txt) {
+        setThreadMsgs(prev => [...prev, msg].slice(-10))
+        queueMicrotask(() => { if (chatScrollRef) chatScrollRef.scrollTop = chatScrollRef.scrollHeight })
+      }
+      if (msg.turnEnd || !next.working) {
+        setIsWorking(false)
+        setActivityLabel('')
+        setWorkingSince(null)
+        void props.onReload()
+      }
+    })
+  }
+
+  createEffect(() => {
+    if (!isWorking()) {
+      if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null }
+      return
+    }
+    setNowTick(Date.now())
+    if (!elapsedTimer) elapsedTimer = setInterval(() => setNowTick(Date.now()), 1000)
+  })
 
   createEffect(() => {
     const c = props.card
     msgAbort?.abort()
+    closeLiveStream()
     setVoiceStatus('')
+    setIsWorking(Boolean(c.liveActivity?.working))
+    setActivityLabel(c.liveActivity?.status || '')
+    setWorkingSince(c.liveActivity?.since || null)
     if (!c.sessionId) { setThreadMsgs([]); setThreadLoading(false); return }
     const ac = new AbortController()
     msgAbort = ac
@@ -58,6 +110,10 @@ export function InboxThreadPane(props: {
         if (ac.signal.aborted) return
         const clean = (res.messages || []).filter(m => extractMessageText(m).length > 0).slice(-8)
         setThreadMsgs(clean)
+        setIsWorking(Boolean(res.working))
+        setActivityLabel(res.activeToolIntent || (res.working ? 'Processing…' : ''))
+        setWorkingSince(res.working ? (res.workingSince || c.liveActivity?.since || Date.now()) : null)
+        startLiveStream(c.sessionId!, res.cursor || 0)
         queueMicrotask(() => { if (chatScrollRef) chatScrollRef.scrollTop = chatScrollRef.scrollHeight })
       })
       .catch(err => { if (err?.name !== 'AbortError') setThreadMsgs([]) })
@@ -74,6 +130,9 @@ export function InboxThreadPane(props: {
       await replyInbox(target.id, clean, true)
       setDraft('')
       setThreadMsgs(prev => [...prev, { uuid: crypto.randomUUID(), role: 'user', content: [{ type: 'text', text: clean }] }])
+      setIsWorking(true)
+      setWorkingSince(Date.now())
+      setActivityLabel('Processing…')
       queueMicrotask(() => { if (chatScrollRef) chatScrollRef.scrollTop = chatScrollRef.scrollHeight })
       await props.onReload()
     } catch (err: any) {
@@ -101,7 +160,12 @@ export function InboxThreadPane(props: {
     },
   })
 
-  onCleanup(() => { msgAbort?.abort(); voice.cleanup() })
+  onCleanup(() => {
+    msgAbort?.abort()
+    closeLiveStream()
+    if (elapsedTimer) clearInterval(elapsedTimer)
+    voice.cleanup()
+  })
 
   async function handleFilePick(files: FileList | File[] | null) {
     if (!files?.length) return
@@ -228,6 +292,14 @@ export function InboxThreadPane(props: {
           )
         }}</For>
       </div>
+
+      <Show when={isWorking()}>
+        <div class="imsg-activity-bar" role="status" data-testid="thread-activity-bar">
+          <i class="imsg-work-dot" aria-hidden="true" />
+          <strong>Working · {formatElapsedDuration(workingSince(), nowTick())}</strong>
+          <span class="imsg-activity-txt">{activityLabel() || 'Processing…'}</span>
+        </div>
+      </Show>
 
       <div class="imsg-foot">
         <Show when={voice.recording()}>

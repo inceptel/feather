@@ -10,6 +10,7 @@ import { createInboxActions } from '../server/core/inbox-actions.js'
 import { createAutoSwipeService } from '../server/core/inbox-autoswipe.js'
 import { createInboxVoiceService } from '../server/core/inbox-voice.js'
 import { createInboxVoiceProviders } from '../server/core/inbox-voice-providers.js'
+import { readLatestMessages } from '../server/core/stream.js'
 
 test('InboxVoice intelligent chunk pagination holds premature chunks and executes stitched thought', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-voice-chunks-'))
@@ -132,5 +133,25 @@ test('InboxVoiceProviders lists hot-swap providers, connects Codex Live SDP, and
     assert.match(brain.text, /Saw screen/)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('readLatestMessages exposes workingSince and latest tool intent while a chat is working', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-working-since-'))
+  try {
+    const fpath = path.join(dir, 'transcript.jsonl')
+    const startIso = '2026-12-16T02:00:00.000Z'
+    const lines = [
+      JSON.stringify({ role: 'user', timestamp: startIso, content: [{ type: 'text', text: 'check HOA dues' }] }),
+      JSON.stringify({ role: 'assistant', timestamp: '2026-12-16T02:00:05.000Z', content: [{ type: 'tool_use', name: 'read_file', intent: 'Reading HOA email' }] }),
+    ]
+    fs.writeFileSync(fpath, `${lines.join('\n')}\n`)
+    const adapter = { parseLine: (l) => JSON.parse(l) }
+    const snap = readLatestMessages(fpath, adapter, 10, 0)
+    assert.equal(snap.working, true)
+    assert.equal(snap.activeToolIntent, 'Reading HOA email')
+    assert.equal(snap.workingSince, Date.parse(startIso))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })

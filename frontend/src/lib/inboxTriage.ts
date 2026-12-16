@@ -168,6 +168,17 @@ export function isEditableTarget(el: EventTarget | null): boolean {
   return n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || Boolean(n.isContentEditable)
 }
 
+export function formatElapsedDuration(sinceMs: number | null | undefined, now = Date.now()): string {
+  if (!sinceMs || !Number.isFinite(sinceMs)) return '0s'
+  const sec = Math.max(0, Math.floor((now - sinceMs) / 1000))
+  if (sec < 60) return `${sec}s`
+  const min = Math.floor(sec / 60)
+  const rem = sec % 60
+  if (min < 60) return `${min}m ${String(rem).padStart(2, '0')}s`
+  const hr = Math.floor(min / 60)
+  return `${hr}h ${String(min % 60).padStart(2, '0')}m`
+}
+
 export function collectVisibleCardIds(container: HTMLElement | undefined, fallbackCards: InboxCard[]): string[] {
   if (!container) return fallbackCards.slice(0, 8).map(c => c.id)
   const box = container.getBoundingClientRect()

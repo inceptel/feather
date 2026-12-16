@@ -70,6 +70,7 @@ export interface MessagesResponse {
   nextBefore: number
   working?: boolean
   activeToolIntent?: string | null
+  workingSince?: number | null
 }
 
 export interface ChatLink {
@@ -122,6 +123,7 @@ export interface InboxCard {
   lastHuhAt?: number
   lastReply?: { text: string; at: number }
   meta?: { from?: string; subject?: string; emailId?: string | null }
+  liveActivity?: { working: boolean; status: string; since: number } | null
 }
 
 export interface InboxRouteCandidate {

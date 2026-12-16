@@ -1,5 +1,6 @@
 // Route group for Wiki, Memory, Scheduler, Sidecar, Inbox, Costs, Quick Links, Pins, and Bug Reports.
 import { createBugService } from './core/bugs.js'
+import { activeTmuxSessions } from './tmux.js'
 
 export function installWorkspaceRoutes(app, {
   wrap,
@@ -25,7 +26,27 @@ export function installWorkspaceRoutes(app, {
 }) {
   // Unified Inbox
   app.get('/api/inbox', wrap(req => {
-    const cards = inbox.list({ includeArchived: req.query.archived === '1' })
+    const rawCards = inbox.list({ includeArchived: req.query.archived === '1' })
+    const liveTmux = activeTmuxSessions()
+    const cards = rawCards.map(c => {
+      if (c.archived || !c.sessionId) return c
+      const createdMs = liveTmux.get(String(c.sessionId).slice(0, 8))
+      if (!createdMs) return c
+      try {
+        const snap = chats.getMessages(c.sessionId, 8, 0)
+        if (!snap?.working) return c
+        return {
+          ...c,
+          liveActivity: {
+            working: true,
+            status: snap.activeToolIntent || 'Processing…',
+            since: snap.workingSince || createdMs,
+          },
+        }
+      } catch {
+        return c
+      }
+    })
     const counts = inbox.counts()
     return { cards, unread: counts.unread, actionCount: counts.action, counts }
   }))
