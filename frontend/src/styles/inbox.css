@@ -178,6 +178,42 @@
 .imsg-activity-bar strong { color: var(--im-text); font-weight: 650; white-space: nowrap; }
 .imsg-activity-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Gemini Co-Pilot Suggested Moves */
+.imsg-copilot-banner {
+  padding: 7px 12px; background: #f0fdf4; box-shadow: 0 1px 0 rgba(22, 163, 74, 0.16);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #166534;
+}
+.imsg-sug-row {
+  margin-top: 6px; padding: 4px 6px 4px 8px; border-radius: 9px;
+  background: #f5f3ff; box-shadow: 0 0 0 1px rgba(109, 40, 217, 0.15);
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: #4c1d95;
+}
+.imsg-sug-row.act-archive { background: #f0fdf4; color: #166534; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.18); }
+.imsg-sug-row.act-snooze { background: #fffbeb; color: #92400e; box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.2); }
+.imsg-sug-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.imsg-sug-do {
+  border: 0; min-height: 24px; padding: 0 8px; border-radius: 99px; background: rgba(16, 20, 28, 0.08);
+  color: inherit; font-size: 11px; font-weight: 700; cursor: pointer; flex: none;
+}
+.imsg-sug-do:hover { background: rgba(16, 20, 28, 0.16); }
+.imsg-copilot-card {
+  margin: 0 14px 8px; padding: 10px 12px; border-radius: 14px;
+  background: #f5f3ff; box-shadow: 0 0 0 1px rgba(109, 40, 217, 0.18);
+  display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--im-text);
+}
+.imsg-copilot-card.act-archive { background: #f0fdf4; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.2); }
+.imsg-copilot-card.act-snooze { background: #fffbeb; box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.22); }
+.imsg-copilot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.imsg-copilot-why { color: var(--im-mut); line-height: 1.38; }
+.imsg-copilot-draft { padding: 7px 10px; border-radius: 10px; background: #ffffff; box-shadow: var(--im-ring); font-size: 13px; }
+.imsg-copilot-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.imsg-copilot-go {
+  border: 0; min-height: 32px; padding: 0 12px; border-radius: 99px;
+  background: var(--im-blue); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.imsg-copilot-card.act-archive .imsg-copilot-go { background: #16a34a; }
+.imsg-copilot-card.act-snooze .imsg-copilot-go { background: #d97706; }
+
 /* Main Conversation */
 .imsg-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--im-surface); }
 .imsg-mhead { padding: 10px 14px; box-shadow: 0 1px 0 rgba(16, 20, 28, 0.08); display: flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(14px); }

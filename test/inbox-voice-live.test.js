@@ -10,6 +10,7 @@ import { createInboxActions } from '../server/core/inbox-actions.js'
 import { createAutoSwipeService } from '../server/core/inbox-autoswipe.js'
 import { createInboxVoiceService } from '../server/core/inbox-voice.js'
 import { createInboxVoiceProviders } from '../server/core/inbox-voice-providers.js'
+import { createInboxCopilotService, normalizeSuggestion } from '../server/core/inbox-copilot.js'
 import { readLatestMessages } from '../server/core/stream.js'
 
 test('InboxVoice intelligent chunk pagination holds premature chunks and executes stitched thought', async () => {
@@ -151,6 +152,52 @@ test('readLatestMessages exposes workingSince and latest tool intent while a cha
     assert.equal(snap.working, true)
     assert.equal(snap.activeToolIntent, 'Reading HOA email')
     assert.equal(snap.workingSince, Date.parse(startIso))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('InboxCopilot validates and saves suggestions without mutating card state and records feedback', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-copilot-'))
+  try {
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: async () => ({ ok: true }),
+      createChat: async (o) => ({ id: 's1', title: o.title }),
+    })
+    const c1 = await inbox.addDigest({ title: 'Rachio rain skip', chatTitle: 'Rachio', summary: 'Automated rain skip', kind: 'update', source: 'email' })
+    const c2 = await inbox.addDigest({ title: 'HOA signers', chatTitle: 'Laurie', summary: 'Need two signers', kind: 'needs_you', source: 'email' })
+    const copilot = createInboxCopilotService({ inbox, stateDir: dir, scriptPath: '' })
+
+    const saved = copilot.saveSuggestions([
+      { cardId: c1.id, action: 'archive', label: 'Archive · automated alert', reason: 'Rachio rain skip noise', confidence: 0.97 },
+      { cardId: c2.id, action: 'snooze', snoozePreset: 'weekend', label: 'Snooze → Weekend', reason: 'Low-priority HOA admin', confidence: 0.85 },
+      { cardId: 'nonexistent', action: 'archive', label: 'Skip' },
+    ])
+    assert.equal(saved.count, 2)
+
+    const cards = inbox.list()
+    assert.equal(cards.length, 2) // NEVER auto-archives!
+    const got1 = cards.find(c => c.id === c1.id)
+    const got2 = cards.find(c => c.id === c2.id)
+    assert.equal(got1.archived, false)
+    assert.equal(got1.suggestion.action, 'archive')
+    assert.equal(got1.suggestion.confidence, 0.97)
+    assert.equal(got2.suggestion.action, 'snooze')
+    assert.equal(got2.suggestion.snoozePreset, 'weekend')
+
+    const st = copilot.status()
+    assert.equal(st.preppedCount, 2)
+    assert.equal(st.pendingCount, 0)
+
+    copilot.recordFeedback({ cardId: c1.id, cardTitle: 'Rachio', suggestedAction: 'archive', userAction: 'archive', accepted: true })
+    const fb = copilot.readRecentFeedback(10)
+    assert.equal(fb.length, 1)
+    assert.equal(fb[0].accepted, true)
+    assert.equal(normalizeSuggestion({ action: 'bogus' }), null)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

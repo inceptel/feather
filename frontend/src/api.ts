@@ -124,6 +124,30 @@ export interface InboxCard {
   lastReply?: { text: string; at: number }
   meta?: { from?: string; subject?: string; emailId?: string | null }
   liveActivity?: { working: boolean; status: string; since: number } | null
+  suggestion?: InboxSuggestion | null
+}
+
+export interface InboxSuggestion {
+  action: 'archive' | 'snooze' | 'reply' | 'list' | 'huh'
+  label: string
+  reason: string
+  draft?: string | null
+  snoozePreset?: '4h' | 'evening' | 'tomorrow' | 'weekend' | 'week' | 'month' | 'someday' | null
+  listBucket?: 'read' | 'buy' | 'watch' | null
+  confidence: number
+  model?: string
+  forCardUpdatedAt?: number
+  updatedAt: number
+}
+
+export interface InboxCopilotStatus {
+  running: boolean
+  activeCount: number
+  preppedCount: number
+  pendingCount: number
+  lastRunAt: number
+  lastFinishedAt: number
+  lastError: string | null
 }
 
 export interface InboxRouteCandidate {
@@ -347,6 +371,17 @@ export const sendInboxVoiceCommand = (body: {
 }) => post<InboxVoiceResult>('/api/inbox/voice-command', body)
 export const clearInboxVoiceBuffer = (sessionId: string) =>
   post<{ ok: boolean; cleared: number }>('/api/inbox/voice-buffer/clear', { sessionId })
+export const fetchInboxCopilotStatus = () =>
+  req<InboxCopilotStatus>('/api/inbox/copilot/status')
+export const runInboxCopilot = (body: { force?: boolean; limit?: number } = {}) =>
+  post<InboxCopilotStatus & { ok: boolean; started: boolean }>('/api/inbox/copilot/run', body)
+export const sendInboxCopilotFeedback = (body: {
+  cardId: string
+  cardTitle: string
+  suggestedAction: string
+  userAction: string
+  accepted: boolean
+}) => post<{ ok: boolean }>('/api/inbox/copilot/feedback', body)
 export const clearInboxForChat = (sessionId: string) =>
   post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 

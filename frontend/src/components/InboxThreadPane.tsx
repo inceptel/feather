@@ -32,6 +32,8 @@ export function InboxThreadPane(props: {
   onArchive: (card: InboxCard) => Promise<void>
   onRequestSnooze: (card: InboxCard) => void
   onRequestList: (card: InboxCard) => void
+  onApplySuggestion?: (card: InboxCard) => Promise<void>
+  onDismissSuggestion?: (card: InboxCard) => Promise<void>
   onReload: () => Promise<void>
   onFocusRef?: (fn: () => void) => void
 }) {
@@ -300,6 +302,56 @@ export function InboxThreadPane(props: {
           <span class="imsg-activity-txt">{activityLabel() || 'Processing…'}</span>
         </div>
       </Show>
+
+      <Show when={!props.card.archived && props.card.suggestion}>{(sug) => (
+        <div class={`imsg-copilot-card act-${sug().action}`} data-testid="thread-suggestion-card">
+          <div class="imsg-copilot-head">
+            <strong>✨ Suggested: {sug().label}</strong>
+            <Show when={props.onDismissSuggestion}>
+              <button
+                type="button"
+                class="imsg-hotmic-x"
+                title="Dismiss suggestion"
+                aria-label="Dismiss suggestion"
+                onClick={() => void props.onDismissSuggestion?.(props.card)}
+              >×</button>
+            </Show>
+          </div>
+          <Show when={sug().reason}>
+            <div class="imsg-copilot-why">{sug().reason}</div>
+          </Show>
+          <Show when={sug().action === 'reply' && sug().draft}>
+            <div class="imsg-copilot-draft">“{sug().draft}”</div>
+          </Show>
+          <div class="imsg-copilot-acts">
+            <Show
+              when={sug().action === 'reply' && sug().draft}
+              fallback={
+                <button
+                  type="button"
+                  class="imsg-copilot-go"
+                  disabled={busy()}
+                  onClick={() => void props.onApplySuggestion?.(props.card)}
+                >
+                  {sug().action === 'archive' ? '✓ Archive' : sug().action === 'snooze' ? `⏰ Snooze (${sug().snoozePreset || 'weekend'})` : sug().action === 'list' ? `☰ Save to ${(sug().listBucket || 'read').toUpperCase()}` : '⚡ Send “huh”'}
+                </button>
+              }
+            >
+              <button
+                type="button"
+                class="imsg-copilot-go"
+                disabled={busy()}
+                onClick={() => void sendReplyText(sug().draft!)}
+              >Send draft ↑</button>
+              <button
+                type="button"
+                class="imsg-chip-btn"
+                onClick={() => { setDraft(sug().draft || ''); replyInputRef?.focus() }}
+              >Edit in box</button>
+            </Show>
+          </div>
+        </div>
+      )}</Show>
 
       <div class="imsg-foot">
         <Show when={voice.recording()}>

@@ -10,6 +10,7 @@ export function installWorkspaceRoutes(app, {
   autoSwipe,
   inboxVoice,
   inboxVoiceProviders,
+  inboxCopilot,
   sidecar,
   wiki,
   memory,
@@ -60,6 +61,11 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/inbox/voice/session', wrap(req => inboxVoiceProviders.startLiveSession(req.body || {})))
   app.post('/api/inbox/voice-command', wrap(req => inboxVoice.executeVoiceCommand(req.body || {})))
   app.post('/api/inbox/voice-buffer/clear', wrap(req => inboxVoice.clearChunkBuffer(req.body?.sessionId)))
+  app.get('/api/inbox/copilot/status', wrap(() => inboxCopilot.status()))
+  app.post('/api/inbox/copilot/run', wrap(req => inboxCopilot.triggerRun(req.body || {})))
+  app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
+  app.get('/api/inbox/copilot/feedback', wrap(req => ({ feedback: inboxCopilot.readRecentFeedback(Number(req.query.limit) || 30) })))
+  app.post('/api/inbox/copilot/feedback', wrap(req => inboxCopilot.recordFeedback(req.body || {})))
   app.get('/api/inbox/autoswipe', wrap(() => ({ rules: autoSwipe.listRules() })))
   app.post('/api/inbox/autoswipe', wrap(req => autoSwipe.addRule(req.body || {})))
   app.delete('/api/inbox/autoswipe/:id', wrap(req => autoSwipe.deleteRule(req.params.id)))

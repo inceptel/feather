@@ -153,6 +153,7 @@ export function createInboxService({
           unread: true,
           archived: false,
           snoozedUntil: null,
+          suggestion: null,
         })
         cards[idx] = saved
       } else {
@@ -315,6 +316,9 @@ export function createInboxService({
       next.snoozedUntil = patch.snoozedUntil
       next.archived = false
       next.unread = false
+    }
+    if ('suggestion' in patch) {
+      next.suggestion = patch.suggestion || null
     }
     return normalizeCard(next)
   }

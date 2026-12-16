@@ -16,6 +16,7 @@ export function InboxSwipeRow(props: {
   onDismiss: (card: InboxCard) => void
   onSnooze: (card: InboxCard) => void
   onList: (card: InboxCard) => void
+  onApplySuggestion?: (card: InboxCard) => void
 }) {
   const [dx, setDx] = createSignal(0)
   const [swiping, setSwiping] = createSignal(false)
@@ -134,6 +135,21 @@ export function InboxSwipeRow(props: {
             <Show when={(props.card.attachments?.length || 0) > 0}><span class="imsg-tag vis">Visual</span></Show>
             <Show when={ack()}><span class="imsg-tag ack">✓ Archive OK</span></Show>
           </div>
+          <Show when={!props.card.archived && props.card.suggestion}>{(sug) => (
+            <div class={`imsg-sug-row act-${sug().action}`} onClick={e => e.stopPropagation()}>
+              <span class="imsg-sug-lbl" title={sug().reason}>✨ {sug().label}</span>
+              <Show when={props.onApplySuggestion}>
+                <button
+                  type="button"
+                  class="imsg-sug-do"
+                  data-testid="row-apply-suggestion"
+                  onClick={() => props.onApplySuggestion?.(props.card)}
+                >
+                  {sug().action === 'reply' ? 'Draft →' : 'Do it'}
+                </button>
+              </Show>
+            </div>
+          )}</Show>
         </div>
         <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
           <Show when={!props.card.archived}>

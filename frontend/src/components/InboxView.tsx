@@ -1,9 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import {
-  addAutoSwipeRule, bulkMarkInbox, fetchInbox, fetchInboxTabs, huhAllInbox, markInbox,
-  moveInboxToList, replyInbox,
+  addAutoSwipeRule, bulkMarkInbox, fetchInbox, fetchInboxCopilotStatus, fetchInboxTabs,
+  huhAllInbox, markInbox, moveInboxToList, replyInbox, runInboxCopilot, sendInboxCopilotFeedback,
   type AutoSwipeAction, type InboxAttachment, type InboxAutoTab, type InboxCard,
-  type InboxCounts, type InboxVoiceResult,
+  type InboxCopilotStatus, type InboxCounts, type InboxVoiceResult,
 } from '../api'
 import {
   collectVisibleCardIds, computeSnoozeUntil, countStaleActive, filterInboxCards,
@@ -45,6 +45,7 @@ export function InboxView(props: {
   const [snoozeTarget, setSnoozeTarget] = createSignal<InboxCard | null>(null)
   const [listTarget, setListTarget] = createSignal<InboxCard | null>(null)
   const [huhBusy, setHuhBusy] = createSignal(false)
+  const [copilot, setCopilot] = createSignal<InboxCopilotStatus | null>(null)
   const [undo, setUndo] = createSignal<UndoEntry | null>(null)
   const [fullscreen, setFullscreen] = createSignal<{ card: InboxCard; attachment?: InboxAttachment | null } | null>(null)
 
@@ -71,6 +72,10 @@ export function InboxView(props: {
     if (!q) return base
     return base.filter(c => `${c.chatTitle} ${c.headline} ${c.summary} ${c.question || ''}`.toLowerCase().includes(q))
   })
+
+  const obviousArchives = createMemo(() =>
+    visible().filter(c => !c.archived && c.suggestion?.action === 'archive' && (c.suggestion?.confidence ?? 0) >= 0.85),
+  )
 
   const selectedCard = createMemo(() => {
     const id = selectedId()
@@ -104,6 +109,7 @@ export function InboxView(props: {
       if (res.counts) setCounts(res.counts)
       props.onUnreadChange(res.actionCount ?? res.counts?.action ?? res.unread)
       if (refreshTabs && isInboxBucket()) void loadTabs(false)
+      void fetchInboxCopilotStatus().then(setCopilot).catch(() => {})
     } catch (err: any) {
       console.warn('[inbox] load failed:', err?.message || err)
     }
@@ -253,6 +259,64 @@ export function InboxView(props: {
     } finally { setHuhBusy(false) }
   }
 
+  async function triggerCopilot(force = false) {
+    try {
+      const st = await runInboxCopilot({ force })
+      setCopilot(st)
+      showToast({ label: st.started ? '✨ Gemini Co-Pilot prepping your cards…' : '✨ Gemini Co-Pilot already running…', ids: [], patch: {} })
+    } catch (err: any) {
+      showToast({ label: err?.message || 'Co-Pilot failed to start', ids: [], patch: {} })
+    }
+  }
+
+  async function applySuggestion(card: InboxCard) {
+    const sug = card.suggestion
+    if (!sug) return
+    void sendInboxCopilotFeedback({
+      cardId: card.id,
+      cardTitle: card.chatTitle || card.headline,
+      suggestedAction: sug.action,
+      userAction: sug.action,
+      accepted: true,
+    }).catch(() => {})
+    if (sug.action === 'archive') { await toggleArchive(card, 'Archived (Co-Pilot)'); return }
+    if (sug.action === 'snooze') { await snooze(card, (sug.snoozePreset || 'weekend') as SnoozePreset); return }
+    if (sug.action === 'list') { await handleMoveList(card, (sug.listBucket || 'read') as 'read' | 'buy' | 'watch', false); return }
+    if (sug.action === 'huh') { await sendSingleHuh(card); return }
+    if (sug.action === 'reply') { selectCard(card); return }
+  }
+
+  async function dismissSuggestion(card: InboxCard) {
+    const sug = card.suggestion
+    if (!sug) return
+    setCards(prev => prev.map(c => c.id === card.id ? { ...c, suggestion: null } : c))
+    await markInbox(card.id, { suggestion: null } as any)
+    void sendInboxCopilotFeedback({
+      cardId: card.id,
+      cardTitle: card.chatTitle || card.headline,
+      suggestedAction: sug.action,
+      userAction: 'dismiss',
+      accepted: false,
+    }).catch(() => {})
+  }
+
+  async function approveObviousArchives() {
+    const batch = obviousArchives()
+    if (!batch.length) return
+    const ids = batch.map(c => c.id)
+    const res = await bulkMarkInbox({ ids, patch: { archived: true } })
+    for (const c of batch.slice(0, 10)) {
+      void sendInboxCopilotFeedback({
+        cardId: c.id, cardTitle: c.chatTitle || c.headline,
+        suggestedAction: 'archive', userAction: 'archive', accepted: true,
+      }).catch(() => {})
+    }
+    if (res.count > 0) {
+      showToast({ label: `✨ Archived ${res.count} obvious items`, ids: res.ids, patch: { archived: false, unread: true } })
+    }
+    await load()
+  }
+
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target) || fullscreen() || snoozeTarget() || listTarget() || zeroOpen()) return
@@ -291,6 +355,9 @@ export function InboxView(props: {
 
           <div class="imsg-head-bar">
             <button type="button" class="imsg-btn" title="Help me get to zero & Auto-Swipe rules" onClick={() => setZeroOpen(true)}>🧹 Zero</button>
+            <button type="button" class="imsg-btn" title="Have Gemini prep suggested moves for open cards" disabled={Boolean(copilot()?.running)} onClick={() => void triggerCopilot(false)}>
+              {copilot()?.running ? '✨ Prepping…' : '✨ Prep'}
+            </button>
             <button type="button" class="imsg-btn warn" disabled={huhBusy()} onClick={() => void handleHuhAll()}>
               {huhBusy() ? 'Pinging…' : '⚡ HUH All'}
             </button>
@@ -328,6 +395,15 @@ export function InboxView(props: {
           </Show>
         </div>
 
+        <Show when={isInboxBucket() && obviousArchives().length > 0}>
+          <div class="imsg-copilot-banner" data-testid="copilot-bulk-bar">
+            <span>✨ <strong>{obviousArchives().length}</strong> look safe to archive</span>
+            <button type="button" class="imsg-sweep-btn" onClick={() => void approveObviousArchives()}>
+              ✓ Archive {obviousArchives().length}
+            </button>
+          </div>
+        </Show>
+
         <Show when={isInboxBucket() && activeAutoTab() && visible().length > 0}>
           <div class="imsg-tab-sweep">
             <span>{activeAutoTab()!.emoji} <strong>{activeAutoTab()!.label}</strong> ({visible().length})</span>
@@ -349,6 +425,7 @@ export function InboxView(props: {
               onDismiss={c => void toggleArchive(c, 'Dismissed')}
               onSnooze={c => setSnoozeTarget(c)}
               onList={c => setListTarget(c)}
+              onApplySuggestion={c => void applySuggestion(c)}
             />
           )}</For>
         </div>
@@ -380,6 +457,8 @@ export function InboxView(props: {
             onArchive={c => toggleArchive(c)}
             onRequestSnooze={c => setSnoozeTarget(c)}
             onRequestList={c => setListTarget(c)}
+            onApplySuggestion={c => applySuggestion(c)}
+            onDismissSuggestion={c => dismissSuggestion(c)}
             onReload={() => load()}
             onFocusRef={fn => { focusReplyFn = fn }}
           />

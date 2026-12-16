@@ -20,6 +20,7 @@ import { createInboxActions, renderInboxPwaHtml } from './core/inbox-actions.js'
 import { createAutoSwipeService } from './core/inbox-autoswipe.js'
 import { createInboxVoiceService } from './core/inbox-voice.js'
 import { createInboxVoiceProviders } from './core/inbox-voice-providers.js'
+import { createInboxCopilotService } from './core/inbox-copilot.js'
 import { createWikiService } from './core/wiki.js'
 import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
@@ -147,6 +148,12 @@ export function createFeatherServer(env = process.env) {
   })
   const inboxVoiceProviders = createInboxVoiceProviders({ home: config.home, env })
   const inboxVoice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm, providers: inboxVoiceProviders })
+  const inboxCopilot = createInboxCopilotService({
+    inbox,
+    stateDir: config.stateDir,
+    scriptPath: path.join(config.appDir, 'bin/feather-inbox-copilot.mjs'),
+    port: config.port,
+  })
 
   sidecar = createSidecarService({
     dir: config.sidecarsDir,
@@ -307,7 +314,7 @@ export function createFeatherServer(env = process.env) {
   }))
 
   installWorkspaceRoutes(app, {
-    wrap, config, inbox, inboxActions, autoSwipe, inboxVoice, inboxVoiceProviders, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, inbox, inboxActions, autoSwipe, inboxVoice, inboxVoiceProviders, inboxCopilot, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })
