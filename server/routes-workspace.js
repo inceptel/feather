@@ -8,6 +8,7 @@ export function installWorkspaceRoutes(app, {
   inboxActions,
   autoSwipe,
   inboxVoice,
+  inboxVoiceProviders,
   sidecar,
   wiki,
   memory,
@@ -34,7 +35,10 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/inbox/route', wrap(req => inboxActions.routeMessage(req.body || {})))
   app.post('/api/inbox/reroute', wrap(req => inboxActions.rerouteOmpTurn(req.body || {})))
   app.get('/api/inbox/tabs', wrap(req => inboxVoice.getAutoTabs({ force: req.query.refresh === '1' })))
+  app.get('/api/inbox/voice/providers', wrap(() => inboxVoiceProviders.listProviders()))
+  app.post('/api/inbox/voice/session', wrap(req => inboxVoiceProviders.startLiveSession(req.body || {})))
   app.post('/api/inbox/voice-command', wrap(req => inboxVoice.executeVoiceCommand(req.body || {})))
+  app.post('/api/inbox/voice-buffer/clear', wrap(req => inboxVoice.clearChunkBuffer(req.body?.sessionId)))
   app.get('/api/inbox/autoswipe', wrap(() => ({ rules: autoSwipe.listRules() })))
   app.post('/api/inbox/autoswipe', wrap(req => autoSwipe.addRule(req.body || {})))
   app.delete('/api/inbox/autoswipe/:id', wrap(req => autoSwipe.deleteRule(req.params.id)))

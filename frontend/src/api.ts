@@ -150,13 +150,45 @@ export interface InboxAutoTab {
   cardIds: string[]
 }
 
+export interface InboxVoiceProviderInfo {
+  id: string
+  label: string
+  model: string
+  brainModel?: string
+  transport: string
+  ready: boolean
+  hasKey?: boolean
+  status: string
+  supportsVision: boolean
+  costHint: string
+  voices: string[]
+  defaultVoice: string
+}
+
+export interface InboxVoiceSessionResponse {
+  ok: boolean
+  provider: string
+  transport: 'webrtc-codex-live' | 'webrtc-openai-realtime' | string
+  model: string
+  brainModel?: string
+  voice: string
+  sdp?: string
+  clientSecret?: string
+  expiresAt?: number
+}
+
 export interface InboxVoiceResult {
   ok: boolean
+  decision?: 'execute' | 'hold' | 'discard'
+  holdReason?: string
+  heldChunks?: string[]
   transcript: string
   spokenReply: string
   executed: Array<{ tool: string; label: string; count?: number; cardId?: string; sessionId?: string }>
   undoIds: string[]
   openCardId: string | null
+  usedVision?: boolean
+  brain?: string
 }
 
 export interface InboxRouteResult {
@@ -297,13 +329,22 @@ export const deleteAutoSwipeRule = (id: string) =>
   req<{ ok: boolean; rules: AutoSwipeRule[] }>(`/api/inbox/autoswipe/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const fetchInboxTabs = (refresh = false) =>
   req<{ tabs: InboxAutoTab[]; source: string; count: number }>(`/api/inbox/tabs${refresh ? '?refresh=1' : ''}`)
+export const fetchInboxVoiceProviders = () =>
+  req<{ defaultProvider: string; providers: InboxVoiceProviderInfo[] }>('/api/inbox/voice/providers')
+export const startInboxVoiceSession = (body: { provider: string; sdp?: string; voice?: string; contextSummary?: string }) =>
+  post<InboxVoiceSessionResponse>('/api/inbox/voice/session', body)
 export const sendInboxVoiceCommand = (body: {
-  text: string
+  text?: string
+  sessionId?: string
+  allowHold?: boolean
+  forceFlush?: boolean
   selectedCardId?: string | null
   activeTab?: string | null
   visibleCardIds?: string[]
   screenImage?: string | null
 }) => post<InboxVoiceResult>('/api/inbox/voice-command', body)
+export const clearInboxVoiceBuffer = (sessionId: string) =>
+  post<{ ok: boolean; cleared: number }>('/api/inbox/voice-buffer/clear', { sessionId })
 export const clearInboxForChat = (sessionId: string) =>
   post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 

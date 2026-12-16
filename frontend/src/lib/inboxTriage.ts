@@ -151,3 +151,34 @@ export function tightBubbleText(card: Pick<InboxCard, 'headline' | 'summary' | '
   if (p.length <= 110) return p || card.headline
   return `${p.slice(0, 107).trimEnd()}…`
 }
+
+export const SNOOZE_PRESET_LABELS: Record<SnoozePreset, string> = {
+  '4h': 'Snoozed +4h',
+  evening: 'Snoozed to 6pm',
+  tomorrow: 'Snoozed to tomorrow 8am',
+  weekend: 'Snoozed to weekend',
+  week: 'Snoozed to next week',
+  month: 'Snoozed 1 month',
+  someday: 'Snoozed to Someday',
+}
+
+export function isEditableTarget(el: EventTarget | null): boolean {
+  const n = el as HTMLElement | null
+  if (!n) return false
+  return n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || Boolean(n.isContentEditable)
+}
+
+export function collectVisibleCardIds(container: HTMLElement | undefined, fallbackCards: InboxCard[]): string[] {
+  if (!container) return fallbackCards.slice(0, 8).map(c => c.id)
+  const box = container.getBoundingClientRect()
+  const nodes = container.querySelectorAll<HTMLElement>('[data-card-id]')
+  const out: string[] = []
+  for (const el of nodes) {
+    const r = el.getBoundingClientRect()
+    if (r.bottom > box.top + 8 && r.top < box.bottom - 8) {
+      const id = el.dataset.cardId
+      if (id) out.push(id)
+    }
+  }
+  return out.length ? out : fallbackCards.slice(0, 8).map(c => c.id)
+}

@@ -272,19 +272,34 @@
 .imsg-hotmic-pill { font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 99px; background: #ffffff; color: #15803d; box-shadow: var(--im-ring); }
 .imsg-hotmic-undo { border: 0; min-height: 28px; padding: 0 10px; border-radius: 99px; background: var(--im-blue); color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer; margin-left: auto; }
 .imsg-hotmic-status { font-size: 11.5px; color: var(--im-mut); padding: 0 6px; }
-.imsg-hotmic-bar { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 99px; background: var(--im-bg); box-shadow: var(--im-ring); }
+.imsg-hotmic-ticker { font-size: 11.5px; color: var(--im-text); padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imsg-hotmic-buffer {
+  padding: 7px 10px; border-radius: 12px; background: #fffbeb; box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.28);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #92400e;
+}
+.imsg-hotmic-buffer-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.imsg-hotmic-buffer-txt span { color: var(--im-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imsg-hotmic-buffer-acts { display: flex; align-items: center; gap: 4px; flex: none; }
+.imsg-hotmic-flush { border: 0; min-height: 28px; padding: 0 10px; border-radius: 99px; background: #d97706; color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.imsg-hotmic-bar { display: flex; align-items: center; gap: 5px; padding: 4px 5px; border-radius: 99px; background: var(--im-bg); box-shadow: var(--im-ring); }
 .imsg-hotmic-btn {
-  border: 0; min-height: 40px; padding: 0 13px; border-radius: 99px;
+  border: 0; min-height: 40px; padding: 0 12px; border-radius: 99px;
   background: var(--im-blue); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
 }
-.imsg-hotmic-btn.live { background: var(--im-danger); }
-.imsg-hotmic-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); display: none; }
+.imsg-hotmic-btn.live { background: #16a34a; }
+.imsg-hotmic-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); display: none; }
 .imsg-hotmic-btn.live .imsg-hotmic-dot { display: inline-block; }
 .imsg-hotmic-input { border: 0; background: none; outline: none; flex: 1; min-width: 0; min-height: 38px; font-size: 15px; color: var(--im-text); }
 .imsg-hotmic-input::placeholder { color: var(--im-dim); }
-.imsg-hotmic-mute { border: 0; width: 38px; height: 38px; border-radius: 99px; background: var(--im-surface); box-shadow: var(--im-ring); font-size: 15px; cursor: pointer; flex: none; }
+.imsg-hotmic-prov {
+  border: 0; max-width: 96px; min-height: 34px; padding: 0 6px; border-radius: 99px;
+  background: var(--im-surface); color: var(--im-mut); box-shadow: var(--im-ring);
+  font-size: 11.5px; font-weight: 600; cursor: pointer; flex: none;
+}
+.imsg-hotmic-mute { border: 0; width: 36px; height: 36px; border-radius: 99px; background: var(--im-surface); box-shadow: var(--im-ring); font-size: 14px; cursor: pointer; flex: none; }
 .imsg-hotmic-mute.vision-on { background: var(--im-blue-soft); box-shadow: 0 0 0 1px rgba(0, 122, 255, 0.35); }
+.imsg-hotmic-mute.muted-on { background: #fee2e2; color: var(--im-danger); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35); }
 
 @media (max-width: 860px) {
   .inbox-imsg { grid-template-columns: 1fr; }

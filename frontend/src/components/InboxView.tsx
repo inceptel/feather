@@ -6,8 +6,8 @@ import {
   type InboxCounts, type InboxVoiceResult,
 } from '../api'
 import {
-  computeSnoozeUntil, countStaleActive, filterInboxCards,
-  type InboxFilter, type SnoozePreset,
+  collectVisibleCardIds, computeSnoozeUntil, countStaleActive, filterInboxCards,
+  isEditableTarget, SNOOZE_PRESET_LABELS, type InboxFilter, type SnoozePreset,
 } from '../lib/inboxTriage'
 import { InboxHotMicBar } from './InboxHotMicBar'
 import { InboxListModal, InboxZeroHelperModal, InboxZeroState } from './InboxMailboxModals'
@@ -25,12 +25,6 @@ type UndoEntry = {
 }
 
 const EMPTY_COUNTS: InboxCounts = { action: 0, updates: 0, email: 0, chat: 0, alert: 0, snoozed: 0, unread: 0 }
-
-function isEditableTarget(el: EventTarget | null): boolean {
-  const n = el as HTMLElement | null
-  if (!n) return false
-  return n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || Boolean(n.isContentEditable)
-}
 
 export function InboxView(props: {
   refreshTick: number
@@ -58,20 +52,7 @@ export function InboxView(props: {
   let focusReplyFn: (() => void) | null = null
   let undoTimer: ReturnType<typeof setTimeout> | undefined
 
-  function getVisibleCardIds(): string[] {
-    if (!listScrollRef) return visible().slice(0, 8).map(c => c.id)
-    const box = listScrollRef.getBoundingClientRect()
-    const nodes = listScrollRef.querySelectorAll<HTMLElement>('[data-card-id]')
-    const out: string[] = []
-    for (const el of nodes) {
-      const r = el.getBoundingClientRect()
-      if (r.bottom > box.top + 8 && r.top < box.bottom - 8) {
-        const id = el.dataset.cardId
-        if (id) out.push(id)
-      }
-    }
-    return out.length ? out : visible().slice(0, 8).map(c => c.id)
-  }
+  const getVisibleCardIds = () => collectVisibleCardIds(listScrollRef, visible())
 
   const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
   const staleCount = createMemo(() => countStaleActive(cards(), 72))
@@ -197,11 +178,7 @@ export function InboxView(props: {
   }
 
   async function snooze(card: InboxCard, preset: SnoozePreset) {
-    const names: Record<SnoozePreset, string> = {
-      '4h': 'Snoozed +4h', evening: 'Snoozed to 6pm', tomorrow: 'Snoozed to tomorrow 8am',
-      weekend: 'Snoozed to weekend', week: 'Snoozed to next week', month: 'Snoozed 1 month', someday: 'Snoozed to Someday',
-    }
-    await snoozeUntilMs(card, computeSnoozeUntil(preset), names[preset])
+    await snoozeUntilMs(card, computeSnoozeUntil(preset), SNOOZE_PRESET_LABELS[preset])
   }
 
   async function handleMoveList(card: InboxCard, bucket: 'read' | 'buy' | 'watch', always: boolean) {
@@ -378,6 +355,7 @@ export function InboxView(props: {
 
         <InboxHotMicBar
           selectedCardId={selectedCard()?.id || null}
+          selectedCardTitle={selectedCard()?.chatTitle || selectedCard()?.headline || ''}
           activeTabLabel={activeAutoTab()?.label || (filter() === 'snoozed' ? 'Snoozed' : filter() === 'done' ? 'Archive' : 'All')}
           getVisibleCardIds={getVisibleCardIds}
           onExecuted={handleVoiceExecuted}
