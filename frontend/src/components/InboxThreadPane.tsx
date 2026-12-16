@@ -100,6 +100,7 @@ export function InboxThreadPane(props: {
     msgAbort?.abort()
     closeLiveStream()
     setVoiceStatus('')
+    setThreadMsgs([])
     setIsWorking(Boolean(c.liveActivity?.working))
     setActivityLabel(c.liveActivity?.status || '')
     setWorkingSince(c.liveActivity?.since || null)

@@ -52,21 +52,34 @@ export function InboxView(props: {
   let listScrollRef: HTMLDivElement | undefined
   let focusReplyFn: (() => void) | null = null
   let undoTimer: ReturnType<typeof setTimeout> | undefined
+  let tabReqSeq = 0
 
   const getVisibleCardIds = () => collectVisibleCardIds(listScrollRef, visible())
 
   const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
   const staleCount = createMemo(() => countStaleActive(cards(), 72))
-  const activeAutoTab = createMemo(() => autoTabs().find(t => t.id === activeTabId()) || null)
+  const activeCardSet = createMemo(() => new Set(filterInboxCards(cards(), 'all').map(c => c.id)))
+  const liveAutoTabs = createMemo(() => {
+    const alive = activeCardSet()
+    return autoTabs()
+      .map(t => ({ ...t, cardIds: t.cardIds.filter(id => alive.has(id)) }))
+      .filter(t => t.cardIds.length > 0)
+  })
+  const activeAutoTab = createMemo(() => liveAutoTabs().find(t => t.id === activeTabId()) || null)
+
+  createEffect(() => {
+    if (activeTabId() !== 'all' && autoTabs().length > 0 && !activeAutoTab()) {
+      setActiveTabId('all')
+    }
+  })
 
   const visible = createMemo(() => {
     let base = filterInboxCards(cards(), filter())
     if (isInboxBucket() && activeTabId() !== 'all') {
       const tab = activeAutoTab()
-      if (tab) {
-        const set = new Set(tab.cardIds)
-        base = base.filter(c => set.has(c.id))
-      }
+      if (!tab) return []
+      const set = new Set(tab.cardIds)
+      base = base.filter(c => set.has(c.id))
     }
     const q = query().trim().toLowerCase()
     if (!q) return base
@@ -90,16 +103,19 @@ export function InboxView(props: {
   }
 
   async function loadTabs(force = false) {
+    const seq = ++tabReqSeq
     setTabsBusy(true)
     try {
       const res = await fetchInboxTabs(force)
-      setAutoTabs(res.tabs || [])
-      if (activeTabId() !== 'all' && !(res.tabs || []).some(t => t.id === activeTabId())) {
+      if (seq !== tabReqSeq) return
+      const next = res.tabs || []
+      setAutoTabs(next)
+      if (activeTabId() !== 'all' && !next.some(t => t.id === activeTabId())) {
         setActiveTabId('all')
       }
     } catch (err: any) {
-      console.warn('[inbox] tabs failed:', err?.message || err)
-    } finally { setTabsBusy(false) }
+      if (seq === tabReqSeq) console.warn('[inbox] tabs failed:', err?.message || err)
+    } finally { if (seq === tabReqSeq) setTabsBusy(false) }
   }
 
   async function load(refreshTabs = true) {
@@ -376,7 +392,7 @@ export function InboxView(props: {
               <button type="button" role="tab" aria-selected={activeTabId() === 'all'} class={`imsg-tab ${activeTabId() === 'all' ? 'on' : ''}`} onClick={() => setActiveTabId('all')}>
                 All <Show when={counts().action + counts().updates > 0}><span class="imsg-tab-num">{counts().action + counts().updates}</span></Show>
               </button>
-              <For each={autoTabs()}>{(t) => (
+              <For each={liveAutoTabs()}>{(t) => (
                 <button
                   type="button"
                   role="tab"

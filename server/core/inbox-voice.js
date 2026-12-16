@@ -149,35 +149,54 @@ export function createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm, p
 
   async function getAutoTabs({ force = false } = {}) {
     const active = inbox.list({ includeArchived: false }).filter(c => !(c.snoozedUntil && c.snoozedUntil > nowFn()))
+    const activeIds = new Set(active.map(c => c.id))
     const fingerprint = active.map(c => `${c.id}:${c.headline}`).join('|')
-    if (!force && tabsCache.fingerprint === fingerprint && tabsCache.tabs.length) {
-      return { tabs: tabsCache.tabs, source: tabsCache.source, count: active.length }
-    }
     if (!active.length) {
       tabsCache = { fingerprint, tabs: [], source: 'empty', at: nowFn() }
       return { tabs: [], source: 'empty', count: 0 }
     }
+    if (!force && tabsCache.fingerprint === fingerprint && tabsCache.tabs.length) {
+      return { tabs: tabsCache.tabs, source: tabsCache.source, count: active.length }
+    }
+    // Fast-path: if all current active cards are already classified in cache (user only archived/snoozed),
+    // prune removed IDs in 0ms without reshuffling tab IDs or waiting on an LLM call!
+    if (!force && tabsCache.tabs.length) {
+      const cachedIds = new Set(tabsCache.tabs.flatMap(t => t.cardIds))
+      const allCovered = active.every(c => cachedIds.has(c.id))
+      if (allCovered) {
+        const pruned = tabsCache.tabs
+          .map(t => ({ ...t, cardIds: t.cardIds.filter(id => activeIds.has(id)) }))
+          .filter(t => t.cardIds.length > 0)
+        tabsCache = { fingerprint, tabs: pruned, source: tabsCache.source, at: nowFn() }
+        return { tabs: pruned, source: tabsCache.source, count: active.length }
+      }
+    }
 
     let tabs = null
     let source = 'fallback'
-    if (llm?.complete) {
-      const compact = active.slice(0, 60).map((c, i) => `${i + 1}. id=${c.id} | ${c.chatTitle} — ${c.headline}`).join('\n')
-      try {
-        const res = await llm.complete({
-          system: `Organize a busy user's inbox items into 3 to 6 crisp, real-life topic tabs so they never feel overwhelmed by raw notifications.
+    const compact = active.slice(0, 60).map((c, i) => `${i + 1}. id=${c.id} | ${c.chatTitle} — ${c.headline}`).join('\n')
+    const tabSystem = `Organize a busy user's inbox items into 3 to 6 crisp, real-life topic tabs so they never feel overwhelmed by raw notifications.
 Put low-priority automated alerts, verification pings, password resets, and marketing noise into a single tab with "isNoise": true (e.g. "Alerts & Noise").
 Return ONLY valid JSON: {"tabs":[{"label":"2-3 words max","emoji":"single emoji","isNoise":false,"cardIds":["exact id",...]}]}
-Every single card id MUST appear in exactly one tab.`,
-          user: compact,
-          maxTokens: 900,
-          temperature: 0.1,
-          json: true,
-          timeoutMs: 9000,
-        })
-        const cleaned = res.text.replace(/^```(?:json)?\s*|\s*```$/g, '')
-        const parsed = JSON.parse(cleaned)
-        tabs = normalizeLlmTabs(parsed?.tabs, active)
-        if (tabs) source = res.gateway || 'llm'
+Every single card id MUST appear in exactly one tab.`
+
+    const tryParseTabs = (rawText, gw) => {
+      const cleaned = String(rawText || '').replace(/^```(?:json)?\s*|\s*```$/g, '').trim()
+      const parsed = JSON.parse(cleaned)
+      const norm = normalizeLlmTabs(parsed?.tabs, active)
+      if (norm) { tabs = norm; source = gw }
+    }
+
+    if (providers?.completeCodexBrain) {
+      try {
+        const res = await providers.completeCodexBrain({ system: tabSystem, userText: compact, timeoutMs: 4500 })
+        if (res?.text) tryParseTabs(res.text, res.gateway)
+      } catch { /* fall through */ }
+    }
+    if (!tabs && llm?.complete) {
+      try {
+        const res = await llm.complete({ system: tabSystem, user: compact, maxTokens: 900, temperature: 0.1, json: true, timeoutMs: 3500 })
+        tryParseTabs(res.text, res.gateway || 'llm')
       } catch { /* fall back to deterministic classifier */ }
     }
     if (!tabs) tabs = fallbackAutoTabs(active)
