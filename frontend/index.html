@@ -57,6 +57,11 @@
           document.documentElement.style.setProperty('--keyboard-bump', Math.min(180, Math.round(kb.px)) + 'px');
         }
       } catch (e) {}
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        });
+      }
     </script>
   </head>
   <body>

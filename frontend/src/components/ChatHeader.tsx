@@ -45,7 +45,7 @@ export function ChatHeader(props: {
   onArchive: () => Promise<void>
 }) {
   return (
-    <header class="topbar">
+    <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
       <button class="btn btn-icon menu-btn" aria-label="Menu" onClick={props.onOpenMenu}>☰</button>
       <Show when={props.route.kind === 'chat'} fallback={
         <div class="topbar-title">

@@ -1,6 +1,6 @@
 import type { InboxCard } from '../api'
 
-export type InboxFilter = 'action' | 'updates' | 'email' | 'chat' | 'snoozed' | 'done'
+export type InboxFilter = 'all' | 'action' | 'updates' | 'email' | 'chat' | 'snoozed' | 'done'
 export type SnoozePreset = '4h' | 'tomorrow' | 'week'
 
 export function isCardSnoozed(card: Pick<InboxCard, 'archived' | 'snoozedUntil'>, now = Date.now()): boolean {
@@ -78,4 +78,44 @@ export function snoozeLabel(until: number, now = Date.now()): string {
   if (diffH < 18) return `in ${diffH}h`
   const d = new Date(until)
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+export function cardInitials(card: Pick<InboxCard, 'chatTitle' | 'headline'>): string {
+  const raw = (card.chatTitle || card.headline || '?').replace(/^Scheduled:\s*/i, '').trim()
+  const words = raw.split(/[\s/@._-]+/).filter(Boolean)
+  const chars = ((words[0]?.[0] || '') + (words[1]?.[0] || words[0]?.[1] || '')).toUpperCase()
+  return chars || '?'
+}
+
+export function cardAvatarTone(card: Pick<InboxCard, 'agent' | 'source' | 'sessionId' | 'headline' | 'chatTitle' | 'summary'>): string {
+  if (card.agent === 'agy') return 'tone-agy'
+  if (card.agent === 'claude') return 'tone-claude'
+  if (card.agent === 'omp') return 'tone-omp'
+  if (card.agent === 'codex') return 'tone-codex'
+  const src = cardSource(card)
+  if (src === 'email') return 'tone-email'
+  if (src === 'alert') return 'tone-alert'
+  return 'tone-note'
+}
+
+export function cardBadgeLabel(card: Pick<InboxCard, 'agent' | 'source' | 'sessionId' | 'headline' | 'chatTitle' | 'summary'>): string {
+  if (card.agent === 'agy') return 'AGY'
+  if (card.agent === 'claude') return 'Claude'
+  if (card.agent === 'omp') return 'OMP'
+  if (card.agent === 'codex') return 'Codex'
+  const src = cardSource(card)
+  if (src === 'email') return 'Email'
+  if (src === 'alert') return 'Alert'
+  return 'Note'
+}
+
+export function hasArchiveAck(card: Pick<InboxCard, 'summary' | 'rawText'>): boolean {
+  const hay = `${card.summary || ''}\n${card.rawText || ''}`
+  return /nothing to see here|okay to archive|ok to archive|no reply needed|false alarm/i.test(hay)
+}
+
+export function tightBubbleText(card: Pick<InboxCard, 'headline' | 'summary' | 'question'>): string {
+  const p = previewLine(card)
+  if (p.length <= 110) return p || card.headline
+  return `${p.slice(0, 107).trimEnd()}…`
 }

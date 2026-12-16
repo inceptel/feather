@@ -1,0 +1,174 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createJsonState, isRecord } from '../server/state.js'
+import { createLlmClient } from '../server/core/llm.js'
+import { createInboxService } from '../server/core/inbox.js'
+import { createInboxActions, renderInboxPwaHtml, retractOmpUserTurn } from '../server/core/inbox-actions.js'
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-inbox-actions-'))
+}
+
+test('huhAll sends rich HUH to OMP and plain huh to non-OMP without auto-archiving', async () => {
+  const dir = tmpDir()
+  try {
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    chatsState.write({
+      sOmp: { agent: 'omp', title: 'Trip planner' },
+      sClaude: { agent: 'claude', title: 'Pool pump' },
+    })
+    const sent = []
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: async (id, text) => { sent.push({ id, text }); return { ok: true } },
+      createChat: async () => ({ id: 'new-1', agent: 'omp', title: 'New' }),
+    })
+    await inbox.addDigest({ title: 'Trip planner', summary: 'Hotels ready', kind: 'update', source: 'chat', sessionId: 'sOmp' })
+    await inbox.addDigest({ title: 'Pool pump', summary: 'Check covers', kind: 'needs_you', source: 'chat', sessionId: 'sClaude' })
+
+    const actions = createInboxActions({
+      inbox,
+      chats: { sendToChat: async (id, text) => { sent.push({ id, text }); return { ok: true } } },
+      chatsState,
+      llm: createLlmClient({ gateways: [] }),
+      ompSessionsDir: path.join(dir, 'omp'),
+    })
+
+    const res = await actions.huhAll()
+    assert.equal(res.count, 2)
+    const ompSend = sent.find(x => x.id === 'sOmp')
+    const claudeSend = sent.find(x => x.id === 'sClaude')
+    assert.match(ompSend.text, /Nothing to see here/)
+    assert.equal(claudeSend.text, 'huh')
+    // Must never auto-archive on HUH
+    assert.equal(inbox.list().length, 2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('routeMessage matches existing chat or spawns OMP, and OMP-only reroute retracts JSONL turn', async () => {
+  const dir = tmpDir()
+  try {
+    const ompDir = path.join(dir, 'omp-sessions')
+    fs.mkdirSync(path.join(ompDir, 'sOmp1'), { recursive: true })
+    const jsonl = path.join(ompDir, 'sOmp1', 'session.jsonl')
+    fs.writeFileSync(jsonl, [
+      JSON.stringify({ type: 'session', id: 'omp-uuid-1', cwd: dir }),
+      JSON.stringify({ type: 'message', id: 'u1', message: { role: 'user', content: 'first message' } }),
+      JSON.stringify({ type: 'message', id: 'a1', message: { role: 'assistant', content: 'first reply' } }),
+      JSON.stringify({ type: 'message', id: 'u2', message: { role: 'user', content: 'tell Laurie 2027 HOA dues stay 637' } }),
+      JSON.stringify({ type: 'message', id: 'a2', message: { role: 'assistant', content: 'partial reply' } }),
+    ].join('\n') + '\n')
+
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    chatsState.write({
+      sOmp1: { agent: 'omp', title: 'Broadwater HOA 2027 dues' },
+      sTarget: { agent: 'agy', title: 'HOA Calendar' },
+    })
+
+    const sent = []
+    const created = []
+    const chats = {
+      listSessions: () => [
+        { id: 'sOmp1', agent: 'omp', title: 'Broadwater HOA 2027 dues' },
+        { id: 'sTarget', agent: 'agy', title: 'HOA Calendar' },
+      ],
+      sendToChat: async (id, text) => { sent.push({ id, text }); return { ok: true } },
+      createChat: async (opts) => {
+        const entry = { id: 'sNewOmp', agent: opts.agent || 'omp', title: opts.title }
+        created.push(opts)
+        chatsState.update(cur => ({ ...cur, [entry.id]: entry }))
+        return entry
+      },
+      interruptChat: async () => ({ ok: true }),
+    }
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: chats.sendToChat,
+      createChat: chats.createChat,
+    })
+    await inbox.addDigest({
+      title: 'Broadwater HOA 2027 dues',
+      summary: 'Laurie asked about 2027 HOA dues',
+      kind: 'needs_you',
+      source: 'chat',
+      sessionId: 'sOmp1',
+      attachments: [{ type: 'image', title: 'Dues chart', target: '/tmp/dues.png' }],
+    })
+    assert.equal(inbox.list()[0].attachments.length, 1)
+
+    const actions = createInboxActions({
+      inbox,
+      chats,
+      chatsState,
+      llm: createLlmClient({ gateways: [] }),
+      ompSessionsDir: ompDir,
+    })
+
+    // Existing match routes directly to sOmp1 with rerouteSupported=true
+    const routed = await actions.routeMessage({ text: 'tell Laurie 2027 HOA dues stay 637' })
+    assert.equal(routed.mode, 'existing')
+    assert.equal(routed.targetSessionId, 'sOmp1')
+    assert.equal(routed.rerouteSupported, true)
+
+    // Reroute retracts u2+a2 from sOmp1 JSONL and sends to sTarget
+    const moved = await actions.rerouteOmpTurn({
+      fromSessionId: 'sOmp1',
+      toSessionId: 'sTarget',
+      text: 'tell Laurie 2027 HOA dues stay 637',
+    })
+    assert.equal(moved.retraction.retracted, true)
+    assert.equal(moved.retraction.removedCount, 2)
+    assert.equal(moved.toSessionId, 'sTarget')
+    const afterLines = fs.readFileSync(jsonl, 'utf8').trim().split('\n')
+    assert.equal(afterLines.length, 3)
+
+    // Non-OMP session rejects JSON reroute cleanly
+    await assert.rejects(
+      () => actions.rerouteOmpTurn({ fromSessionId: 'sTarget', toSessionId: 'sOmp1', text: 'hello' }),
+      /OMP/,
+    )
+
+    // Unrelated text spawns a new OMP chat
+    const fresh = await actions.routeMessage({ text: 'book kyoto ryokan for april' })
+    assert.equal(fresh.mode, 'new')
+    assert.equal(fresh.targetSessionId, 'sNewOmp')
+    assert.equal(created.length, 1)
+
+    // keepOpen keeps inbox card open when replying conversationally
+    const card = inbox.list()[0]
+    const rep = await inbox.reply(card.id, 'sounds good', { keepOpen: true })
+    assert.equal(rep.card.archived, false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('renderInboxPwaHtml rewrites manifest and daylight iOS PWA meta tags', () => {
+  const dir = tmpDir()
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'), `<!doctype html><html><head>
+      <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+      <meta name="apple-mobile-web-app-title" content="Feather" />
+      <meta name="theme-color" content="#0b0f14" />
+      <link rel="manifest" href="./manifest.json" />
+      <title>Feather v3</title>
+    </head><body></body></html>`)
+    const out = renderInboxPwaHtml(dir)
+    assert.match(out, /inbox-manifest\.json/)
+    assert.match(out, /content="#f4f5f7"/)
+    assert.match(out, /content="Feather Inbox"/)
+    assert.match(out, /content="default"/)
+    assert.equal(retractOmpUserTurn(path.join(dir, 'missing.jsonl'), 'x').retracted, false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

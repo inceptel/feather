@@ -90,7 +90,11 @@ export default function App() {
 
   const checkBuildVersion = () => checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
 
-  createEffect(() => { document.title = pageTitle(currentSession()?.title) })
+  createEffect(() => {
+    document.title = route().kind === 'inbox' ? 'Feather Inbox' : pageTitle(currentSession()?.title)
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (meta) meta.content = route().kind === 'inbox' ? '#fafbfc' : '#0b0f14'
+  })
   createEffect(() => { const cid = currentChatId(); if (cid) void clearInboxForChat(cid).catch(() => {}) })
 
   // Dynamic active/idle favicon

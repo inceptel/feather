@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import { createJsonState } from '../state.js'
 import { httpError } from '../config.js'
 
@@ -180,6 +181,7 @@ export function createInboxService({
     const apStatus = chat?.autopilot?.status
     const needsYou = Boolean(edited.needsYou || apStatus === 'blocked' || apStatus === 'done')
     if (isForeground && !needsYou) return null
+    const attachments = extractTextAttachments(text)
     return upsertCard({
       kind: needsYou ? 'needs_you' : 'update',
       source: 'chat',
@@ -190,8 +192,32 @@ export function createInboxService({
       summary: edited.summary,
       question: edited.question,
       rawText: text.slice(0, 8000),
+      ...(attachments.length ? { attachments } : {}),
       gateway: edited.gateway,
     })
+  }
+
+  function extractTextAttachments(text) {
+    const out = []
+    const seen = new Set()
+    const mdImg = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+    let m
+    while ((m = mdImg.exec(text)) && out.length < 6) {
+      const target = m[2].replace(/^file:\/\//, '')
+      if (seen.has(target)) continue
+      seen.add(target)
+      out.push({ type: 'image', title: m[1] || path.basename(target), target })
+    }
+    const mdLink = /\[([^\]]+)\]\(([^)\s]+\.(?:html|png|jpe?g|webp|gif|mp4|mov|webm|mp3|m4a|wav))\)/gi
+    while ((m = mdLink.exec(text)) && out.length < 6) {
+      const target = m[2].replace(/^file:\/\//, '')
+      if (seen.has(target)) continue
+      seen.add(target)
+      const ext = target.split('.').pop().toLowerCase()
+      const type = ext === 'html' ? 'html' : /^(mp4|mov|webm)$/.test(ext) ? 'video' : /^(mp3|m4a|wav)$/.test(ext) ? 'audio' : 'image'
+      out.push({ type, title: m[1], target })
+    }
+    return out
   }
 
   async function addDigest({
@@ -200,6 +226,7 @@ export function createInboxService({
     rawText = '',
     sessionId = null,
     links = [],
+    attachments = null,
     kind = 'digest',
     source = null,
     question = null,
@@ -210,6 +237,9 @@ export function createInboxService({
     const edited = rawText ? await llm.summarizeForInbox({ title, text: rawText, kind }) : null
     const resolvedHeadline = edited?.headline || title || 'Update'
     const resolvedTitle = chatTitle || title || 'Digest'
+    const resolvedAttachments = Array.isArray(attachments) && attachments.length
+      ? attachments.slice(0, 10)
+      : (rawText ? extractTextAttachments(rawText) : [])
     return upsertCard({
       kind,
       source: source || inferCardSource({ sessionId, headline: resolvedHeadline, chatTitle: resolvedTitle, summary: edited?.summary || summary || '' }),
@@ -220,13 +250,14 @@ export function createInboxService({
       question: question ?? edited?.question ?? null,
       rawText: rawText.slice(0, 8000),
       links,
+      ...(resolvedAttachments.length ? { attachments: resolvedAttachments } : {}),
       dedupeKey: dedupeKey || null,
       meta: meta || undefined,
       gateway: edited?.gateway || null,
     })
   }
 
-  async function reply(cardId, text) {
+  async function reply(cardId, text, { keepOpen = false } = {}) {
     const clean = String(text || '').trim()
     if (!clean) throw httpError(400, 'reply text is required')
     const card = state.read().cards.find(c => c.id === cardId)
@@ -252,7 +283,7 @@ export function createInboxService({
           ...c,
           sessionId: targetSessionId,
           unread: false,
-          archived: true,
+          archived: keepOpen ? false : true,
           snoozedUntil: null,
           lastReply: { text: clean, at: now },
           updatedAt: now,
@@ -267,6 +298,7 @@ export function createInboxService({
   function applyPatch(card, patch) {
     const next = { ...card }
     if (typeof patch.unread === 'boolean') next.unread = patch.unread
+    if (typeof patch.lastHuhAt === 'number' && Number.isFinite(patch.lastHuhAt)) next.lastHuhAt = patch.lastHuhAt
     if (typeof patch.archived === 'boolean') {
       next.archived = patch.archived
       if (patch.archived) {

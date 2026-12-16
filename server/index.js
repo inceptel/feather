@@ -16,6 +16,7 @@ import { createLinksService } from './core/links.js'
 import { createAutopilot } from './core/autopilot.js'
 import { createSidecarService } from './core/sidecar.js'
 import { createInboxService } from './core/inbox.js'
+import { createInboxActions, renderInboxPwaHtml } from './core/inbox-actions.js'
 import { createWikiService } from './core/wiki.js'
 import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
@@ -130,6 +131,9 @@ export function createFeatherServer(env = process.env) {
     sendToChat: (id, text) => chats.sendToChat(id, text),
     createChat: (opts) => chats.createChat(opts),
     onUpdate: (ev) => streamHub.broadcastGlobal('inbox_updated', ev),
+  })
+  const inboxActions = createInboxActions({
+    inbox, chats, chatsState, llm, ompSessionsDir: config.harness.ompSessionsDir,
   })
 
   sidecar = createSidecarService({
@@ -291,7 +295,7 @@ export function createFeatherServer(env = process.env) {
   }))
 
   installWorkspaceRoutes(app, {
-    wrap, config, inbox, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, inbox, inboxActions, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })
@@ -308,6 +312,10 @@ export function createFeatherServer(env = process.env) {
         if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
       },
     }))
+    app.get('/inbox', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+      res.type('html').send(renderInboxPwaHtml(config.staticDir))
+    })
     app.get('{*spa}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
       res.sendFile('index.html', { root: config.staticDir })
