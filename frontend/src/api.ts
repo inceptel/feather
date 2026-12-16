@@ -142,6 +142,23 @@ export interface AutoSwipeRule {
   hits?: number
 }
 
+export interface InboxAutoTab {
+  id: string
+  emoji: string
+  label: string
+  isNoise?: boolean
+  cardIds: string[]
+}
+
+export interface InboxVoiceResult {
+  ok: boolean
+  transcript: string
+  spokenReply: string
+  executed: Array<{ tool: string; label: string; count?: number; cardId?: string; sessionId?: string }>
+  undoIds: string[]
+  openCardId: string | null
+}
+
 export interface InboxRouteResult {
   ok: boolean
   mode: 'existing' | 'new'
@@ -278,6 +295,10 @@ export const addAutoSwipeRule = (body: { match: string; action: AutoSwipeAction;
   post<{ rule: AutoSwipeRule; appliedCount: number; rules: AutoSwipeRule[] }>('/api/inbox/autoswipe', body)
 export const deleteAutoSwipeRule = (id: string) =>
   req<{ ok: boolean; rules: AutoSwipeRule[] }>(`/api/inbox/autoswipe/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const fetchInboxTabs = (refresh = false) =>
+  req<{ tabs: InboxAutoTab[]; source: string; count: number }>(`/api/inbox/tabs${refresh ? '?refresh=1' : ''}`)
+export const sendInboxVoiceCommand = (text: string, selectedCardId: string | null = null) =>
+  post<InboxVoiceResult>('/api/inbox/voice-command', { text, selectedCardId })
 export const clearInboxForChat = (sessionId: string) =>
   post<{ ok: boolean; cleared: number; ids: string[] }>(`/api/inbox/session/${encodeURIComponent(sessionId)}/clear`, {})
 
@@ -339,6 +360,18 @@ export const fetchPrefs = () => req<{ path: string; content: string }>('/api/pre
 export const savePrefs = (content: string) => post<{ path: string; bytes: number }>('/api/prefs', { content })
 export const fetchIntakeConfig = () => req<{ token: string; publicUrl: string; localUrl: string }>('/api/intake/config')
 export const rotateIntakeToken = () => post<{ token: string }>('/api/intake/rotate')
+
+export interface BugReportPayload {
+  title?: string
+  note?: string
+  screenshotPath?: string | null
+  context?: Record<string, unknown>
+  agent?: string
+  requestId?: string
+}
+
+export const fileBugReport = (body: BugReportPayload) =>
+  post<{ ok: boolean; session: { id: string; cwd: string; agent: string; title: string }; card: InboxCard }>('/api/bugs', body)
 
 export async function uploadFile(
   file: File | Blob,

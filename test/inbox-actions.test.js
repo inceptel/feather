@@ -8,6 +8,7 @@ import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService } from '../server/core/inbox.js'
 import { createInboxActions, renderInboxPwaHtml, retractOmpUserTurn } from '../server/core/inbox-actions.js'
 import { createAutoSwipeService, SOMEDAY_MS } from '../server/core/inbox-autoswipe.js'
+import { createInboxVoiceService } from '../server/core/inbox-voice.js'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-inbox-actions-'))
@@ -218,6 +219,56 @@ test('autoSwipe rules apply to existing + incoming cards and moveCardToList file
     const del = autoSwipe.deleteRule(added.rule.id)
     assert.equal(del.ok, true)
     assert.equal(autoSwipe.listRules().length, 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('inboxVoice computes Auto-Tabs and executes multi-tool voice commands with undoIds', async () => {
+  const dir = tmpDir()
+  try {
+    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
+    chatsState.write({ s1: { agent: 'omp', title: 'HOA Dues' } })
+    const brief = { add: (it) => ({ id: 'b1', ...it }) }
+    const sent = []
+    const chats = {
+      listSessions: () => [{ id: 's1', agent: 'omp', title: 'HOA Dues' }],
+      sendToChat: async (id, text) => { sent.push({ id, text }); return { ok: true } },
+      createChat: async (opts) => ({ id: 'sNew', agent: 'omp', title: opts.title }),
+    }
+    const inbox = createInboxService({
+      file: path.join(dir, 'inbox.json'),
+      llm: createLlmClient({ gateways: [] }),
+      chatsState,
+      sendToChat: chats.sendToChat,
+      createChat: chats.createChat,
+    })
+    const autoSwipe = createAutoSwipeService({ file: path.join(dir, 'autoswipe.json'), brief, inbox })
+    const inboxActions = createInboxActions({ inbox, chats, chatsState, llm: createLlmClient({ gateways: [] }), ompSessionsDir: path.join(dir, 'omp') })
+
+    const cTwilio = await inbox.addDigest({ title: 'Twilio reset', chatTitle: 'Twilio', summary: 'Password reset requested', kind: 'needs_you', source: 'email' })
+    const cHoa = await inbox.addDigest({ title: 'HOA 2027 dues', chatTitle: 'Broadwater HOA', summary: 'Confirm $637.20', kind: 'needs_you', source: 'chat', sessionId: 's1' })
+    const cDelta = await inbox.addDigest({ title: 'Delta flight credit', chatTitle: 'Delta Air Lines', summary: 'Case 23657110', kind: 'needs_you', source: 'email' })
+
+    const voice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm: createLlmClient({ gateways: [] }) })
+
+    // Fallback Auto-Tabs groups into clean topics
+    const tabsRes = await voice.getAutoTabs()
+    assert.ok(tabsRes.tabs.length >= 2)
+    const allIds = tabsRes.tabs.flatMap(t => t.cardIds).sort()
+    assert.deepEqual(allIds, [cTwilio.id, cHoa.id, cDelta.id].sort())
+
+    // Voice command archives matching keyword cards and returns undoIds
+    const cmd = await voice.executeVoiceCommand({ text: 'archive all the Twilio stuff' })
+    assert.equal(cmd.ok, true)
+    assert.deepEqual(cmd.undoIds, [cTwilio.id])
+    assert.equal(inbox.list().length, 2)
+
+    // Voice command snoozes selected card
+    const snz = await voice.executeVoiceCommand({ text: 'snooze this to someday', selectedCardId: cDelta.id })
+    assert.equal(snz.ok, true)
+    assert.deepEqual(snz.undoIds, [cDelta.id])
+    assert.equal(inbox.counts().snoozed, 1)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

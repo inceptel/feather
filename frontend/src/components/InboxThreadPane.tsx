@@ -4,7 +4,7 @@ import {
   type ChatMessage, type InboxAttachment, type InboxCard,
 } from '../api'
 import {
-  ageLabel, cardAvatarTone, cardBadgeLabel, cardInitials, hasArchiveAck,
+  ageLabel, cardBadgeLabel, cardInitials, hasArchiveAck,
   tightBubbleText,
 } from '../lib/inboxTriage'
 import { renderMarkdown } from '../lib/markdown'
@@ -126,12 +126,11 @@ export function InboxThreadPane(props: {
     <>
       <header class="imsg-mhead">
         <button type="button" class="imsg-back" aria-label="Back to list" onClick={props.onBack}>‹</button>
-        <div class={`imsg-av ${cardAvatarTone(props.card)}`}>{cardInitials(props.card)}</div>
+        <div class="imsg-av">{cardInitials(props.card)}</div>
         <div class="imsg-mtitle">
           <strong>{props.card.chatTitle || props.card.headline}</strong>
           <span>
-            <i class={`imsg-st ${props.card.kind === 'needs_you' ? 'needs' : 'unread'}`} aria-hidden="true" />
-            {cardBadgeLabel(props.card)} · {props.card.kind === 'needs_you' ? 'Needs you' : 'Update'} · <time>{ageLabel(props.card.updatedAt)} ago</time>
+            {cardBadgeLabel(props.card)} · <time>{ageLabel(props.card.updatedAt)} ago</time>
           </span>
         </div>
         <Show when={props.card.sessionId}>
@@ -157,7 +156,7 @@ export function InboxThreadPane(props: {
       <div class="imsg-chat" ref={chatScrollRef}>
         <div class="imsg-sep">{props.card.headline}</div>
 
-        <div class="imsg-grp them imsg-enter">
+        <div class="imsg-grp them">
           <div class={`imsg-bub ${hasArchiveAck(props.card) ? 'ack' : 'them'}`}>
             {tightBubbleText(props.card)}
           </div>

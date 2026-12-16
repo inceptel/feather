@@ -1,13 +1,16 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import {
-  addAutoSwipeRule, bulkMarkInbox, fetchInbox, huhAllInbox, markInbox, moveInboxToList, replyInbox,
-  type AutoSwipeAction, type InboxAttachment, type InboxCard, type InboxCounts,
+  addAutoSwipeRule, bulkMarkInbox, fetchInbox, fetchInboxTabs, huhAllInbox, markInbox,
+  moveInboxToList, replyInbox,
+  type AutoSwipeAction, type InboxAttachment, type InboxAutoTab, type InboxCard,
+  type InboxCounts, type InboxVoiceResult,
 } from '../api'
 import {
   computeSnoozeUntil, countStaleActive, filterInboxCards,
   type InboxFilter, type SnoozePreset,
 } from '../lib/inboxTriage'
-import { InboxListModal, InboxZeroHelperModal } from './InboxMailboxModals'
+import { InboxHotMicBar } from './InboxHotMicBar'
+import { InboxListModal, InboxZeroHelperModal, InboxZeroState } from './InboxMailboxModals'
 import { InboxFullscreenModal } from './InboxRichCard'
 import { InboxRouterDrawer } from './InboxRouterDrawer'
 import { InboxSnoozeModal } from './InboxSnoozeModal'
@@ -37,7 +40,9 @@ export function InboxView(props: {
   const [cards, setCards] = createSignal<InboxCard[]>([])
   const [counts, setCounts] = createSignal<InboxCounts>(EMPTY_COUNTS)
   const [filter, setFilter] = createSignal<InboxFilter>('all')
-  const [lastInboxSub, setLastInboxSub] = createSignal<InboxFilter>('all')
+  const [autoTabs, setAutoTabs] = createSignal<InboxAutoTab[]>([])
+  const [activeTabId, setActiveTabId] = createSignal<string>('all')
+  const [tabsBusy, setTabsBusy] = createSignal(false)
   const [query, setQuery] = createSignal('')
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
   const [mobileInChat, setMobileInChat] = createSignal(false)
@@ -54,9 +59,17 @@ export function InboxView(props: {
 
   const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
   const staleCount = createMemo(() => countStaleActive(cards(), 72))
+  const activeAutoTab = createMemo(() => autoTabs().find(t => t.id === activeTabId()) || null)
 
   const visible = createMemo(() => {
-    const base = filterInboxCards(cards(), filter())
+    let base = filterInboxCards(cards(), filter())
+    if (isInboxBucket() && activeTabId() !== 'all') {
+      const tab = activeAutoTab()
+      if (tab) {
+        const set = new Set(tab.cardIds)
+        base = base.filter(c => set.has(c.id))
+      }
+    }
     const q = query().trim().toLowerCase()
     if (!q) return base
     return base.filter(c => `${c.chatTitle} ${c.headline} ${c.summary} ${c.question || ''}`.toLowerCase().includes(q))
@@ -74,12 +87,26 @@ export function InboxView(props: {
     undoTimer = setTimeout(() => setUndo(null), 7000)
   }
 
-  async function load() {
+  async function loadTabs(force = false) {
+    setTabsBusy(true)
+    try {
+      const res = await fetchInboxTabs(force)
+      setAutoTabs(res.tabs || [])
+      if (activeTabId() !== 'all' && !(res.tabs || []).some(t => t.id === activeTabId())) {
+        setActiveTabId('all')
+      }
+    } catch (err: any) {
+      console.warn('[inbox] tabs failed:', err?.message || err)
+    } finally { setTabsBusy(false) }
+  }
+
+  async function load(refreshTabs = true) {
     try {
       const res = await fetchInbox(filter() === 'done')
       setCards(res.cards)
       if (res.counts) setCounts(res.counts)
       props.onUnreadChange(res.actionCount ?? res.counts?.action ?? res.unread)
+      if (refreshTabs && isInboxBucket()) void loadTabs(false)
     } catch (err: any) {
       console.warn('[inbox] load failed:', err?.message || err)
     }
@@ -93,14 +120,7 @@ export function InboxView(props: {
 
   function switchTopMode(mode: 'snoozed' | 'inbox' | 'done') {
     setMobileInChat(false)
-    if (mode === 'inbox') setFilter(lastInboxSub())
-    else setFilter(mode)
-  }
-
-  function selectSubFilter(f: InboxFilter) {
-    setLastInboxSub(f)
-    setFilter(f)
-    setMobileInChat(false)
+    setFilter(mode === 'inbox' ? 'all' : mode)
   }
 
   function selectCard(card: InboxCard) {
@@ -135,6 +155,18 @@ export function InboxView(props: {
       })
     } else {
       showToast({ label: 'Moved back to Inbox', ids: [], patch: {} })
+    }
+    await load()
+  }
+
+  async function archiveActiveTab() {
+    const tab = activeAutoTab()
+    const ids = visible().map(c => c.id)
+    if (!tab || !ids.length) return
+    const res = await bulkMarkInbox({ ids, patch: { archived: true } })
+    setActiveTabId('all')
+    if (res.count > 0) {
+      showToast({ label: `Archived ${tab.label} (${res.count})`, ids: res.ids, patch: { archived: false, unread: true } })
     }
     await load()
   }
@@ -181,9 +213,21 @@ export function InboxView(props: {
   async function handleSweep(scope: 'updates' | 'older_than' | 'source' | 'all_active', label: string, source?: string) {
     const res = await bulkMarkInbox({ scope, olderThanHours: 72, source, patch: { archived: true } })
     setZeroOpen(false)
-    if (res.count > 0) {
-      showToast({ label: `${label} (${res.count})`, ids: res.ids, patch: { archived: false, unread: true } })
+    if (res.count > 0) showToast({ label: `${label} (${res.count})`, ids: res.ids, patch: { archived: false, unread: true } })
+    await load()
+  }
+
+  async function handleVoiceExecuted(res: InboxVoiceResult) {
+    if (res.openCardId) {
+      setSelectedId(res.openCardId)
+      setMobileInChat(true)
     }
+    await load()
+  }
+
+  async function undoByIds(ids: string[]) {
+    if (!ids.length) return
+    await bulkMarkInbox({ ids, patch: { archived: false, snoozedUntil: null, unread: true } })
     await load()
   }
 
@@ -236,19 +280,10 @@ export function InboxView(props: {
     onCleanup(() => { window.removeEventListener('keydown', onKey); clearTimeout(undoTimer) })
   })
 
-  const subTabs: Array<{ id: InboxFilter; label: string; count?: () => number }> = [
-    { id: 'all', label: 'All', count: () => counts().action + counts().updates },
-    { id: 'action', label: 'Needs you', count: () => counts().action },
-    { id: 'chat', label: 'Chats', count: () => counts().chat },
-    { id: 'email', label: 'Email', count: () => counts().email },
-    { id: 'updates', label: 'Updates', count: () => counts().updates },
-  ]
-
   return (
     <div class={`inbox-imsg ${mobileInChat() ? 'in-chat' : ''}`}>
       <aside class="imsg-rail">
         <div class="imsg-rail-top">
-          {/* Mailbox iconic 3-way top switcher: Snoozed | Inbox | Archive */}
           <div class="imsg-mb-nav" role="tablist" aria-label="Mailbox view">
             <button type="button" role="tab" aria-selected={filter() === 'snoozed'} class={`imsg-mb-seg ${filter() === 'snoozed' ? 'on snooze' : ''}`} onClick={() => switchTopMode('snoozed')}>
               ⏰ Snoozed <Show when={counts().snoozed > 0}><span class="imsg-mb-cnt">{counts().snoozed}</span></Show>
@@ -273,37 +308,44 @@ export function InboxView(props: {
 
           <div class="imsg-search">
             <span aria-hidden="true">⌕</span>
-            <input placeholder="Search threads, emails, agents…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+            <input placeholder="Search threads…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
           </div>
 
           <Show when={isInboxBucket()}>
-            <div class="imsg-filters" role="tablist">
-              <For each={subTabs}>{(t) => (
-                <button type="button" role="tab" aria-selected={filter() === t.id} class={`imsg-tab ${filter() === t.id ? 'on' : ''}`} onClick={() => selectSubFilter(t.id)}>
-                  {t.label}
-                  <Show when={t.count && t.count() > 0}><span class="imsg-tab-num">{t.count!()}</span></Show>
+            <div class="imsg-filters" role="tablist" aria-label="Auto-organized topic tabs">
+              <button type="button" role="tab" aria-selected={activeTabId() === 'all'} class={`imsg-tab ${activeTabId() === 'all' ? 'on' : ''}`} onClick={() => setActiveTabId('all')}>
+                All <Show when={counts().action + counts().updates > 0}><span class="imsg-tab-num">{counts().action + counts().updates}</span></Show>
+              </button>
+              <For each={autoTabs()}>{(t) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTabId() === t.id}
+                  class={`imsg-tab ${activeTabId() === t.id ? 'on' : ''} ${t.isNoise ? 'noise' : ''}`}
+                  onClick={() => setActiveTabId(t.id)}
+                >
+                  <span>{t.emoji} {t.label}</span>
+                  <span class="imsg-tab-num">{t.cardIds.length}</span>
                 </button>
               )}</For>
+              <button type="button" class="imsg-tab" title="Re-group tabs with AI" disabled={tabsBusy()} onClick={() => void loadTabs(true)}>
+                {tabsBusy() ? '…' : '↻'}
+              </button>
             </div>
           </Show>
         </div>
 
+        <Show when={isInboxBucket() && activeAutoTab() && visible().length > 0}>
+          <div class="imsg-tab-sweep">
+            <span>{activeAutoTab()!.emoji} <strong>{activeAutoTab()!.label}</strong> ({visible().length})</span>
+            <button type="button" class="imsg-sweep-btn" onClick={() => void archiveActiveTab()}>
+              ✓ Archive all {visible().length}
+            </button>
+          </div>
+        </Show>
+
         <div class="imsg-list">
-          <For each={visible()} fallback={
-            <div class="imsg-zero" data-testid="inbox-zero">
-              <svg class="imsg-zero-art" viewBox="0 0 200 120" aria-hidden="true">
-                <defs><linearGradient id="zeroSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#bae6fd" /><stop offset="100%" stop-color="#fef3c7" /></linearGradient></defs>
-                <rect width="200" height="120" rx="18" fill="url(#zeroSky)" />
-                <circle cx="148" cy="36" r="14" fill="#fbbf24" />
-                <path d="M0 96 L58 54 L106 86 L150 48 L200 90 L200 120 L0 120 Z" fill="#0f766e" opacity="0.22" />
-                <path d="M0 104 L76 68 L138 96 L200 76 L200 120 L0 120 Z" fill="#0f766e" opacity="0.38" />
-                <circle cx="100" cy="64" r="18" fill="#ffffff" />
-                <path d="M92 64 L98 70 L109 58" stroke="#16a34a" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <strong>{filter() === 'done' ? 'No archived threads' : filter() === 'snoozed' ? 'Nothing snoozed' : 'You’re at Inbox Zero'}</strong>
-              <span>{filter() === 'done' ? 'Swipe right on any thread to archive it here.' : 'Clear skies. Tap ✎ New to start something.'}</span>
-            </div>
-          }>{(card, idx) => (
+          <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
             <InboxSwipeRow
               card={card}
               index={idx()}
@@ -316,10 +358,13 @@ export function InboxView(props: {
               onList={c => setListTarget(c)}
             />
           )}</For>
-          <Show when={visible().length > 0}>
-            <div class="imsg-swipe-hint">Swipe → ✓ Archive / ✕ Dismiss · Swipe ← ⏰ Snooze / ☰ Lists</div>
-          </Show>
         </div>
+
+        <InboxHotMicBar
+          selectedCardId={selectedCard()?.id || null}
+          onExecuted={handleVoiceExecuted}
+          onUndoIds={undoByIds}
+        />
       </aside>
 
       <section class="imsg-main">
@@ -328,7 +373,7 @@ export function InboxView(props: {
           <div class="imsg-empty-stage">
             <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}>‹</button>
             <strong>Inbox Zero ✓</strong>
-            <span>Select a thread or tap ✎ New to send a routed message.</span>
+            <span>Select a thread or tap 🎙 Talk to command your Inbox.</span>
           </div>
         }>{(card) => (
           <InboxThreadPane
@@ -339,7 +384,7 @@ export function InboxView(props: {
             onArchive={c => toggleArchive(c)}
             onRequestSnooze={c => setSnoozeTarget(c)}
             onRequestList={c => setListTarget(c)}
-            onReload={load}
+            onReload={() => load()}
             onFocusRef={fn => { focusReplyFn = fn }}
           />
         )}</Show>
@@ -362,7 +407,7 @@ export function InboxView(props: {
         counts={counts()}
         staleCount={staleCount()}
         onSweep={handleSweep}
-        onRulesChanged={load}
+        onRulesChanged={() => load()}
         onClose={() => setZeroOpen(false)}
       />
       <Show when={fullscreen()}>{(fs) => (

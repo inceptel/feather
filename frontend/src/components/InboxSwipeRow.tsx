@@ -1,7 +1,7 @@
 import { Show, createSignal } from 'solid-js'
 import type { InboxCard } from '../api'
 import {
-  ageLabel, cardAvatarTone, cardBadgeLabel, cardInitials, hasArchiveAck,
+  ageLabel, cardBadgeLabel, cardInitials, hasArchiveAck,
   previewLine, resolveSwipeAction, snoozeLabel, tightBubbleText,
   type InboxFilter, type SwipeAction,
 } from '../lib/inboxTriage'
@@ -69,7 +69,6 @@ export function InboxSwipeRow(props: {
   }
 
   const ack = () => hasArchiveAck(props.card)
-  const stCls = () => ack() ? 'done' : props.card.kind === 'needs_you' ? 'needs' : props.card.unread ? 'unread' : 'read'
   const bgTone = () => {
     const a = action()
     if (a === 'archive') return 'tone-archive'
@@ -101,11 +100,8 @@ export function InboxSwipeRow(props: {
       </Show>
 
       <div
-        class={`imsg-row imsg-enter ${props.selected ? 'on' : ''} ${swiping() ? 'swiping' : ''}`}
-        style={{
-          '--stagger': String(Math.min(props.index, 7)),
-          ...(dx() !== 0 ? { transform: `translateX(${dx()}px)` } : {}),
-        }}
+        class={`imsg-row ${props.selected ? 'on' : ''} ${swiping() ? 'swiping' : ''}`}
+        style={dx() !== 0 ? { transform: `translateX(${dx()}px)` } : undefined}
         role="button"
         tabIndex={0}
         onClick={() => { if (!suppressClick) props.onSelect(props.card) }}
@@ -115,10 +111,10 @@ export function InboxSwipeRow(props: {
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchEnd}
       >
-        <div class={`imsg-av ${cardAvatarTone(props.card)}`}>{cardInitials(props.card)}</div>
+        <i class={`imsg-dot ${props.card.unread ? 'unread' : ''}`} aria-hidden="true" />
+        <div class="imsg-av">{cardInitials(props.card)}</div>
         <div class="imsg-rcopy">
           <div class="imsg-rtop">
-            <i class={`imsg-st ${stCls()}`} aria-hidden="true" />
             <span class="imsg-rname">{props.card.chatTitle || props.card.headline}</span>
             <time class="imsg-rtime">{ageLabel(props.card.updatedAt)}</time>
           </div>

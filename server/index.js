@@ -18,6 +18,7 @@ import { createSidecarService } from './core/sidecar.js'
 import { createInboxService } from './core/inbox.js'
 import { createInboxActions, renderInboxPwaHtml } from './core/inbox-actions.js'
 import { createAutoSwipeService } from './core/inbox-autoswipe.js'
+import { createInboxVoiceService } from './core/inbox-voice.js'
 import { createWikiService } from './core/wiki.js'
 import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
@@ -143,6 +144,7 @@ export function createFeatherServer(env = process.env) {
   const inboxActions = createInboxActions({
     inbox, chats, chatsState, llm, ompSessionsDir: config.harness.ompSessionsDir,
   })
+  const inboxVoice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm })
 
   sidecar = createSidecarService({
     dir: config.sidecarsDir,
@@ -303,7 +305,7 @@ export function createFeatherServer(env = process.env) {
   }))
 
   installWorkspaceRoutes(app, {
-    wrap, config, inbox, inboxActions, autoSwipe, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, inbox, inboxActions, autoSwipe, inboxVoice, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })

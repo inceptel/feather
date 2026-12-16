@@ -3,6 +3,30 @@ import {
   addAutoSwipeRule, deleteAutoSwipeRule, fetchAutoSwipeRules,
   type AutoSwipeAction, type AutoSwipeRule, type InboxCard, type InboxCounts,
 } from '../api'
+import type { InboxFilter } from '../lib/inboxTriage'
+
+export function InboxZeroState(props: { filter: InboxFilter }) {
+  return (
+    <div class="imsg-zero" data-testid="inbox-zero">
+      <svg class="imsg-zero-art" viewBox="0 0 200 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="zeroSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#bae6fd" />
+            <stop offset="100%" stop-color="#fef3c7" />
+          </linearGradient>
+        </defs>
+        <rect width="200" height="120" rx="18" fill="url(#zeroSky)" />
+        <circle cx="148" cy="36" r="14" fill="#fbbf24" />
+        <path d="M0 96 L58 54 L106 86 L150 48 L200 90 L200 120 L0 120 Z" fill="#0f766e" opacity="0.22" />
+        <path d="M0 104 L76 68 L138 96 L200 76 L200 120 L0 120 Z" fill="#0f766e" opacity="0.38" />
+        <circle cx="100" cy="64" r="18" fill="#ffffff" />
+        <path d="M92 64 L98 70 L109 58" stroke="#16a34a" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <strong>{props.filter === 'done' ? 'No archived threads' : props.filter === 'snoozed' ? 'Nothing snoozed' : 'You’re at Inbox Zero'}</strong>
+      <span>{props.filter === 'done' ? 'Swipe right on any thread to archive it here.' : 'Clear skies. Tap 🎙 Talk below anytime.'}</span>
+    </div>
+  )
+}
 
 const ACTION_LABELS: Record<AutoSwipeAction, string> = {
   archive: 'Always Archive',
