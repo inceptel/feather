@@ -225,10 +225,15 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.waitForSelector('.terminal-host', { timeout: 10000 })
     assert.equal(page.url().endsWith('#shell'), true, 'clicking Terminal should navigate to #shell')
 
-    // Desktop sidebar collapses via Menu button (☰)
-    await page.locator('button[aria-label="Menu"]').click()
+    // Desktop sidebar collapses via Menu button, in-sidebar collapse button, and Cmd/Ctrl+B (outside terminal)
+    await page.locator('[data-testid="sidebar-collapse-btn"]').click()
     await page.waitForSelector('.sidebar.collapsed', { timeout: 5000 })
     await page.locator('button[aria-label="Menu"]').click()
+    assert.equal(await page.locator('.sidebar.collapsed').count(), 0)
+    await page.locator('.sidebar .nav-btn', { hasText: 'Inbox' }).click()
+    await page.keyboard.press('Control+b')
+    await page.waitForSelector('.sidebar.collapsed', { timeout: 5000 })
+    await page.keyboard.press('Control+b')
     assert.equal(await page.locator('.sidebar.collapsed').count(), 0)
 
     assert.deepEqual(desktopErrors, [], `desktop console/page errors: ${desktopErrors.join('; ')}`)

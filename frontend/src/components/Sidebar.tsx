@@ -44,6 +44,7 @@ export function Sidebar(props: {
   open: boolean
   desktopCollapsed?: boolean
   onClose: () => void
+  onCollapse?: () => void
   route: RouteView
   onNavigate: (r: RouteView) => void
   agents: AgentInfo[]
@@ -191,14 +192,14 @@ export function Sidebar(props: {
       <div class={`sidebar-backdrop ${props.open ? 'open' : ''}`} onClick={props.onClose} />
       <aside class={`sidebar ${props.open ? 'open' : ''} ${props.desktopCollapsed ? 'collapsed' : ''}`} data-testid="sidebar">
         <div class="sidebar-head">
-          <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-            <strong style={{ 'font-size': '16px', flex: '1' }}>Feather <span style={{ color: 'var(--accent)', 'font-size': '12px' }}>v3</span></strong>
-            <div style={{ display: 'flex', position: 'relative' }}>
-              <button class="btn btn-primary" disabled={props.creating} onClick={() => { props.onNewChat(); props.onClose() }}>
+          <div class="sidebar-brand-row">
+            <strong class="sidebar-brand">Feather <span style={{ color: 'var(--accent)', 'font-size': '12px' }}>v3</span></strong>
+            <div style={{ display: 'flex', position: 'relative', 'flex-shrink': '0' }}>
+              <button class="btn btn-primary" style={{ padding: '6px 10px' }} disabled={props.creating} onClick={() => { props.onNewChat(); props.onClose() }}>
                 {props.creating ? 'Starting…' : '+ Chat'}
               </button>
               <button class="btn btn-primary" aria-label="Choose agent" disabled={props.creating}
-                style={{ 'margin-left': '2px', padding: '6px 9px' }}
+                style={{ 'margin-left': '2px', padding: '6px 8px' }}
                 onClick={() => setAgentMenu(!agentMenu())}>▾</button>
               <Show when={agentMenu()}>
                 <div class="card" style={{ position: 'absolute', top: '44px', right: '0', width: '210px', 'z-index': '60', padding: '6px', gap: '2px' }}>
@@ -212,6 +213,20 @@ export function Sidebar(props: {
                 </div>
               </Show>
             </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon sidebar-collapse-btn"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar (⌘B)"
+              data-testid="sidebar-collapse-btn"
+              onClick={() => (props.onCollapse ? props.onCollapse() : props.onClose())}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2" />
+                <path d="M5.75 2.5v11" />
+                <path d="M11 6l-2 2 2 2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
 
           <nav class="nav-grid">

@@ -33,6 +33,7 @@ export function ChatHeader(props: {
   currentSession: SessionItem | null
   pins: Record<string, PinMeta>
   menuOpen: boolean
+  sidebarCollapsed?: boolean
   buildStamp: string
   capturingBug?: boolean
   onCaptureBug: () => void
@@ -48,7 +49,25 @@ export function ChatHeader(props: {
 }) {
   return (
     <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
-      <button class="btn btn-icon menu-btn" aria-label="Menu" onClick={props.onOpenMenu}>☰</button>
+      <button
+        type="button"
+        class={`btn btn-icon menu-btn ${props.sidebarCollapsed ? 'is-collapsed' : ''}`}
+        aria-label="Menu"
+        aria-expanded={!props.sidebarCollapsed}
+        title={props.sidebarCollapsed ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+        onClick={props.onOpenMenu}
+      >
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2" />
+          <path d="M5.75 2.5v11" />
+          <Show
+            when={props.sidebarCollapsed}
+            fallback={<path d="M3.75 5.25h.01M3.75 8h.01M3.75 10.75h.01" stroke-linecap="round" />}
+          >
+            <path d="M8.75 6l2 2-2 2" stroke-linecap="round" stroke-linejoin="round" />
+          </Show>
+        </svg>
+      </button>
       <Show when={props.route.kind === 'chat'} fallback={
         <div class="topbar-title">
           <strong>Feather v3</strong>

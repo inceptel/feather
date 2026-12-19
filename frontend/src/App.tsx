@@ -135,6 +135,13 @@ export default function App() {
     const onOnline = () => { void refreshSessions(); void checkBuildVersion() }
     const onGlobalKey = (e: KeyboardEvent) => {
       if (modalSpec() || preview() || bugReporter.draft()) return
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        if (route().kind !== 'shell' && !(route().kind === 'chat' && currentTab() === 'terminal')) {
+          e.preventDefault()
+          toggleSidebar()
+          return
+        }
+      }
       if (e.key === 'Escape') {
         if (composerApi?.isExpanded()) { composerApi.collapse(); return }
         const cid = currentChatId()
@@ -225,6 +232,14 @@ export default function App() {
     setQuickLinks(next)
   }
 
+  function toggleSidebar() {
+    if (window.innerWidth <= 820) {
+      setSidebarOpen(o => { if (!o) void refreshSessions(); return !o })
+    } else {
+      setSidebarCollapsed(c => (writeBoolPref(SIDEBAR_COLLAPSED_KEY, !c), !c))
+    }
+  }
+
   function setChatTab(tab: 'chat' | 'page' | 'sidecar' | 'diff' | 'terminal') {
     const id = currentChatId()
     if (id) setRouteSignal({ kind: 'chat', id, tab })
@@ -235,7 +250,7 @@ export default function App() {
   return (
     <div class="app-shell">
       <Sidebar
-        open={sidebarOpen()} desktopCollapsed={sidebarCollapsed()} onClose={() => setSidebarOpen(false)}
+        open={sidebarOpen()} desktopCollapsed={sidebarCollapsed()} onClose={() => setSidebarOpen(false)} onCollapse={toggleSidebar}
         route={route()}
         onNavigate={navigate}
         agents={agents()}
@@ -274,10 +289,11 @@ export default function App() {
           currentSession={currentSession()}
           pins={pins()}
           menuOpen={menuOpen()}
+          sidebarCollapsed={sidebarCollapsed()}
           buildStamp={buildStamp}
           capturingBug={bugReporter.capturing()}
           onCaptureBug={() => void bugReporter.capture()}
-          onOpenMenu={() => window.innerWidth <= 820 ? (setSidebarOpen(true), void refreshSessions()) : setSidebarCollapsed(c => (writeBoolPref(SIDEBAR_COLLAPSED_KEY, !c), !c))}
+          onOpenMenu={toggleSidebar}
           onToggleOverflow={() => setMenuOpen(!menuOpen())}
           onCloseOverflow={() => setMenuOpen(false)}
           onToggleAutopilot={async () => {
