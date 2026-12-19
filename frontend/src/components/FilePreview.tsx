@@ -15,6 +15,7 @@ export function FilePreviewDrawer(props: {
   const [loading, setLoading] = createSignal(false)
   const [mode, setMode] = createSignal<'preview' | 'source'>('preview')
   const [wrap, setWrap] = createSignal(true)
+  const [imgError, setImgError] = createSignal(false)
   const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   let bodyRef: HTMLDivElement | undefined
   let loadGen = 0
@@ -53,6 +54,7 @@ export function FilePreviewDrawer(props: {
   createEffect(() => {
     const p = props.path
     const k = fileKind(p)
+    setImgError(false)
     setMode(k === 'md' || k === 'html' ? 'preview' : 'source')
     if (k === 'md' || k === 'html' || k === 'text') void loadText(p)
   })
@@ -109,7 +111,17 @@ export function FilePreviewDrawer(props: {
 
         <div ref={bodyRef} class="scroll-body" style={{ padding: kind() === 'pdf' || (kind() === 'html' && mode() === 'preview') ? '0' : '16px' }}>
           <Show when={kind() === 'image'}>
-            <img src={fileUrl(props.path)} alt={props.path} style={{ 'max-width': '100%', 'border-radius': '8px' }} />
+            <Show
+              when={!imgError()}
+              fallback={<div class="muted">Image not found on disk (file may have been moved or deleted).</div>}
+            >
+              <img
+                src={fileUrl(props.path)}
+                alt={props.path}
+                style={{ 'max-width': '100%', 'border-radius': '8px' }}
+                onError={() => setImgError(true)}
+              />
+            </Show>
           </Show>
           <Show when={kind() === 'video'}>
             <video src={fileUrl(props.path)} controls playsinline style={{ 'max-width': '100%', 'max-height': '72vh', 'border-radius': '8px' }} />

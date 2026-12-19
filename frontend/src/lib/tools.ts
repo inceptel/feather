@@ -162,30 +162,37 @@ export function activityDescription(rawName: string, inp: Record<string, any> = 
   }
 }
 
-export function toolOutputDisplay(result: any): { text: string; exitCode?: number; truncatedFile?: string; images: Array<{ mediaType: string; data: string }> } {
-  const images: Array<{ mediaType: string; data: string }> = []
+export interface ToolOutputImage {
+  mediaType: string
+  data?: string
+  path?: string
+}
+
+export function toolOutputDisplay(result: any): { text: string; exitCode?: number; truncatedFile?: string; images: ToolOutputImage[] } {
+  const images: ToolOutputImage[] = []
   let text = ''
-  if (typeof result?.details?.displayContent?.text === 'string') {
-    text = result.details.displayContent.text
-  } else {
-    const c = result?.content
-    if (typeof c === 'string') text = c
-    else if (Array.isArray(c)) {
-      const texts: string[] = []
-      for (const part of c) {
-        if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
-          images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
-        } else if (part?.type === 'image' && typeof part?.data === 'string' && part.data) {
-          images.push({ mediaType: part.mimeType || part.media_type || 'image/png', data: part.data })
-        } else if (part?.type === 'input_image' && typeof part?.image_url === 'string') {
-          const m = part.image_url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i)
-          if (m) images.push({ mediaType: m[1], data: m[2] })
-        } else if (typeof part?.text === 'string') {
-          texts.push(part.text)
-        }
+  const hasDisplayText = typeof result?.details?.displayContent?.text === 'string'
+  if (hasDisplayText) text = result.details.displayContent.text
+  const c = result?.content
+  if (typeof c === 'string') {
+    if (!hasDisplayText) text = c
+  } else if (Array.isArray(c)) {
+    const texts: string[] = []
+    for (const part of c) {
+      if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
+        images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
+      } else if (part?.type === 'image' && typeof part?.data === 'string' && part.data) {
+        images.push({ mediaType: part.mimeType || part.media_type || 'image/png', data: part.data })
+      } else if (part?.type === 'image_file' && typeof part?.path === 'string' && part.path) {
+        images.push({ mediaType: part.mimeType || part.media_type || 'image/png', path: part.path })
+      } else if (part?.type === 'input_image' && typeof part?.image_url === 'string') {
+        const m = part.image_url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i)
+        if (m) images.push({ mediaType: m[1], data: m[2] })
+      } else if (!hasDisplayText && typeof part?.text === 'string') {
+        texts.push(part.text)
       }
-      text = texts.join('\n')
     }
+    if (!hasDisplayText) text = texts.join('\n')
   }
   // Clean up Antigravity run_command boilerplate into structured metadata + clean output
   let exitCode: number | undefined

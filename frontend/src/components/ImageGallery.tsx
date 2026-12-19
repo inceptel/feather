@@ -53,21 +53,63 @@ export function ImageGallery(props: {
     return item.fallbackSrc && fallbackUsed().has(item.src) ? item.fallbackSrc : item.src
   }
 
-  function handleImgError(item: InlineImageItem) {
-    if (item.fallbackSrc && !fallbackUsed().has(item.src)) {
+  function handlePrimaryError(item: InlineImageItem) {
+    if (item.fallbackSrc) {
       setFallbackUsed(prev => {
+        if (prev.has(item.src)) return prev
         const next = new Set(prev)
         next.add(item.src)
         return next
       })
       return
     }
+    markFailed(item)
+  }
+
+  function markFailed(item: InlineImageItem) {
     setFailedSrcs(prev => {
       if (prev.has(item.src)) return prev
       const next = new Set(prev)
       next.add(item.src)
       return next
     })
+  }
+
+  function GalleryImg(imgProps: {
+    item: InlineImageItem | undefined
+    class?: string
+    alt?: string
+    lazy?: boolean
+    onClick?: () => void
+  }) {
+    const useFallback = () => {
+      const it = imgProps.item
+      return Boolean(it?.fallbackSrc && fallbackUsed().has(it.src))
+    }
+    return (
+      <Show
+        when={useFallback()}
+        fallback={
+          <img
+            class={imgProps.class}
+            src={imgProps.item?.src || ''}
+            alt={imgProps.alt ?? imgProps.item?.label ?? ''}
+            loading={imgProps.lazy ? 'lazy' : undefined}
+            onClick={imgProps.onClick}
+            onError={() => { const it = imgProps.item; if (it) handlePrimaryError(it) }}
+          />
+        }
+      >
+        <img
+          class={imgProps.class}
+          src={imgProps.item?.fallbackSrc || ''}
+          alt={imgProps.alt ?? imgProps.item?.label ?? ''}
+          loading={imgProps.lazy ? 'lazy' : undefined}
+          onClick={imgProps.onClick}
+          onError={() => { const it = imgProps.item; if (it) markFailed(it) }}
+        />
+      </Show>
+    )
   }
 
   function toggleCollapsed() {
@@ -120,162 +162,143 @@ export function ImageGallery(props: {
   const badgeText = () => props.sourceLabel || active()?.caption || ''
 
   return (
-    <Show when={validImages().length > 0 && active()}>
-      {(cur) => (
-        <div
-          class={`img-gal ${localCollapsed() ? 'is-collapsed' : 'is-open'} ${isCarousel() ? 'is-carousel' : 'is-single'}`}
-          data-testid="image-gallery"
-        >
-          <div class="img-gal-bar">
+    <Show when={active()}>
+      <div
+        class={`img-gal ${localCollapsed() ? 'is-collapsed' : 'is-open'} ${isCarousel() ? 'is-carousel' : 'is-single'}`}
+        data-testid="image-gallery"
+      >
+        <div class="img-gal-bar">
+          <button
+            type="button"
+            class="img-gal-toggle"
+            aria-expanded={!localCollapsed()}
+            aria-label={localCollapsed() ? 'Expand image gallery' : 'Collapse image gallery'}
+            onClick={toggleCollapsed}
+          >
+            <span class="img-gal-chev" aria-hidden="true">{localCollapsed() ? '▸' : '▾'}</span>
+            <Show when={localCollapsed()} fallback={
+              <svg class="img-gal-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" />
+                <circle cx="5.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
+                <path d="M2.5 11.5l3.2-3.2 2.4 2.4 2.1-2.1 3.3 2.9" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            }>
+              <GalleryImg class="img-gal-mini-thumb" item={active()} alt="" />
+            </Show>
+            <span class="img-gal-title">
+              {isCarousel() ? `${validImages().length} images` : active()?.label || ''}
+            </span>
+            <Show when={isCarousel()}>
+              <span class="img-gal-counter">{activeIndex() + 1} / {validImages().length}</span>
+            </Show>
+            <Show when={badgeText()}>
+              <span class="img-gal-badge">{badgeText()}</span>
+            </Show>
+          </button>
+          <Show when={isCarousel() && !localCollapsed()}>
             <button
               type="button"
-              class="img-gal-toggle"
-              aria-expanded={!localCollapsed()}
-              aria-label={localCollapsed() ? 'Expand image gallery' : 'Collapse image gallery'}
-              onClick={toggleCollapsed}
+              class={`img-gal-fs-btn ${viewMode() === 'grid' ? 'active' : ''}`}
+              title={viewMode() === 'grid' ? 'Switch to carousel' : 'Compare in grid'}
+              aria-label={viewMode() === 'grid' ? 'Switch to carousel view' : 'Switch to grid view'}
+              aria-pressed={viewMode() === 'grid'}
+              onClick={() => setViewMode(m => m === 'grid' ? 'carousel' : 'grid')}
             >
-              <span class="img-gal-chev" aria-hidden="true">{localCollapsed() ? '▸' : '▾'}</span>
-              <Show when={localCollapsed()} fallback={
-                <svg class="img-gal-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" />
-                  <circle cx="5.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
-                  <path d="M2.5 11.5l3.2-3.2 2.4 2.4 2.1-2.1 3.3 2.9" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              }>
-                <img
-                  class="img-gal-mini-thumb"
-                  src={resolvedSrc(cur())}
-                  alt=""
-                  onError={() => handleImgError(cur())}
-                />
-              </Show>
-              <span class="img-gal-title">
-                {isCarousel() ? `${validImages().length} images` : cur().label}
-              </span>
-              <Show when={isCarousel()}>
-                <span class="img-gal-counter">{activeIndex() + 1} / {validImages().length}</span>
-              </Show>
-              <Show when={badgeText()}>
-                <span class="img-gal-badge">{badgeText()}</span>
-              </Show>
+              {viewMode() === 'grid' ? '▭' : '⊞'}
             </button>
-            <Show when={isCarousel() && !localCollapsed()}>
-              <button
-                type="button"
-                class={`img-gal-fs-btn ${viewMode() === 'grid' ? 'active' : ''}`}
-                title={viewMode() === 'grid' ? 'Switch to carousel' : 'Compare in grid'}
-                aria-label={viewMode() === 'grid' ? 'Switch to carousel view' : 'Switch to grid view'}
-                aria-pressed={viewMode() === 'grid'}
-                onClick={() => setViewMode(m => m === 'grid' ? 'carousel' : 'grid')}
-              >
-                {viewMode() === 'grid' ? '▭' : '⊞'}
-              </button>
-            </Show>
-            <button
-              type="button"
-              class="img-gal-fs-btn"
-              title="Fullscreen"
-              aria-label="Open fullscreen"
-              onClick={() => openFullscreen()}
-            >
-              ⤢
-            </button>
-          </div>
-
-          <Show when={!localCollapsed()}>
-            <Show
-              when={isCarousel() && viewMode() === 'grid'}
-              fallback={
-                <>
-                  <div
-                    class="img-gal-stage"
-                    tabIndex={0}
-                    role="region"
-                    aria-label={isCarousel() ? `Image carousel, slide ${activeIndex() + 1} of ${validImages().length}` : cur().label}
-                    onTouchStart={onTouchStart}
-                    onTouchEnd={onTouchEnd}
-                    onKeyDown={onKeyDown}
-                  >
-                    <img
-                      class="img-gal-img"
-                      src={resolvedSrc(cur())}
-                      alt={cur().label}
-                      loading="lazy"
-                      onClick={() => openFullscreen()}
-                      onError={() => handleImgError(cur())}
-                    />
-                    <Show when={isCarousel()}>
-                      <button
-                        type="button"
-                        class="img-gal-nav img-gal-prev"
-                        aria-label="Previous image"
-                        onClick={(e) => { e.stopPropagation(); step(-1) }}
-                      >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        class="img-gal-nav img-gal-next"
-                        aria-label="Next image"
-                        onClick={(e) => { e.stopPropagation(); step(1) }}
-                      >
-                        ›
-                      </button>
-                    </Show>
-                  </div>
-
-                  <Show when={isCarousel()}>
-                    <div class="img-gal-footer">
-                      <div class="img-gal-caption" title={cur().localPath || cur().label}>
-                        {cur().label}
-                      </div>
-                      <div ref={thumbsRef} class="img-gal-thumbs" role="tablist" aria-label="Image slides">
-                        <For each={validImages()}>{(img, i) => (
-                          <button
-                            ref={(el) => { thumbRefs[i()] = el }}
-                            type="button"
-                            role="tab"
-                            aria-selected={i() === activeIndex()}
-                            aria-label={`View image ${i() + 1}: ${img.label}`}
-                            class={`img-gal-thumb ${i() === activeIndex() ? 'active' : ''}`}
-                            onClick={() => selectSlide(i())}
-                          >
-                            <img
-                              src={resolvedSrc(img)}
-                              alt={img.label}
-                              loading="lazy"
-                              onError={() => handleImgError(img)}
-                            />
-                          </button>
-                        )}</For>
-                      </div>
-                    </div>
-                  </Show>
-                </>
-              }
-            >
-              <div class="img-gal-grid" data-testid="image-gallery-grid">
-                <For each={validImages()}>{(img, i) => (
-                  <button
-                    type="button"
-                    class="img-gal-grid-cell"
-                    aria-label={`Open ${img.label} fullscreen`}
-                    onClick={() => { setIndex(i()); openFullscreen(i()) }}
-                  >
-                    <img
-                      src={resolvedSrc(img)}
-                      alt={img.label}
-                      loading="lazy"
-                      onError={() => handleImgError(img)}
-                    />
-                    <span class="img-gal-grid-cap">{img.label}</span>
-                  </button>
-                )}</For>
-              </div>
-            </Show>
           </Show>
+          <button
+            type="button"
+            class="img-gal-fs-btn"
+            title="Fullscreen"
+            aria-label="Open fullscreen"
+            onClick={() => openFullscreen()}
+          >
+            ⤢
+          </button>
         </div>
-      )}
+
+        <Show when={!localCollapsed()}>
+          <Show
+            when={isCarousel() && viewMode() === 'grid'}
+            fallback={
+              <>
+                <div
+                  class="img-gal-stage"
+                  tabIndex={0}
+                  role="region"
+                  aria-label={isCarousel() ? `Image carousel, slide ${activeIndex() + 1} of ${validImages().length}` : active()?.label || 'Image'}
+                  onTouchStart={onTouchStart}
+                  onTouchEnd={onTouchEnd}
+                  onKeyDown={onKeyDown}
+                >
+                  <GalleryImg
+                    class="img-gal-img"
+                    item={active()}
+                    lazy
+                    onClick={() => openFullscreen()}
+                  />
+                  <Show when={isCarousel()}>
+                    <button
+                      type="button"
+                      class="img-gal-nav img-gal-prev"
+                      aria-label="Previous image"
+                      onClick={(e) => { e.stopPropagation(); step(-1) }}
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      class="img-gal-nav img-gal-next"
+                      aria-label="Next image"
+                      onClick={(e) => { e.stopPropagation(); step(1) }}
+                    >
+                      ›
+                    </button>
+                  </Show>
+                </div>
+
+                <Show when={isCarousel()}>
+                  <div class="img-gal-footer">
+                    <div class="img-gal-caption" title={active()?.localPath || active()?.label || ''}>
+                      {active()?.label || ''}
+                    </div>
+                    <div ref={thumbsRef} class="img-gal-thumbs" role="tablist" aria-label="Image slides">
+                      <For each={validImages()}>{(img, i) => (
+                        <button
+                          ref={(el) => { thumbRefs[i()] = el }}
+                          type="button"
+                          role="tab"
+                          aria-selected={i() === activeIndex()}
+                          aria-label={`View image ${i() + 1}: ${img.label}`}
+                          class={`img-gal-thumb ${i() === activeIndex() ? 'active' : ''}`}
+                          onClick={() => selectSlide(i())}
+                        >
+                          <GalleryImg item={img} lazy />
+                        </button>
+                      )}</For>
+                    </div>
+                  </div>
+                </Show>
+              </>
+            }
+          >
+            <div class="img-gal-grid" data-testid="image-gallery-grid">
+              <For each={validImages()}>{(img, i) => (
+                <button
+                  type="button"
+                  class="img-gal-grid-cell"
+                  aria-label={`Open ${img.label} fullscreen`}
+                  onClick={() => { setIndex(i()); openFullscreen(i()) }}
+                >
+                  <GalleryImg item={img} lazy />
+                  <span class="img-gal-grid-cap">{img.label}</span>
+                </button>
+              )}</For>
+            </div>
+          </Show>
+        </Show>
+      </div>
     </Show>
   )
 }

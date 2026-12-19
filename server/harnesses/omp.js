@@ -147,9 +147,15 @@ export default {
         const text = Array.isArray(msg.content)
           ? msg.content.filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n')
           : typeof msg.content === 'string' ? msg.content : ''
+        const images = Array.isArray(msg.content)
+          ? msg.content.filter(b => b && b.type === 'image' && typeof b.data === 'string' && b.data)
+          : []
+        const content = images.length
+          ? [...(text ? [{ type: 'text', text }] : []), ...images]
+          : text
         return {
           uuid: d.id, role: 'assistant', timestamp: ts,
-          content: [{ type: 'tool_result', tool_use_id: msg.toolCallId, name: msg.toolName, content: text, is_error: !!msg.isError, ...(msg.details !== undefined ? { details: msg.details } : {}) }],
+          content: [{ type: 'tool_result', tool_use_id: msg.toolCallId, name: msg.toolName, content, is_error: !!msg.isError, ...(msg.details !== undefined ? { details: msg.details } : {}) }],
         }
       }
       const c = msg.content

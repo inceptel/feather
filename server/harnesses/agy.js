@@ -226,9 +226,19 @@ export default {
         return { ...base, role: 'assistant', content: blocks, ...(text.trim() && !calls.length ? { turnEnd: true } : {}) }
       }
       if (d.type === 'GENERIC') {
+        const text = agyToolResultText(d.content)
+        const media = Array.isArray(d.media)
+          ? d.media.filter(m => m && typeof m.uri === 'string' && m.uri && (!m.mime_type || /^image\//i.test(m.mime_type)))
+          : []
+        const content = media.length
+          ? [
+              ...(text ? [{ type: 'text', text }] : []),
+              ...media.map(m => ({ type: 'image_file', path: m.uri, mimeType: m.mime_type || 'image/png' })),
+            ]
+          : text
         return {
           ...base, role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `agy-${d.step_index}`, content: agyToolResultText(d.content), is_error: d.status === 'ERROR' }],
+          content: [{ type: 'tool_result', tool_use_id: `agy-${d.step_index}`, content, is_error: d.status === 'ERROR' }],
         }
       }
       return null

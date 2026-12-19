@@ -46,14 +46,22 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
 
   const userAttach = path.join(demoDir, 'user-attach.png')
   const readImg = path.join(demoDir, 'read-inspected.png')
+  const deletedRead1 = path.join(demoDir, 'v28_front.png')
+  const deletedRead2 = path.join(demoDir, 'v28_profile.png')
+  const fallbackSnap1 = path.join(root, '.gemini', 'antigravity-cli', 'brain', agyUuid, '.tempmediaStorage', 'media_snap1.png')
+  const fallbackSnap2 = path.join(root, '.gemini', 'antigravity-cli', 'brain', agyUuid, '.tempmediaStorage', 'media_snap2.png')
+  const deletedNoFallback = path.join(demoDir, 'deleted-no-fallback.png')
   const singleSvg = path.join(demoDir, 'single-hero.svg')
   const gen1 = path.join(demoDir, 'gen-1.svg')
   const gen2 = path.join(demoDir, 'gen-2.svg')
   const gen3 = path.join(demoDir, 'gen-3.svg')
   const missingImg = path.join(demoDir, 'does-not-exist-99999.png')
+  const missingImg2 = path.join(demoDir, 'does-not-exist-99998.png')
 
   writePng(userAttach, 220, 60, 60)
   writePng(readImg, 40, 190, 90)
+  writePng(fallbackSnap1, 60, 120, 220)
+  writePng(fallbackSnap2, 220, 140, 40)
   writeSvg(singleSvg, '#2b6cb0', 'Single Hero Image')
   writeSvg(gen1, '#805ad5', 'Carousel Slide 1')
   writeSvg(gen2, '#38a169', 'Carousel Slide 2')
@@ -92,8 +100,39 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
       ].join('\n'),
     },
     {
-      step_index: 6, type: 'PLANNER_RESPONSE', created_at: '2026-12-19T12:00:05Z', tool_calls: [],
-      content: `Hypothetical missing file should vanish cleanly: [missing.png](${missingImg})`,
+      step_index: 6, type: 'PLANNER_RESPONSE', created_at: '2026-12-19T22:09:44Z', content: '',
+      tool_calls: [
+        { name: 'read_file', args: { Path: deletedRead1 } },
+        { name: 'read_file', args: { Path: deletedRead2 } },
+      ],
+    },
+    {
+      step_index: 7, type: 'GENERIC', created_at: '2026-12-19T22:09:55Z',
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+      media: [{ mime_type: 'image/png', uri: fallbackSnap1 }],
+    },
+    {
+      step_index: 8, type: 'GENERIC', created_at: '2026-12-19T22:09:56Z',
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+      media: [{ mime_type: 'image/png', uri: fallbackSnap2 }],
+    },
+    {
+      step_index: 9, type: 'PLANNER_RESPONSE', created_at: '2026-12-19T22:10:00Z', tool_calls: [],
+      content: 'Verified deleted V2.8 reads above via agy media snapshots.',
+    },
+    {
+      step_index: 10, type: 'PLANNER_RESPONSE', created_at: '2026-12-19T22:10:05Z', content: '',
+      tool_calls: [
+        { name: 'read_file', args: { Path: deletedNoFallback } },
+      ],
+    },
+    {
+      step_index: 11, type: 'GENERIC', created_at: '2026-12-19T22:10:06Z',
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+    },
+    {
+      step_index: 12, type: 'PLANNER_RESPONSE', created_at: '2026-12-19T22:10:10Z', tool_calls: [],
+      content: `Hypothetical missing carousel should vanish cleanly without Show errors: [missing1.png](${missingImg}) [missing2.png](${missingImg2})`,
     },
   ]
   fs.writeFileSync(path.join(logDir, 'transcript_full.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
@@ -118,12 +157,45 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="image-gallery"]')
 
-    // Wait for missing image 404 onError to prune its gallery cleanly
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid="image-gallery"]').length === 4, { timeout: 5000 })
-
-    // 4 visible galleries: (1) user attachment, (2) Read tool under collapsed Activity, (3) single linked SVG, (4) 3-image carousel
+    // Wait for missing image 404 onError to prune broken-only galleries cleanly (without any Stale read from <Show> error)
+    // 5 visible galleries: (1) user attachment, (2) Read tool under collapsed Activity, (3) single linked SVG,
+    // (4) 3-image carousel, (5) 2-image deleted-on-disk Read carousel recovered via agy .tempmediaStorage media snapshots
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="image-gallery"]').length === 5, { timeout: 5000 })
     const galleries = page.locator('[data-testid="image-gallery"]')
-    assert.equal(await galleries.count(), 4)
+    assert.equal(await galleries.count(), 5)
+
+    // Verify deleted-on-disk Read carousel recovered both slides via agy media fallback (no stage-vs-thumb race!)
+    const recoveredGal = galleries.nth(4)
+    await page.waitForFunction(() => {
+      const gal = document.querySelectorAll('[data-testid="image-gallery"]')[4]
+      const img = gal?.querySelector('.img-gal-img')
+      return Boolean(img && img.complete && img.naturalWidth > 0 && img.getAttribute('src')?.includes('media_snap1.png'))
+    }, { timeout: 5000 })
+    assert.match(await recoveredGal.locator('.img-gal-counter').textContent(), /1 \/ 2/)
+    await recoveredGal.locator('.img-gal-next').click()
+    await page.waitForFunction(() => {
+      const gal = document.querySelectorAll('[data-testid="image-gallery"]')[4]
+      const img = gal?.querySelector('.img-gal-img')
+      return Boolean(img && img.complete && img.naturalWidth > 0 && img.getAttribute('src')?.includes('media_snap2.png'))
+    }, { timeout: 5000 })
+
+    // Expand deleted-on-disk Read ToolBlock (with media snapshot) -> renders recovered fallback image instead of broken icon
+    const secondActivity = page.locator('.activity-wrap').nth(1)
+    await secondActivity.locator('summary.activity-summary').click()
+    await secondActivity.locator('.tool-card summary').first().click()
+    await page.waitForFunction(() => {
+      const act = document.querySelectorAll('.activity-wrap')[1]
+      const img = act?.querySelector('.tool-card img.msg-img')
+      return Boolean(img && img.complete && img.naturalWidth > 0 && img.getAttribute('src')?.includes('media_snap1.png'))
+    }, { timeout: 5000 })
+    await secondActivity.locator('summary.activity-summary').click()
+
+    // Expand deleted-on-disk Read ToolBlock (WITHOUT fallback) -> shows clean unavailable notice, not broken img
+    const thirdActivity = page.locator('.activity-wrap').nth(2)
+    await thirdActivity.locator('summary.activity-summary').click()
+    await thirdActivity.locator('.tool-card summary').first().click()
+    await thirdActivity.locator('[data-testid="tool-img-unavailable"]').waitFor({ state: 'visible', timeout: 5000 })
+    await thirdActivity.locator('summary.activity-summary').click()
 
     // Verify chat stays pinned at the bottom after images finish loading (never stranded on carousel)
     const bottomGap = await page.evaluate(() => {
@@ -144,9 +216,9 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
     assert.ok((await page.locator('.msg-assistant').count()) >= 2, 'Assistant outputs restored')
 
     // Verify Read image is visible inline even while Activity <details> is collapsed
-    const activityDetails = page.locator('.activity-wrap details.activity-group')
+    const activityDetails = page.locator('.activity-wrap details.activity-group').first()
     assert.equal(await activityDetails.getAttribute('open'), null, 'Activity details should stay collapsed')
-    const activityGallery = page.locator('.activity-wrap [data-testid="image-gallery"]')
+    const activityGallery = page.locator('.activity-wrap [data-testid="image-gallery"]').first()
     assert.equal(await activityGallery.isVisible(), true, 'Read image gallery must be visible below collapsed Activity')
     assert.match(await activityGallery.locator('.img-gal-title').textContent(), /read-inspected\.png/)
 

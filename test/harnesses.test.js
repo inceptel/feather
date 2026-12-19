@@ -60,9 +60,21 @@ test('omp parseLine normalizes toolCall and toolResult and emits turnEnd', () =>
     message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Done!' }] },
   }))
   assert.equal(done.turnEnd, true)
+
+  const imgRes = omp.parseLine(JSON.stringify({
+    type: 'message', id: 'm3', timestamp: '2026-11-29T00:00:03Z',
+    message: {
+      role: 'toolResult', toolCallId: 'tc1', toolName: 'read',
+      content: [{ type: 'text', text: 'Loaded image' }, { type: 'image', mimeType: 'image/png', data: 'QUJD' }],
+    },
+  }))
+  assert.deepEqual(imgRes.content[0].content, [
+    { type: 'text', text: 'Loaded image' },
+    { type: 'image', mimeType: 'image/png', data: 'QUJD' },
+  ])
 })
 
-test('agy parseLine hides instructions + FEATHER_READY and emits turnEnd', () => {
+test('agy parseLine hides instructions + FEATHER_READY, preserves GENERIC media, and emits turnEnd', () => {
   const inst = agy.parseLine(JSON.stringify({
     step_index: 0, type: 'USER_INPUT', created_at: '2026-11-29T00:00:00Z',
     content: '<USER_REQUEST>\n[Feather session instructions]\nRules...\n</USER_REQUEST>',
@@ -81,6 +93,17 @@ test('agy parseLine hides instructions + FEATHER_READY and emits turnEnd', () =>
   }))
   assert.equal(real.turnEnd, true)
   assert.equal(real.content[0].text, 'Here is the answer.')
+
+  const mediaRes = agy.parseLine(JSON.stringify({
+    step_index: 500, type: 'GENERIC', status: 'DONE', created_at: '2026-12-19T22:09:55Z',
+    content: 'Created At: 2026-12-19T22:09:55Z\nCompleted At: 2026-12-19T22:09:55Z\nShowing binary file of type image/png (MediaResolution=high)',
+    media: [{ mime_type: 'image/jpeg', uri: '/home/user/.gemini/antigravity-cli/brain/x/.tempmediaStorage/media_1.jpg' }],
+  }))
+  assert.equal(mediaRes.content[0].tool_use_id, 'agy-500')
+  assert.deepEqual(mediaRes.content[0].content, [
+    { type: 'text', text: 'Showing binary file of type image/png (MediaResolution=high)' },
+    { type: 'image_file', path: '/home/user/.gemini/antigravity-cli/brain/x/.tempmediaStorage/media_1.jpg', mimeType: 'image/jpeg' },
+  ])
 })
 
 // BUG #2: agy answers the `-i` instructions (FEATHER_READY) while its TUI still shows the folder trust

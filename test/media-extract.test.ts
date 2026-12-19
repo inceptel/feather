@@ -131,7 +131,7 @@ test('extractImagesFromToolBlocks surfaces Read images, base64 tool_results, and
   )
 })
 
-test('toolOutputDisplay handles Anthropic, OMP, and Codex image result blocks', () => {
+test('toolOutputDisplay handles Anthropic, OMP, Codex, and agy image_file result blocks', () => {
   const out = toolOutputDisplay({
     content: [
       { type: 'text', text: 'ok' },
@@ -147,4 +147,32 @@ test('toolOutputDisplay handles Anthropic, OMP, and Codex image result blocks', 
     { mediaType: 'image/jpeg', data: 'P3' },
   ])
   assert.equal(dedupeImages([{ src: 'a', label: 'a' }, { src: 'a', label: 'a' }]).length, 1)
+
+  const agyOut = toolOutputDisplay({
+    details: { displayContent: { text: 'summary' } },
+    content: [
+      { type: 'text', text: 'raw' },
+      { type: 'image_file', mimeType: 'image/jpeg', path: '/tmp/media_1.jpg' },
+    ],
+  })
+  assert.equal(agyOut.text, 'summary')
+  assert.deepEqual(agyOut.images, [{ mediaType: 'image/jpeg', path: '/tmp/media_1.jpg' }])
+
+  const results = new Map<string, any>([
+    ['agy-500', {
+      type: 'tool_result',
+      tool_use_id: 'agy-500',
+      content: [
+        { type: 'text', text: 'Showing binary file of type image/png (MediaResolution=high)' },
+        { type: 'image_file', mimeType: 'image/jpeg', path: '/tmp/.tempmediaStorage/media_500.jpg' },
+      ],
+    }],
+  ])
+  const imgs = extractImagesFromToolBlocks(
+    [{ type: 'tool_use', id: 'agy-500', name: 'read_file', input: { Path: '/tmp/deleted_render.png' } }],
+    results,
+  )
+  assert.equal(imgs.length, 1)
+  assert.equal(imgs[0].localPath, '/tmp/deleted_render.png')
+  assert.equal(imgs[0].fallbackSrc, '/api/file?path=%2Ftmp%2F.tempmediaStorage%2Fmedia_500.jpg')
 })

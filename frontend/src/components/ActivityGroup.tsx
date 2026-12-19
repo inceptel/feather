@@ -1,7 +1,7 @@
-import { For, Show, createMemo } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
 import { ansiToHtml, renderMarkdown } from '../lib/markdown'
-import { excludeImagesByKey, extractImagesFromToolBlocks, type InlineImageItem } from '../lib/mediaExtract'
+import { excludeImagesByKey, extractImagesFromToolBlocks, toolOutputImageSrc, type InlineImageItem } from '../lib/mediaExtract'
 import { fileUrl } from '../lib/path'
 import {
   TOOL_ICONS,
@@ -36,6 +36,15 @@ export function ToolBlock(props: {
   const isAgent = () => pres().name === 'Agent'
   const viewImg = () => toolImagePath(props.block.name || '', inp(), props.cwd)
   const output = createMemo(() => toolOutputDisplay(props.result))
+  const resultImgSrcs = createMemo(() => output().images.map(toolOutputImageSrc).filter(Boolean))
+  const [useFallbackImg, setUseFallbackImg] = createSignal(false)
+  const [imgFailed, setImgFailed] = createSignal(false)
+  createEffect(() => {
+    viewImg()
+    resultImgSrcs()
+    setUseFallbackImg(false)
+    setImgFailed(false)
+  })
   const lineCount = () => output().text ? output().text.split('\n').length : 0
   const kvRows = createMemo(() => formatReadableKv(inp()))
 
@@ -58,17 +67,46 @@ export function ToolBlock(props: {
       </summary>
       <div class="tool-body">
         <Show when={viewImg()}>{(imgPath) => {
-          const src = fileUrl(imgPath())
-          const label = imgPath().split('/').pop() || 'tool image'
+          const primarySrc = () => fileUrl(imgPath())
+          const fallbackSrc = () => resultImgSrcs().length === 1 ? resultImgSrcs()[0] : ''
+          const label = () => imgPath().split('/').pop() || 'tool image'
+          const activeSrc = () => (useFallbackImg() && fallbackSrc()) ? fallbackSrc() : primarySrc()
           return (
             <div style={{ padding: '8px 10px' }}>
-              <img
-                class="msg-img"
-                src={src}
-                alt={label}
-                loading="lazy"
-                onClick={() => props.onOpenLightbox([{ src, label, localPath: imgPath() }], 0)}
-              />
+              <Show
+                when={!imgFailed()}
+                fallback={
+                  <div class="muted" style={{ 'font-size': '12px' }} data-testid="tool-img-unavailable">
+                    Image file unavailable on disk
+                  </div>
+                }
+              >
+                <Show
+                  when={useFallbackImg() && fallbackSrc()}
+                  fallback={
+                    <img
+                      class="msg-img"
+                      src={primarySrc()}
+                      alt={label()}
+                      loading="lazy"
+                      onClick={() => props.onOpenLightbox([{ src: activeSrc(), label: label(), localPath: imgPath() }], 0)}
+                      onError={() => {
+                        if (fallbackSrc()) setUseFallbackImg(true)
+                        else setImgFailed(true)
+                      }}
+                    />
+                  }
+                >
+                  <img
+                    class="msg-img"
+                    src={fallbackSrc()}
+                    alt={label()}
+                    loading="lazy"
+                    onClick={() => props.onOpenLightbox([{ src: fallbackSrc(), label: label(), localPath: imgPath() }], 0)}
+                    onError={() => setImgFailed(true)}
+                  />
+                </Show>
+              </Show>
             </div>
           )
         }}</Show>
@@ -153,20 +191,20 @@ export function ToolBlock(props: {
           </div>
         </Show>
 
-        <Show when={output().images.length > 0 && !viewImg()}>
+        <Show when={resultImgSrcs().length > 0 && !viewImg()}>
           <div class="msg-attachments" style={{ padding: '8px 10px', 'border-top': '1px solid var(--border)' }}>
-            <For each={output().images}>{(img, idx) => {
-              const all = output().images.map((im, i) => ({
-                src: `data:${im.mediaType};base64,${im.data}`,
+            <For each={resultImgSrcs()}>{(src, idx) => {
+              const all = () => resultImgSrcs().map((s, i) => ({
+                src: s,
                 label: `Tool result #${i + 1}`,
               }))
               return (
                 <img
                   class="msg-img"
-                  src={all[idx()].src}
-                  alt={all[idx()].label}
+                  src={src}
+                  alt={`Tool result #${idx() + 1}`}
                   loading="lazy"
-                  onClick={() => props.onOpenLightbox(all, idx())}
+                  onClick={() => props.onOpenLightbox(all(), idx())}
                 />
               )
             }}</For>

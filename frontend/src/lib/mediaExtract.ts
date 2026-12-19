@@ -1,6 +1,12 @@
 import { linkTarget } from './linkTarget.ts'
 import { fileUrl } from './path.ts'
-import { canonicalToolName, isImageFilePath, toolImagePath, toolOutputDisplay } from './tools.ts'
+import { canonicalToolName, isImageFilePath, toolImagePath, toolOutputDisplay, type ToolOutputImage } from './tools.ts'
+
+export function toolOutputImageSrc(img: ToolOutputImage): string {
+  if (img.path) return fileUrl(img.path)
+  if (img.data) return `data:${img.mediaType};base64,${img.data}`
+  return ''
+}
 
 export interface InlineImageItem {
   /** Browser-loadable image src (`/api/file?path=...`, `https://...`, `data:image/...`, `/uploads/...`). */
@@ -205,7 +211,7 @@ export function extractImagesFromToolBlocks(
     const canonical = canonicalToolName(rawName)
     const result = block.id ? resultsById.get(block.id) : undefined
     const display = toolOutputDisplay(result)
-    const dataUris = display.images.map(img => `data:${img.mediaType};base64,${img.data}`)
+    const resultSrcs = display.images.map(toolOutputImageSrc).filter(Boolean)
     const imgPath = toolImagePath(rawName, inp, cwd)
 
     if (imgPath) {
@@ -213,21 +219,21 @@ export function extractImagesFromToolBlocks(
         cwd,
         caption: canonical === 'Read' ? 'Read' : 'Image',
         forceImage: true,
-        fallbackSrc: dataUris.length === 1 ? dataUris[0] : undefined,
+        fallbackSrc: resultSrcs.length === 1 ? resultSrcs[0] : undefined,
       })
       if (item) out.push(item)
       // If the tool result returned multiple distinct embedded images (e.g. multi-page render), keep them too.
-      if (dataUris.length > 1) {
-        dataUris.forEach((uri, idx) => out.push({
+      if (resultSrcs.length > 1) {
+        resultSrcs.forEach((uri, idx) => out.push({
           src: uri,
           label: `${basename(imgPath)} (${idx + 1})`,
           caption: canonical,
         }))
       }
-    } else if (dataUris.length > 0) {
-      dataUris.forEach((uri, idx) => out.push({
+    } else if (resultSrcs.length > 0) {
+      resultSrcs.forEach((uri, idx) => out.push({
         src: uri,
-        label: dataUris.length > 1 ? `${canonical} #${idx + 1}` : `${canonical} image`,
+        label: resultSrcs.length > 1 ? `${canonical} #${idx + 1}` : `${canonical} image`,
         caption: canonical,
       }))
     }
