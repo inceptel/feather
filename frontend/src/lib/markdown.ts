@@ -122,8 +122,9 @@ export function ansiToHtml(raw: string): string {
 }
 
 const BARE_PATH_RE = /(?:^|[\s([{"'])((?:~\/|\/(?:home|Users|tmp|var|etc|opt|srv|mnt|workspace|app)\/)[A-Za-z0-9._\/\-+@]+(?::\d+(?::\d+)?)?)/g
+const INLINE_IMG_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$/i
 
-function linkifyPathsInNode(container: HTMLElement) {
+function linkifyPathsInNode(container: HTMLElement, inlineBareImages = true) {
   if (container.dataset.featherLinkified) return
   container.dataset.featherLinkified = '1'
 
@@ -171,7 +172,7 @@ function linkifyPathsInNode(container: HTMLElement) {
       if (res.line) a.setAttribute('data-local-line', String(res.line))
       a.textContent = fullPath
       frag.appendChild(a)
-      if (/\.(?:png|jpe?g|gif|webp)$/i.test(res.path)) {
+      if (inlineBareImages && INLINE_IMG_EXT_RE.test(res.path)) {
         const img = document.createElement('img')
         img.className = 'md-inline-img'
         img.src = fileUrl(res.path)
@@ -189,10 +190,52 @@ function linkifyPathsInNode(container: HTMLElement) {
   }
 }
 
-export function enhanceMarkdownDom(root: HTMLElement, onExpandTable?: (safeHtml: string, triggerBtn: HTMLButtonElement) => void): void {
+function normalizeMarkdownImages(md: HTMLElement, opts?: { inlineImages?: boolean; cwd?: string }) {
+  const deferToGallery = opts?.inlineImages === false && Boolean(md.closest('[data-has-gallery="1"]'))
+  for (const img of Array.from(md.querySelectorAll<HTMLImageElement>('img'))) {
+    const rawSrc = img.getAttribute('src') || ''
+    if (!img.getAttribute('data-local-src') && opts?.cwd && rawSrc && !/^(?:https?:|data:|blob:|\/api\/|\/uploads\/|\/assets\/|\/static\/)/i.test(rawSrc)) {
+      const resolved = linkTarget(rawSrc, opts.cwd)
+      if (resolved.kind === 'file' && !resolved.relative) {
+        img.setAttribute('data-local-src', resolved.path)
+        img.src = fileUrl(resolved.path)
+      }
+    }
+    if (!deferToGallery) continue
+    const parent = img.parentElement
+    const resolvedSrc = img.getAttribute('src') || ''
+    const label = (img.getAttribute('alt') || img.getAttribute('data-local-src')?.split('/').pop() || 'image').trim()
+    if (parent && parent.tagName === 'P') {
+      const hasOtherContent = Array.from(parent.childNodes).some(n =>
+        n.nodeType === Node.TEXT_NODE
+          ? Boolean(n.nodeValue?.trim())
+          : (n as Element).tagName !== 'IMG' && (n as Element).tagName !== 'BR',
+      )
+      if (!hasOtherContent) {
+        parent.remove()
+        continue
+      }
+    }
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.className = 'md-img-ref'
+    chip.setAttribute('data-img-src', resolvedSrc)
+    chip.textContent = `🖼️ ${label}`
+    img.parentNode?.replaceChild(chip, img)
+  }
+}
+
+export function enhanceMarkdownDom(
+  root: HTMLElement,
+  onExpandTable?: (safeHtml: string, triggerBtn: HTMLButtonElement) => void,
+  opts?: { inlineImages?: boolean; cwd?: string },
+): void {
+  const inlineImages = opts?.inlineImages !== false
   for (const md of root.querySelectorAll<HTMLElement>('.markdown')) {
     addHeadingIds(md)
-    linkifyPathsInNode(md)
+    const deferGallery = !inlineImages && Boolean(md.closest('[data-has-gallery="1"]'))
+    linkifyPathsInNode(md, !deferGallery)
+    normalizeMarkdownImages(md, opts)
   }
   // Broken local images degrade to a clickable file link
   for (const img of root.querySelectorAll<HTMLImageElement>('.markdown img[data-local-src]')) {

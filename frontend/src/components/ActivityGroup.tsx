@@ -1,6 +1,7 @@
 import { For, Show, createMemo } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
 import { ansiToHtml, renderMarkdown } from '../lib/markdown'
+import { excludeImagesByKey, extractImagesFromToolBlocks, type InlineImageItem } from '../lib/mediaExtract'
 import { fileUrl } from '../lib/path'
 import {
   TOOL_ICONS,
@@ -15,11 +16,13 @@ import {
   toolOutputDisplay,
   toolSummary,
 } from '../lib/tools'
+import { ImageGallery } from './ImageGallery'
 
 export function ToolBlock(props: {
   block: ContentBlock
   result?: ContentBlock
-  onLightbox: (src: string) => void
+  cwd?: string
+  onOpenLightbox: (images: InlineImageItem[], index?: number) => void
   onOpenFile?: (path: string, line?: number) => void
 }) {
   const inp = () => props.block.input || {}
@@ -31,7 +34,7 @@ export function ToolBlock(props: {
   const isRead = () => pres().name === 'Read'
   const steps = createMemo(() => pres().name === 'Steps' ? extractSteps(inp()) : null)
   const isAgent = () => pres().name === 'Agent'
-  const viewImg = () => toolImagePath(props.block.name || '', inp())
+  const viewImg = () => toolImagePath(props.block.name || '', inp(), props.cwd)
   const output = createMemo(() => toolOutputDisplay(props.result))
   const lineCount = () => output().text ? output().text.split('\n').length : 0
   const kvRows = createMemo(() => formatReadableKv(inp()))
@@ -54,17 +57,21 @@ export function ToolBlock(props: {
         <span style={{ color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pres().summary}</span>
       </summary>
       <div class="tool-body">
-        <Show when={viewImg()}>{(imgPath) => (
-          <div style={{ padding: '8px 10px' }}>
-            <img
-              class="msg-img"
-              src={fileUrl(imgPath())}
-              alt={imgPath().split('/').pop() || 'tool image'}
-              loading="lazy"
-              onClick={() => props.onLightbox(fileUrl(imgPath()))}
-            />
-          </div>
-        )}</Show>
+        <Show when={viewImg()}>{(imgPath) => {
+          const src = fileUrl(imgPath())
+          const label = imgPath().split('/').pop() || 'tool image'
+          return (
+            <div style={{ padding: '8px 10px' }}>
+              <img
+                class="msg-img"
+                src={src}
+                alt={label}
+                loading="lazy"
+                onClick={() => props.onOpenLightbox([{ src, label, localPath: imgPath() }], 0)}
+              />
+            </div>
+          )
+        }}</Show>
 
         <Show when={steps()}>{(list) => (
           <div class="tool-steps">
@@ -146,11 +153,22 @@ export function ToolBlock(props: {
           </div>
         </Show>
 
-        <Show when={output().images.length > 0}>
+        <Show when={output().images.length > 0 && !viewImg()}>
           <div class="msg-attachments" style={{ padding: '8px 10px', 'border-top': '1px solid var(--border)' }}>
-            <For each={output().images}>{(img) => {
-              const src = `data:${img.mediaType};base64,${img.data}`
-              return <img class="msg-img" src={src} alt="Tool result" loading="lazy" onClick={() => props.onLightbox(src)} />
+            <For each={output().images}>{(img, idx) => {
+              const all = output().images.map((im, i) => ({
+                src: `data:${im.mediaType};base64,${im.data}`,
+                label: `Tool result #${i + 1}`,
+              }))
+              return (
+                <img
+                  class="msg-img"
+                  src={all[idx()].src}
+                  alt={all[idx()].label}
+                  loading="lazy"
+                  onClick={() => props.onOpenLightbox(all, idx())}
+                />
+              )
             }}</For>
           </div>
         </Show>
@@ -184,9 +202,13 @@ export function ActivityGroup(props: {
   groupKey: string
   messages: ChatMessage[]
   resultsById: Map<string, ContentBlock>
+  cwd?: string
   open: boolean
   onToggle: (open: boolean) => void
-  onLightbox: (src: string) => void
+  excludeImages?: InlineImageItem[]
+  galleryCollapsed?: boolean
+  onToggleGallery?: (collapsed: boolean) => void
+  onOpenLightbox: (images: InlineImageItem[], index?: number) => void
   onOpenFile?: (path: string, line?: number) => void
 }) {
   const flatBlocks = createMemo(() => {
@@ -197,6 +219,11 @@ export function ActivityGroup(props: {
       }
     }
     return out
+  })
+
+  const inlineImages = createMemo(() => {
+    const raw = extractImagesFromToolBlocks(flatBlocks(), props.resultsById, props.cwd)
+    return excludeImagesByKey(raw, props.excludeImages || [])
   })
 
   const stats = createMemo(() => {
@@ -221,41 +248,53 @@ export function ActivityGroup(props: {
     stats().errors > 0 ? 'var(--danger)' : stats().pending > 0 ? 'var(--warn)' : 'var(--accent)'
 
   return (
-    <details
-      class="activity-group"
-      open={props.open}
-      onToggle={e => props.onToggle((e.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary class="activity-summary">
-        <span class="activity-dot" style={{ color: indicatorColor() }}>
-          {stats().pending > 0 ? '●' : stats().errors > 0 ? '✗' : '✓'}
-        </span>
-        <span class="activity-title">Activity</span>
-        <span class="activity-desc">{stats().latestLabel}</span>
-        <span class="activity-count">{stats().count} {stats().count === 1 ? 'step' : 'steps'}</span>
-      </summary>
-      <div class="activity-body">
-        <For each={flatBlocks()}>{(block) => (
-          <>
-            <Show when={block.type === 'thinking' && block.thinking}>
-              <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
-                <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
-                  <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
-                </div>
-              </details>
-            </Show>
-            <Show when={block.type === 'tool_use'}>
-              <ToolBlock
-                block={block}
-                result={block.id ? props.resultsById.get(block.id) : undefined}
-                onLightbox={props.onLightbox}
-                onOpenFile={props.onOpenFile}
-              />
-            </Show>
-          </>
-        )}</For>
-      </div>
-    </details>
+    <div class="activity-wrap">
+      <details
+        class="activity-group"
+        open={props.open}
+        onToggle={e => props.onToggle((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary class="activity-summary">
+          <span class="activity-dot" style={{ color: indicatorColor() }}>
+            {stats().pending > 0 ? '●' : stats().errors > 0 ? '✗' : '✓'}
+          </span>
+          <span class="activity-title">Activity</span>
+          <span class="activity-desc">{stats().latestLabel}</span>
+          <span class="activity-count">{stats().count} {stats().count === 1 ? 'step' : 'steps'}</span>
+        </summary>
+        <div class="activity-body">
+          <For each={flatBlocks()}>{(block) => (
+            <>
+              <Show when={block.type === 'thinking' && block.thinking}>
+                <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
+                  <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
+                  <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
+                    <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
+                  </div>
+                </details>
+              </Show>
+              <Show when={block.type === 'tool_use'}>
+                <ToolBlock
+                  block={block}
+                  result={block.id ? props.resultsById.get(block.id) : undefined}
+                  cwd={props.cwd}
+                  onOpenLightbox={props.onOpenLightbox}
+                  onOpenFile={props.onOpenFile}
+                />
+              </Show>
+            </>
+          )}</For>
+        </div>
+      </details>
+
+      <Show when={inlineImages().length > 0}>
+        <ImageGallery
+          images={inlineImages()}
+          collapsed={props.galleryCollapsed}
+          onToggleCollapsed={props.onToggleGallery}
+          onOpenLightbox={props.onOpenLightbox}
+        />
+      </Show>
+    </div>
   )
 }

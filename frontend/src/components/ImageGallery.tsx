@@ -1,0 +1,268 @@
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
+import type { InlineImageItem } from '../lib/mediaExtract'
+
+export function ImageGallery(props: {
+  images: InlineImageItem[]
+  collapsed?: boolean
+  onToggleCollapsed?: (collapsed: boolean) => void
+  onOpenLightbox: (images: InlineImageItem[], index: number) => void
+  sourceLabel?: string
+}) {
+  const [localCollapsed, setLocalCollapsed] = createSignal(Boolean(props.collapsed))
+  const [viewMode, setViewMode] = createSignal<'carousel' | 'grid'>('carousel')
+  const [index, setIndex] = createSignal(0)
+  const [failedSrcs, setFailedSrcs] = createSignal<Set<string>>(new Set())
+  const [fallbackUsed, setFallbackUsed] = createSignal<Set<string>>(new Set())
+  let thumbRefs: Array<HTMLButtonElement | undefined> = []
+  let touchStart: { x: number; y: number } | null = null
+
+  createEffect(() => {
+    if (props.collapsed !== undefined) setLocalCollapsed(props.collapsed)
+  })
+
+  const validImages = createMemo(() => {
+    const failed = failedSrcs()
+    return props.images.filter(img => !failed.has(img.src))
+  })
+
+  const activeIndex = createMemo(() => {
+    const len = validImages().length
+    if (len === 0) return 0
+    return Math.min(index(), len - 1)
+  })
+
+  const active = createMemo(() => validImages()[activeIndex()])
+  const isCarousel = createMemo(() => validImages().length > 1)
+
+  createEffect(() => {
+    const i = activeIndex()
+    if (isCarousel() && !localCollapsed()) {
+      thumbRefs[i]?.scrollIntoView?.({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+    }
+  })
+
+  function resolvedSrc(item: InlineImageItem): string {
+    return item.fallbackSrc && fallbackUsed().has(item.src) ? item.fallbackSrc : item.src
+  }
+
+  function handleImgError(item: InlineImageItem) {
+    if (item.fallbackSrc && !fallbackUsed().has(item.src)) {
+      setFallbackUsed(prev => {
+        const next = new Set(prev)
+        next.add(item.src)
+        return next
+      })
+      return
+    }
+    setFailedSrcs(prev => {
+      if (prev.has(item.src)) return prev
+      const next = new Set(prev)
+      next.add(item.src)
+      return next
+    })
+  }
+
+  function toggleCollapsed() {
+    const next = !localCollapsed()
+    setLocalCollapsed(next)
+    props.onToggleCollapsed?.(next)
+  }
+
+  function step(delta: number) {
+    const len = validImages().length
+    if (len < 2) return
+    setIndex(i => (i + delta + len) % len)
+  }
+
+  function openFullscreen(atIndex?: number) {
+    const list = validImages().map(item => ({ ...item, src: resolvedSrc(item) }))
+    if (!list.length) return
+    props.onOpenLightbox(list, atIndex ?? activeIndex())
+  }
+
+  function onTouchStart(e: TouchEvent) {
+    if (!isCarousel() || e.touches.length !== 1) return
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+  }
+
+  function onTouchEnd(e: TouchEvent) {
+    if (!touchStart || !isCarousel() || e.changedTouches.length !== 1) {
+      touchStart = null
+      return
+    }
+    const dx = e.changedTouches[0].clientX - touchStart.x
+    const dy = e.changedTouches[0].clientY - touchStart.y
+    touchStart = null
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      step(dx < 0 ? 1 : -1)
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (isCarousel() && e.key === 'ArrowLeft') { e.preventDefault(); step(-1) }
+    else if (isCarousel() && e.key === 'ArrowRight') { e.preventDefault(); step(1) }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFullscreen() }
+  }
+
+  const badgeText = () => props.sourceLabel || active()?.caption || ''
+
+  return (
+    <Show when={validImages().length > 0 && active()}>
+      {(cur) => (
+        <div
+          class={`img-gal ${localCollapsed() ? 'is-collapsed' : 'is-open'} ${isCarousel() ? 'is-carousel' : 'is-single'}`}
+          data-testid="image-gallery"
+        >
+          <div class="img-gal-bar">
+            <button
+              type="button"
+              class="img-gal-toggle"
+              aria-expanded={!localCollapsed()}
+              aria-label={localCollapsed() ? 'Expand image gallery' : 'Collapse image gallery'}
+              onClick={toggleCollapsed}
+            >
+              <span class="img-gal-chev" aria-hidden="true">{localCollapsed() ? '▸' : '▾'}</span>
+              <Show when={localCollapsed()} fallback={
+                <svg class="img-gal-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" />
+                  <circle cx="5.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
+                  <path d="M2.5 11.5l3.2-3.2 2.4 2.4 2.1-2.1 3.3 2.9" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              }>
+                <img
+                  class="img-gal-mini-thumb"
+                  src={resolvedSrc(cur())}
+                  alt=""
+                  onError={() => handleImgError(cur())}
+                />
+              </Show>
+              <span class="img-gal-title">
+                {isCarousel() ? `${validImages().length} images` : cur().label}
+              </span>
+              <Show when={isCarousel()}>
+                <span class="img-gal-counter">{activeIndex() + 1} / {validImages().length}</span>
+              </Show>
+              <Show when={badgeText()}>
+                <span class="img-gal-badge">{badgeText()}</span>
+              </Show>
+            </button>
+            <Show when={isCarousel() && !localCollapsed()}>
+              <button
+                type="button"
+                class={`img-gal-fs-btn ${viewMode() === 'grid' ? 'active' : ''}`}
+                title={viewMode() === 'grid' ? 'Switch to carousel' : 'Compare in grid'}
+                aria-label={viewMode() === 'grid' ? 'Switch to carousel view' : 'Switch to grid view'}
+                aria-pressed={viewMode() === 'grid'}
+                onClick={() => setViewMode(m => m === 'grid' ? 'carousel' : 'grid')}
+              >
+                {viewMode() === 'grid' ? '▭' : '⊞'}
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="img-gal-fs-btn"
+              title="Fullscreen"
+              aria-label="Open fullscreen"
+              onClick={() => openFullscreen()}
+            >
+              ⤢
+            </button>
+          </div>
+
+          <Show when={!localCollapsed()}>
+            <Show
+              when={isCarousel() && viewMode() === 'grid'}
+              fallback={
+                <>
+                  <div
+                    class="img-gal-stage"
+                    tabIndex={0}
+                    role="region"
+                    aria-label={isCarousel() ? `Image carousel, slide ${activeIndex() + 1} of ${validImages().length}` : cur().label}
+                    onTouchStart={onTouchStart}
+                    onTouchEnd={onTouchEnd}
+                    onKeyDown={onKeyDown}
+                  >
+                    <img
+                      class="img-gal-img"
+                      src={resolvedSrc(cur())}
+                      alt={cur().label}
+                      loading="lazy"
+                      onClick={() => openFullscreen()}
+                      onError={() => handleImgError(cur())}
+                    />
+                    <Show when={isCarousel()}>
+                      <button
+                        type="button"
+                        class="img-gal-nav img-gal-prev"
+                        aria-label="Previous image"
+                        onClick={(e) => { e.stopPropagation(); step(-1) }}
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        class="img-gal-nav img-gal-next"
+                        aria-label="Next image"
+                        onClick={(e) => { e.stopPropagation(); step(1) }}
+                      >
+                        ›
+                      </button>
+                    </Show>
+                  </div>
+
+                  <Show when={isCarousel()}>
+                    <div class="img-gal-footer">
+                      <div class="img-gal-caption" title={cur().localPath || cur().label}>
+                        {cur().label}
+                      </div>
+                      <div class="img-gal-thumbs" role="tablist" aria-label="Image slides">
+                        <For each={validImages()}>{(img, i) => (
+                          <button
+                            ref={(el) => { thumbRefs[i()] = el }}
+                            type="button"
+                            role="tab"
+                            aria-selected={i() === activeIndex()}
+                            aria-label={`View image ${i() + 1}: ${img.label}`}
+                            class={`img-gal-thumb ${i() === activeIndex() ? 'active' : ''}`}
+                            onClick={() => setIndex(i())}
+                          >
+                            <img
+                              src={resolvedSrc(img)}
+                              alt={img.label}
+                              loading="lazy"
+                              onError={() => handleImgError(img)}
+                            />
+                          </button>
+                        )}</For>
+                      </div>
+                    </div>
+                  </Show>
+                </>
+              }
+            >
+              <div class="img-gal-grid" data-testid="image-gallery-grid">
+                <For each={validImages()}>{(img, i) => (
+                  <button
+                    type="button"
+                    class="img-gal-grid-cell"
+                    aria-label={`Open ${img.label} fullscreen`}
+                    onClick={() => { setIndex(i()); openFullscreen(i()) }}
+                  >
+                    <img
+                      src={resolvedSrc(img)}
+                      alt={img.label}
+                      loading="lazy"
+                      onError={() => handleImgError(img)}
+                    />
+                    <span class="img-gal-grid-cap">{img.label}</span>
+                  </button>
+                )}</For>
+              </div>
+            </Show>
+          </Show>
+        </div>
+      )}
+    </Show>
+  )
+}

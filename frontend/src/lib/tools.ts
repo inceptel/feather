@@ -33,10 +33,25 @@ export function extractCommand(inp: Record<string, any>): string {
   return str(inp?.command) || str(inp?.cmd) || str(inp?.CommandLine) || str(inp?.raw) || ''
 }
 
-export function toolImagePath(rawName: string, inp: Record<string, any> = {}): string | null {
-  if (canonicalToolName(rawName) !== 'Image') return null
-  const p = extractFilePath(inp) || str(inp?.image_path) || str(inp?.file)
-  return p && (p.startsWith('/') || p.startsWith('~/')) ? p : null
+const IMAGE_FILE_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico|heic|heif)$/i
+
+export function isImageFilePath(raw: string): boolean {
+  if (typeof raw !== 'string') return false
+  const clean = raw.trim().split('?')[0].split('#')[0].replace(/:\d+(?::\d+)?$/, '')
+  return IMAGE_FILE_EXT_RE.test(clean)
+}
+
+export function toolImagePath(rawName: string, inp: Record<string, any> = {}, cwd?: string): string | null {
+  const canonical = canonicalToolName(rawName)
+  if (canonical !== 'Image' && canonical !== 'Read') return null
+  const raw = extractFilePath(inp) || (canonical === 'Image' ? (str(inp?.image_path) || str(inp?.file)) : '')
+  if (!raw) return null
+  if (canonical === 'Read' && !isImageFilePath(raw)) return null
+  if (raw.startsWith('/') || raw.startsWith('~/')) return raw
+  if (cwd && !/^[a-z][a-z\d+.-]*:/i.test(raw)) {
+    return `${cwd.replace(/\/$/, '')}/${raw.replace(/^\.\//, '')}`
+  }
+  return null
 }
 
 function escapeControl(s: string): string {
@@ -160,6 +175,11 @@ export function toolOutputDisplay(result: any): { text: string; exitCode?: numbe
       for (const part of c) {
         if (part?.type === 'image' && part?.source?.type === 'base64' && part.source.data) {
           images.push({ mediaType: part.source.media_type || 'image/png', data: part.source.data })
+        } else if (part?.type === 'image' && typeof part?.data === 'string' && part.data) {
+          images.push({ mediaType: part.mimeType || part.media_type || 'image/png', data: part.data })
+        } else if (part?.type === 'input_image' && typeof part?.image_url === 'string') {
+          const m = part.image_url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i)
+          if (m) images.push({ mediaType: m[1], data: m[2] })
         } else if (typeof part?.text === 'string') {
           texts.push(part.text)
         }
