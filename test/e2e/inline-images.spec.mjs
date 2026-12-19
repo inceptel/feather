@@ -214,6 +214,7 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
     assert.equal(await connBar.getAttribute('data-state'), 'offline')
     assert.match(await connBar.textContent(), /No internet connection/)
     if (process.env.SCREENSHOT_DIR) {
+      await page.waitForTimeout(220)
       await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'mobile-offline-bar.png') })
     }
     await ctx.setOffline(false)
