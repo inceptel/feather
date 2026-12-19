@@ -68,15 +68,37 @@ function parseArgs(raw) {
   try { return JSON.parse(raw) } catch { return { raw } }
 }
 
-function extractCwd(buf) {
+function extractSessionMeta(buf) {
   for (const line of buf.toString('utf8').split('\n')) {
     if (!line) continue
     try {
       const d = JSON.parse(line)
-      if ((d.type === 'session_meta' || d.type === 'turn_context') && d.payload?.cwd) return d.payload.cwd
+      if (d.type === 'session_meta' && d.payload) {
+        return {
+          cwd: d.payload.cwd || '',
+          source: d.payload.source ?? null,
+          originator: typeof d.payload.originator === 'string' ? d.payload.originator : '',
+          parentThreadId: d.payload.parent_thread_id || null,
+        }
+      }
+      if (d.type === 'turn_context' && d.payload?.cwd) {
+        return { cwd: d.payload.cwd, source: null, originator: '', parentThreadId: null }
+      }
     } catch {}
   }
-  return ''
+  return { cwd: '', source: null, originator: '', parentThreadId: null }
+}
+
+function extractCwd(buf) {
+  return extractSessionMeta(buf).cwd
+}
+
+function deriveSubcallRole(title) {
+  const t = String(title || '')
+  if (/\bastra\b/i.test(t)) return 'astra'
+  if (/\bcouncil\b/i.test(t)) return 'council'
+  if (/\breview(?:er)?\b/i.test(t)) return 'reviewer'
+  return 'codex'
 }
 
 function extractTitle(buf) {
@@ -277,9 +299,20 @@ export default {
   },
 
   extractMeta(buf) {
-    const cwd = extractCwd(buf)
+    const meta = extractSessionMeta(buf)
+    const cwd = meta.cwd
+    const title = extractTitle(buf)
     const str = buf.toString('utf8')
-    return { cwd, title: extractTitle(buf), isWorker: str.includes('AUTO_WORKER=TRUE') || /^\/home\/user\/(?:auto|autoweb)-/.test(cwd) }
+    const isInternalSubagent = Boolean(meta.parentThreadId) || Boolean(meta.source && typeof meta.source === 'object')
+    const isProgrammaticSubcall = meta.source === 'exec' || meta.source === 'vscode' || meta.originator === 'codex_exec'
+    const isWorker = str.includes('AUTO_WORKER=TRUE') || /^\/home\/user\/(?:auto|autoweb)-/.test(cwd) || isInternalSubagent
+    return {
+      cwd,
+      title,
+      isWorker,
+      isSubcall: !isWorker && isProgrammaticSubcall,
+      subcallRole: !isWorker && isProgrammaticSubcall ? deriveSubcallRole(title) : null,
+    }
   },
 
   discoverOnDisk(meta, config) {

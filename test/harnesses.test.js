@@ -165,3 +165,28 @@ test('ensureAgyInputReady clears a lingering trust dialog before paste and fails
     captureImpl: () => TRUST_SCREEN, acceptTrustImpl: () => {}, pauseImpl: fastPause,
   }), false)
 })
+
+test('codex extractMeta distinguishes interactive TUI chats from programmatic subcalls and internal subagents', () => {
+  const mk = (metaPayload, userText) => Buffer.from([
+    JSON.stringify({ type: 'session_meta', payload: metaPayload }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: userText }] } }),
+  ].join('\n'))
+
+  const tui = codex.extractMeta(mk({ cwd: '/home/user/projects/c1', source: 'cli', originator: 'codex-tui' }, 'Help me debug'))
+  assert.equal(tui.isWorker, false)
+  assert.equal(tui.isSubcall, false)
+
+  const astra = codex.extractMeta(mk({ cwd: '/home/user/projects/new-chat-483', source: 'vscode', originator: 'codex_cli_rs' }, 'You are **GPT-6.3-Astra**, Lead CAD Designer'))
+  assert.equal(astra.isWorker, false)
+  assert.equal(astra.isSubcall, true)
+  assert.equal(astra.subcallRole, 'astra')
+
+  const execCall = codex.extractMeta(mk({ cwd: '/home/user/projects/new-chat-539/sub', source: 'exec', originator: 'codex_exec' }, 'Summarize diff'))
+  assert.equal(execCall.isWorker, false)
+  assert.equal(execCall.isSubcall, true)
+  assert.equal(execCall.subcallRole, 'codex')
+
+  const guardian = codex.extractMeta(mk({ cwd: '/home/user/projects/c1', source: { subagent: { other: 'guardian' } }, originator: 'codex_cli_rs', parent_thread_id: '01a2-parent' }, 'The following is the Codex agent history'))
+  assert.equal(guardian.isWorker, true)
+  assert.equal(guardian.isSubcall, false)
+})

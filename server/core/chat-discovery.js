@@ -7,6 +7,56 @@ import { createSessionFactsCache } from './session-facts-cache.js'
 
 const ACTIVE_MS = 10 * 60 * 1000
 const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
+const MAX_NESTED_SUBCALLS = 3
+
+function attachSubcallsToParents(results, subcalls, homeDir) {
+  if (!subcalls.length) return
+  const norm = (p) => String(p || '').replace(/\/+$/, '')
+  const rootHome = norm(homeDir)
+  // Pick the most recently updated primary chat for each workspace cwd.
+  const parentByCwd = new Map()
+  const sortedPrimary = results
+    .filter(r => !r.isSidecarPeer && !r.automated && !r.archived && r.cwd)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  for (const r of sortedPrimary) {
+    const key = norm(r.cwd)
+    if (!key || key === '/' || key === rootHome || key === '/tmp') continue
+    if (!parentByCwd.has(key)) parentByCwd.set(key, r)
+  }
+  const findParent = (cwd) => {
+    let cur = norm(cwd)
+    while (cur && cur !== '/' && cur !== rootHome && cur !== '/tmp') {
+      const hit = parentByCwd.get(cur)
+      if (hit) return hit
+      const parent = cur.slice(0, cur.lastIndexOf('/'))
+      if (!parent || parent === cur) break
+      cur = parent
+    }
+    return null
+  }
+  const peersByParent = new Map()
+  for (const sc of subcalls) {
+    const parent = findParent(sc.cwd)
+    if (!parent) continue
+    results.push({ ...sc.session, isSidecarPeer: true })
+    const list = peersByParent.get(parent.id) || []
+    list.push({ sessionId: sc.session.id, role: sc.role || sc.session.agent, agent: sc.session.agent, updatedAt: sc.session.updatedAt })
+    peersByParent.set(parent.id, list)
+  }
+  for (const [parentId, list] of peersByParent.entries()) {
+    const parent = results.find(r => r.id === parentId)
+    if (!parent) continue
+    list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    const shown = list.slice(0, MAX_NESTED_SUBCALLS)
+    const counts = new Map()
+    const peers = shown.map(p => {
+      const n = (counts.get(p.role) || 0) + 1
+      counts.set(p.role, n)
+      return { sessionId: p.sessionId, role: n > 1 ? `${p.role} #${n}` : p.role, agent: p.agent }
+    })
+    parent.sidecars = [...(parent.sidecars || []), { id: `subcalls:${parentId}`, peers }]
+  }
+}
 
 export function createChatDiscovery({
   config,
@@ -83,6 +133,7 @@ export function createChatDiscovery({
     }
 
     const results = []
+    const subcalls = []
     const seen = new Set()
 
     for (const c of candidates) {
@@ -106,7 +157,7 @@ export function createChatDiscovery({
       const mergedEntry = entry || { cwd: facts.cwd }
       // Use real message activityMs (not raw mtimeMs) so idle permission/system lines don't bump sort order.
       const updatedMs = Math.max(facts.activityMs || 0, Date.parse(entry?.updatedAt || '') || 0) || c.mtimeMs
-      results.push({
+      const sessionObj = {
         id: c.id,
         agent: c.agent,
         title: entry?.title || facts.title || c.id.slice(0, 8),
@@ -121,7 +172,13 @@ export function createChatDiscovery({
         archived: isArchived,
         sidecars: nestedSidecars.get(c.id) || [],
         match: matches.get(c.id) || null,
-      })
+      }
+      const isProgrammaticSubcall = !entry?.ownedByV3 && Boolean(facts.isSubcall)
+      if (isProgrammaticSubcall && !idFilter && !qLc) {
+        subcalls.push({ cwd: sessionObj.cwd, role: facts.subcallRole || c.agent, session: sessionObj })
+        continue
+      }
+      results.push(sessionObj)
       if (!qLc && !idFilter && !includeArchived && results.length >= limit * 2) break
     }
 
@@ -152,6 +209,7 @@ export function createChatDiscovery({
       })
     }
 
+    attachSubcallsToParents(results, subcalls, config.home)
     results.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     return limit > 0 ? results.slice(0, limit) : results
   }
