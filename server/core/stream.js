@@ -331,7 +331,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     const join = () => {
       if (closed || res.destroyed) return
       clients.add(res)
-      hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 15_000)
+      hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', clients)) clearInterval(hb) }, 10_000)
       hb.unref?.()
     }
     if (hasCursor && lastId >= 0 && fpath && adapter) {
@@ -345,7 +345,7 @@ export function createStreamHub({ resolveAdapter, resolvePath, onMessage = () =>
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     globalClients.add(res)
     writeSse(res, 'event: connected\ndata: {}\n\n', globalClients)
-    const hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', globalClients)) clearInterval(hb) }, 15_000)
+    const hb = setInterval(() => { if (!writeSse(res, 'event: heartbeat\ndata: {}\n\n', globalClients)) clearInterval(hb) }, 10_000)
     hb.unref?.()
     res.on('close', () => { clearInterval(hb); globalClients.delete(res) })
   }

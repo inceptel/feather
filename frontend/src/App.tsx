@@ -9,9 +9,11 @@ import { checkStaleBuildVersion, hashForRoute, routeFromHash, updateFavicon } fr
 import { SIDEBAR_COLLAPSED_KEY, readBoolPref, writeBoolPref } from './lib/sidebarPrefs'
 import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
+import { attachBrowserNetworkListeners, createNetworkMonitor, type NetworkPhase } from './lib/networkStatus'
 import { createTypeAhead, isEditableFocused } from './lib/typeAhead'
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
+import { ConnectionBar } from './components/ConnectionBar'
 import { MessageView } from './components/MessageView'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
@@ -50,9 +52,11 @@ export default function App() {
   const [menuOpen, setMenuOpen] = createSignal(false)
   const [promptsOnly, setPromptsOnly] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
+  const [netPhase, setNetPhase] = createSignal<NetworkPhase>(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online')
 
   let dragDepth = 0
   let searchAbort: AbortController | null = null
+  let globalEvents: EventSource | null = null
   const typeAhead = createTypeAhead()
   let composerApi: { focus: () => void; typeChar: (ch: string) => void; addFiles: (files: FileList | File[]) => void; isExpanded: () => boolean; collapse: () => void } | null = null
 
@@ -83,11 +87,46 @@ export default function App() {
     }
   }
 
+  function openGlobalEvents() {
+    if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
+    const es = new EventSource(apiUrl('/api/events'))
+    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.actionCount ?? r.unread)).catch(() => {}) })
+    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
+    es.addEventListener('sessions_changed', () => void refreshSessions())
+    es.onerror = () => {
+      if (es === globalEvents && typeof navigator !== 'undefined' && navigator.onLine === false) net.handleOffline()
+    }
+    globalEvents = es
+  }
+
+  const net = createNetworkMonitor({
+    probe: async (signal) => {
+      try {
+        const res = await fetch(apiUrl('/api/health'), { cache: 'no-store', signal })
+        return res.ok
+      } catch { return false }
+    },
+    onPhaseChange: (next) => {
+      setNetPhase(next)
+      if (next === 'offline') chat.pauseStream()
+    },
+    onReconnectNeeded: () => {
+      openGlobalEvents()
+      chat.reconnectNow()
+    },
+    onRecovered: () => {
+      void refreshSessions()
+      void checkBuildVersion()
+      setInboxTick(t => t + 1)
+    },
+  })
+
   const chat = createChatSession({
     currentChatId,
     onFrontUpdated: () => setFrontTick(t => t + 1),
     onSessionsChanged: () => void refreshSessions(),
     onResetMenu: () => setMenuOpen(false),
+    onStreamStatus: st => st === 'connected' ? net.reportStreamConnected() : net.reportStreamDisconnected(),
   })
 
   const checkBuildVersion = () => checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
@@ -132,8 +171,8 @@ export default function App() {
     const ric = (window as any).requestIdleCallback
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
-    const onVis = () => { if (!document.hidden) { void refreshSessions(); void checkBuildVersion() } }
-    const onOnline = () => { void refreshSessions(); void checkBuildVersion() }
+    const onVis = () => { if (!document.hidden && navigator.onLine !== false) { void refreshSessions(); void checkBuildVersion() } }
+    const detachNet = attachBrowserNetworkListeners(net)
     const onGlobalKey = (e: KeyboardEvent) => {
       if (modalSpec() || preview() || bugReporter.draft()) return
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
@@ -175,24 +214,22 @@ export default function App() {
     }
 
     document.addEventListener('visibilitychange', onVis)
-    window.addEventListener('online', onOnline)
     window.addEventListener('keydown', onGlobalKey)
     window.addEventListener('touchstart', onTouchStart, { passive: true })
     window.addEventListener('touchend', onTouchEnd, { passive: true })
 
-    const pollSessions = setInterval(() => { if (!document.hidden) void refreshSessions() }, 15_000)
-    const pollHealth = setInterval(() => { if (!document.hidden) void checkBuildVersion() }, 60_000)
+    const pollSessions = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refreshSessions() }, 15_000)
+    const pollHealth = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void checkBuildVersion() }, 60_000)
 
-    const es = new EventSource(apiUrl('/api/events'))
-    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.actionCount ?? r.unread)).catch(() => {}) })
-    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
-    es.addEventListener('sessions_changed', () => void refreshSessions())
+    openGlobalEvents()
 
     onCleanup(() => {
+      detachNet()
       window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis)
-      window.removeEventListener('online', onOnline); window.removeEventListener('keydown', onGlobalKey)
+      window.removeEventListener('keydown', onGlobalKey)
       window.removeEventListener('touchstart', onTouchStart); window.removeEventListener('touchend', onTouchEnd)
-      clearInterval(pollSessions); clearInterval(pollHealth); es.close()
+      clearInterval(pollSessions); clearInterval(pollHealth)
+      if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
     })
   })
 
@@ -324,9 +361,14 @@ export default function App() {
           }}
         />
 
+        <ConnectionBar
+          phase={netPhase()}
+          daylight={route().kind === 'inbox'}
+          onRetry={() => net.retryNow()}
+        />
+
         <ChatStatusBanners
-          visible={route().kind === 'chat'}
-          reconnecting={chat.streamStatus() === 'reconnecting'}
+          visible={route().kind === 'chat' && netPhase() !== 'offline' && netPhase() !== 'reconnecting'}
           loadError={chat.loadError()}
           showingCached={chat.showingCached()}
           onRetry={chat.retry}

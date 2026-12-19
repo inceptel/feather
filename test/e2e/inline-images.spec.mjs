@@ -206,6 +206,23 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
       await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'mobile-gallery.png') })
     }
 
+    // Verify native-iOS connectivity bar on WiFi drop -> instant offline -> back online -> auto-dismiss
+    const ctx = page.context()
+    await ctx.setOffline(true)
+    const connBar = page.locator('[data-testid="connection-bar"]')
+    await connBar.waitFor({ state: 'visible', timeout: 2000 })
+    assert.equal(await connBar.getAttribute('data-state'), 'offline')
+    assert.match(await connBar.textContent(), /No internet connection/)
+    if (process.env.SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'mobile-offline-bar.png') })
+    }
+    await ctx.setOffline(false)
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="connection-bar"]')
+      return !el || el.getAttribute('data-state') === 'recovered'
+    }, { timeout: 3000 })
+    await page.waitForFunction(() => !document.querySelector('[data-testid="connection-bar"]'), { timeout: 4000 })
+
     assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join('; ')}`)
   } finally {
     await browser?.close()

@@ -7,23 +7,17 @@ import { KeyboardBumpControl } from './KeyboardBumpControl'
 
 export function ChatStatusBanners(props: {
   visible: boolean
-  reconnecting: boolean
   loadError: string | null
   showingCached: boolean
   onRetry: () => void
 }) {
   return (
-    <>
-      <Show when={props.visible && props.reconnecting}>
-        <div class="reconnect-banner">Reconnecting to chat stream…</div>
-      </Show>
-      <Show when={props.visible && props.loadError}>
-        <div class="load-error-banner" role="alert">
-          <span>{props.showingCached ? `Offline — showing cached messages (${props.loadError})` : props.loadError}</span>
-          <button class="btn" onClick={props.onRetry}>Retry</button>
-        </div>
-      </Show>
-    </>
+    <Show when={props.visible && props.loadError}>
+      <div class="load-error-banner" role="alert">
+        <span>{props.showingCached ? `Offline — showing cached messages (${props.loadError})` : props.loadError}</span>
+        <button class="btn" onClick={props.onRetry}>Retry</button>
+      </div>
+    </Show>
   )
 }
 

@@ -13,18 +13,19 @@ export interface SessionStreamCallbacks {
   onReconnected?: () => void
 }
 
-const HEARTBEAT_WATCHDOG_MS = 40_000
-const MAX_BACKOFF_MS = 15_000
+const HEARTBEAT_WATCHDOG_MS = 22_000
+const MAX_BACKOFF_MS = 5_000
 
 // Resilient SSE subscriber:
-// - 40s heartbeat watchdog detects silently dead mobile TCP sockets
-// - Exponential backoff reconnect tracking the latest byte cursor
+// - 22s heartbeat watchdog detects silently dead mobile TCP sockets
+// - Fast exponential backoff (300ms -> 5s cap) tracking the latest byte cursor
+// - reconnectNow() cancels any backoff timer and reconnects immediately on WiFi return / iOS wake
 // - Generation guard prevents stale sockets from leaking events after close
 export function subscribeSessionStream(
   sessionId: string,
   initialCursor: number | null,
   cb: SessionStreamCallbacks,
-): { close: () => void; setCursor: (cursor: number) => void } {
+): { close: () => void; setCursor: (cursor: number) => void; reconnectNow: () => void; pause: () => void } {
   let closed = false
   let es: EventSource | null = null
   let watchdog: ReturnType<typeof setTimeout> | null = null
@@ -57,7 +58,8 @@ export function subscribeSessionStream(
     closeSocket()
     clearTimers()
     cb.onStatus?.('reconnecting')
-    const delay = Math.min(MAX_BACKOFF_MS, 500 * (2 ** Math.min(attempt, 5))) + Math.floor(Math.random() * 250)
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const delay = Math.min(MAX_BACKOFF_MS, 300 * (2 ** Math.min(attempt, 4))) + Math.floor(Math.random() * 150)
     attempt++
     retryTimer = setTimeout(() => {
       retryTimer = null
@@ -144,6 +146,20 @@ export function subscribeSessionStream(
   return {
     setCursor(next: number) {
       if (Number.isFinite(next) && next >= 0) cursor = cursor === null ? next : Math.max(cursor, next)
+    },
+    reconnectNow() {
+      if (closed) return
+      attempt = 0
+      clearTimers()
+      closeSocket()
+      connect()
+    },
+    pause() {
+      if (closed) return
+      gen++
+      clearTimers()
+      closeSocket()
+      cb.onStatus?.('reconnecting')
     },
     close() {
       closed = true

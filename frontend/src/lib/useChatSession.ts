@@ -19,6 +19,7 @@ export function createChatSession(opts: {
   onFrontUpdated: () => void
   onSessionsChanged: () => void
   onResetMenu?: () => void
+  onStreamStatus?: (status: StreamStatus) => void
 }) {
   const [messages, setMessages] = createSignal<ChatMessage[]>([])
   const [hasMore, setHasMore] = createSignal(false)
@@ -35,6 +36,8 @@ export function createChatSession(opts: {
   let selectionGen = 0
   let liveArrivals = 0
   let retryActiveChat: ((force?: boolean) => void) | null = null
+  let reconnectActiveStream: (() => void) | null = null
+  let pauseActiveStream: (() => void) | null = null
   let triggerStaleCheck: (() => void) | null = null
   const pendingByChat = new Map<string, ChatMessage[]>()
 
@@ -64,6 +67,8 @@ export function createChatSession(opts: {
     const myGen = ++selectionGen
     liveArrivals = 0
     retryActiveChat = null
+    reconnectActiveStream = null
+    pauseActiveStream = null
     triggerStaleCheck = null
     opts.onResetMenu?.()
     if (!id) {
@@ -262,6 +267,7 @@ export function createChatSession(opts: {
       onStatus: st => {
         if (myGen !== selectionGen) return
         setStreamStatus(st)
+        opts.onStreamStatus?.(st)
         if (st === 'connected' && (!snapshotReady || untrack(loadError) || untrack(showingCached))) {
           void loadSnapshot(false)
         }
@@ -274,22 +280,17 @@ export function createChatSession(opts: {
     })
 
     retryActiveChat = (force = true) => { void loadSnapshot(force) }
+    reconnectActiveStream = () => { sub.reconnectNow(); void loadSnapshot(false) }
+    pauseActiveStream = () => { sub.pause() }
     void loadSnapshot(true)
-
-    const onRecover = () => {
-      if (myGen !== selectionGen || document.hidden) return
-      if (!snapshotReady || untrack(loadError) || untrack(showingCached)) void loadSnapshot(false)
-    }
-    window.addEventListener('online', onRecover)
-    document.addEventListener('visibilitychange', onRecover)
 
     onCleanup(() => {
       clearStaleTimer()
       triggerStaleCheck = null
+      reconnectActiveStream = null
+      pauseActiveStream = null
       snapshotAbort?.abort()
       sub.close()
-      window.removeEventListener('online', onRecover)
-      document.removeEventListener('visibilitychange', onRecover)
     })
   })
 
@@ -366,8 +367,16 @@ export function createChatSession(opts: {
     retryActiveChat?.(true)
   }
 
+  function reconnectNow() {
+    reconnectActiveStream?.()
+  }
+
+  function pauseStream() {
+    pauseActiveStream?.()
+  }
+
   return {
     messages, hasMore, loading, loadingMore, loadError, showingCached, liveStream, working, activeIntent, streamStatus,
-    handleSend, handleLoadMore, clearWorking, retry,
+    handleSend, handleLoadMore, clearWorking, retry, reconnectNow, pauseStream,
   }
 }
