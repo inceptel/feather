@@ -13,6 +13,7 @@ export function ImageGallery(props: {
   const [index, setIndex] = createSignal(0)
   const [failedSrcs, setFailedSrcs] = createSignal<Set<string>>(new Set())
   const [fallbackUsed, setFallbackUsed] = createSignal<Set<string>>(new Set())
+  let thumbsRef: HTMLDivElement | undefined
   let thumbRefs: Array<HTMLButtonElement | undefined> = []
   let touchStart: { x: number; y: number } | null = null
 
@@ -34,12 +35,19 @@ export function ImageGallery(props: {
   const active = createMemo(() => validImages()[activeIndex()])
   const isCarousel = createMemo(() => validImages().length > 1)
 
-  createEffect(() => {
-    const i = activeIndex()
-    if (isCarousel() && !localCollapsed()) {
-      thumbRefs[i]?.scrollIntoView?.({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
-    }
-  })
+  // Scroll only the horizontal thumbnail strip itself — never call scrollIntoView(),
+  // which hijacks the ancestor chat scroll container whenever messages update.
+  function scrollThumbIntoStrip(i: number) {
+    const strip = thumbsRef
+    const btn = thumbRefs[i]
+    if (!strip || !btn) return
+    const left = btn.offsetLeft
+    const right = left + btn.offsetWidth
+    const viewLeft = strip.scrollLeft
+    const viewRight = viewLeft + strip.clientWidth
+    if (left < viewLeft) strip.scrollTo({ left: Math.max(0, left - 6), behavior: 'smooth' })
+    else if (right > viewRight) strip.scrollTo({ left: right - strip.clientWidth + 6, behavior: 'smooth' })
+  }
 
   function resolvedSrc(item: InlineImageItem): string {
     return item.fallbackSrc && fallbackUsed().has(item.src) ? item.fallbackSrc : item.src
@@ -68,10 +76,15 @@ export function ImageGallery(props: {
     props.onToggleCollapsed?.(next)
   }
 
+  function selectSlide(nextIndex: number) {
+    setIndex(nextIndex)
+    queueMicrotask(() => scrollThumbIntoStrip(nextIndex))
+  }
+
   function step(delta: number) {
     const len = validImages().length
     if (len < 2) return
-    setIndex(i => (i + delta + len) % len)
+    selectSlide((activeIndex() + delta + len) % len)
   }
 
   function openFullscreen(atIndex?: number) {
@@ -216,7 +229,7 @@ export function ImageGallery(props: {
                       <div class="img-gal-caption" title={cur().localPath || cur().label}>
                         {cur().label}
                       </div>
-                      <div class="img-gal-thumbs" role="tablist" aria-label="Image slides">
+                      <div ref={thumbsRef} class="img-gal-thumbs" role="tablist" aria-label="Image slides">
                         <For each={validImages()}>{(img, i) => (
                           <button
                             ref={(el) => { thumbRefs[i()] = el }}
@@ -225,7 +238,7 @@ export function ImageGallery(props: {
                             aria-selected={i() === activeIndex()}
                             aria-label={`View image ${i() + 1}: ${img.label}`}
                             class={`img-gal-thumb ${i() === activeIndex() ? 'active' : ''}`}
-                            onClick={() => setIndex(i())}
+                            onClick={() => selectSlide(i())}
                           >
                             <img
                               src={resolvedSrc(img)}
