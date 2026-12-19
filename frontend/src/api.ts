@@ -19,7 +19,7 @@ export interface AutopilotState {
 
 export interface NestedSidecar {
   id: string
-  peers: Array<{ sessionId: string; role: string; agent?: string }>
+  peers: Array<{ sessionId: string; role: string; agent?: string; title?: string; updatedAt?: string; ephemeral?: boolean }>
 }
 
 export interface SessionItem {

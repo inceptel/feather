@@ -123,8 +123,9 @@ export function Sidebar(props: {
 
   function renderChatRow(s: SessionItem) {
     const isActiveRoute = () => props.route.kind === 'chat' && props.route.id === s.id
+    const sidecarCount = () => (s.sidecars || []).reduce((sum, g) => sum + (g.peers?.length || 0), 0)
     return (
-      <div>
+      <div class={`chat-row-shell ${isActiveRoute() ? 'active' : ''}`}>
         <button
           class={`chat-row ${isActiveRoute() ? 'active' : ''}`}
           onClick={() => openChat(s)}
@@ -149,6 +150,30 @@ export function Sidebar(props: {
             </Show>
             <Show when={s.hasFrontPage}><span title="Has Front Page" style={{ 'font-size': '11px' }}>▤</span></Show>
             <Show when={s.autopilot?.enabled}><span class="badge" style={{ background: 'rgba(240,180,76,0.2)', color: 'var(--warn)' }}>auto</span></Show>
+            <Show when={sidecarCount() > 0}>
+              <span
+                role="button"
+                tabIndex={0}
+                class="sidebar-sidecar-badge"
+                data-testid="sidebar-sidecar-count"
+                title={`${sidecarCount()} ${sidecarCount() === 1 ? 'sidecar' : 'sidecars'} — open Sidecar tab`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' })
+                  props.onClose()
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' })
+                    props.onClose()
+                  }
+                }}
+              >
+                🛰 {sidecarCount()}
+              </span>
+            </Show>
             <span class={`badge badge-${s.agent}`}>{s.agent}</span>
             <span class="chat-row-time">{relTime(s.updatedAt)}</span>
           </div>
@@ -158,31 +183,6 @@ export function Sidebar(props: {
             </div>
           )}</Show>
         </button>
-
-        <Show when={(s.sidecars?.length || 0) > 0}>
-          <div class="nested-sidecars">
-            <For each={s.sidecars}>{(g) => (
-              <div class="nested-sidecar-row">
-                <button
-                  class="nested-sidecar-link"
-                  onClick={() => { props.onNavigate({ kind: 'chat', id: s.id, tab: 'sidecar' }); props.onClose() }}
-                  title="Open Sidecar thread"
-                >
-                  ↳ 🛰️
-                </button>
-                <For each={g.peers}>{(p) => (
-                  <button
-                    class="nested-peer-chip"
-                    onClick={() => { props.onNavigate({ kind: 'chat', id: p.sessionId, tab: 'chat' }); props.onClose() }}
-                    title={`Open ${p.role} chat`}
-                  >
-                    {p.role}
-                  </button>
-                )}</For>
-              </div>
-            )}</For>
-          </div>
-        </Show>
       </div>
     )
   }

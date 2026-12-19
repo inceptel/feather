@@ -338,7 +338,12 @@ export default function App() {
             <button class={`pill ${currentTab() === 'page' ? 'active' : ''}`} onClick={() => setChatTab('page')}>
               {currentSession()?.hasFrontPage ? 'Page' : 'Links'}
             </button>
-            <button class={`pill ${currentTab() === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>Sidecar</button>
+            <button class={`pill ${currentTab() === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>
+              Sidecar
+              <Show when={(currentSession()?.sidecars || []).reduce((n, g) => n + (g.peers?.length || 0), 0) > 0}>
+                <span class="pill-count">{(currentSession()?.sidecars || []).reduce((n, g) => n + (g.peers?.length || 0), 0)}</span>
+              </Show>
+            </button>
             <button class={`pill ${currentTab() === 'diff' ? 'active' : ''}`} onClick={() => setChatTab('diff')}>Diff</button>
             <button class={`pill ${currentTab() === 'terminal' ? 'active' : ''}`} onClick={() => setChatTab('terminal')}>Terminal</button>
             <Show when={currentSession()?.cwd}>
@@ -403,7 +408,14 @@ export default function App() {
               <FrontPageTab sessionId={id()} refreshTick={frontTick()} onOpenFile={p => setPreview({ path: p })} confirm={askConfirm} />
             </Show>
             <Show when={currentTab() === 'sidecar'}>
-              <SidecarTab sessionId={id()} cwd={currentSession()?.cwd || ''} agents={agents()} onOpenChat={cid => navigate({ kind: 'chat', id: cid, tab: 'chat' })} confirm={askConfirm} />
+              <SidecarTab
+                sessionId={id()}
+                cwd={currentSession()?.cwd || ''}
+                agents={agents()}
+                nestedSidecars={currentSession()?.sidecars || []}
+                onOpenChat={cid => navigate({ kind: 'chat', id: cid, tab: 'chat' })}
+                confirm={askConfirm}
+              />
             </Show>
             <Show when={currentTab() === 'diff'}>
               <DiffTab sessionId={id()} />

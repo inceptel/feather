@@ -7,7 +7,6 @@ import { createSessionFactsCache } from './session-facts-cache.js'
 
 const ACTIVE_MS = 10 * 60 * 1000
 const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
-const MAX_NESTED_SUBCALLS = 3
 
 function attachSubcallsToParents(results, subcalls, homeDir) {
   if (!subcalls.length) return
@@ -40,19 +39,32 @@ function attachSubcallsToParents(results, subcalls, homeDir) {
     if (!parent) continue
     results.push({ ...sc.session, isSidecarPeer: true })
     const list = peersByParent.get(parent.id) || []
-    list.push({ sessionId: sc.session.id, role: sc.role || sc.session.agent, agent: sc.session.agent, updatedAt: sc.session.updatedAt })
+    list.push({
+      sessionId: sc.session.id,
+      role: sc.role || sc.session.agent,
+      agent: sc.session.agent,
+      title: sc.session.title,
+      updatedAt: sc.session.updatedAt,
+      ephemeral: true,
+    })
     peersByParent.set(parent.id, list)
   }
   for (const [parentId, list] of peersByParent.entries()) {
     const parent = results.find(r => r.id === parentId)
     if (!parent) continue
     list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    const shown = list.slice(0, MAX_NESTED_SUBCALLS)
     const counts = new Map()
-    const peers = shown.map(p => {
+    const peers = list.map(p => {
       const n = (counts.get(p.role) || 0) + 1
       counts.set(p.role, n)
-      return { sessionId: p.sessionId, role: n > 1 ? `${p.role} #${n}` : p.role, agent: p.agent }
+      return {
+        sessionId: p.sessionId,
+        role: n > 1 ? `${p.role} #${n}` : p.role,
+        agent: p.agent,
+        title: p.title,
+        updatedAt: p.updatedAt,
+        ephemeral: true,
+      }
     })
     parent.sidecars = [...(parent.sidecars || []), { id: `subcalls:${parentId}`, peers }]
   }

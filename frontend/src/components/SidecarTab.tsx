@@ -1,11 +1,22 @@
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
-import { addSidecarPeer, createSidecar, deleteSidecar, fetchSidecar, fetchSidecars, postSidecar, removeSidecarPeer, type AgentInfo, type SidecarGroup, type SidecarMessage } from '../api'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
+import { addSidecarPeer, createSidecar, deleteSidecar, fetchSidecar, fetchSidecars, postSidecar, removeSidecarPeer, type AgentInfo, type NestedSidecar, type SidecarGroup, type SidecarMessage } from '../api'
 import { apiUrl } from '../lib/path'
+
+function shortTime(iso?: string): string {
+  if (!iso) return ''
+  const m = Math.floor((Date.now() - Date.parse(iso)) / 60_000)
+  if (!Number.isFinite(m) || m < 1) return 'now'
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h`
+  return `${Math.floor(h / 24)}d`
+}
 
 export function SidecarTab(props: {
   sessionId: string
   cwd: string
   agents: AgentInfo[]
+  nestedSidecars?: NestedSidecar[]
   onOpenChat: (id: string) => void
   confirm: (title: string, msg?: string) => Promise<boolean>
 }) {
@@ -17,12 +28,29 @@ export function SidecarTab(props: {
   const [task, setTask] = createSignal('')
   const [toRole, setToRole] = createSignal('all')
   const [msgText, setMsgText] = createSignal('')
+  const [subcallFilter, setSubcallFilter] = createSignal('')
   const [error, setError] = createSignal('')
 
   let groupLoadGen = 0
   let threadLoadGen = 0
   const myGroups = () => groups().filter(g => g.members.some(m => m.sessionId === props.sessionId))
   const currentGroup = () => myGroups().find(g => g.id === activeId()) || myGroups()[0] || null
+  const ephemeralPeers = createMemo(() => {
+    const out: NestedSidecar['peers'] = []
+    for (const g of props.nestedSidecars || []) {
+      for (const p of g.peers || []) {
+        if (p.ephemeral || g.id.startsWith('subcalls:')) out.push(p)
+      }
+    }
+    return out
+  })
+  const filteredSubcalls = createMemo(() => {
+    const q = subcallFilter().trim().toLowerCase()
+    if (!q) return ephemeralPeers()
+    return ephemeralPeers().filter(p =>
+      `${p.role} ${p.agent || ''} ${p.title || ''}`.toLowerCase().includes(q),
+    )
+  })
 
   async function loadGroups(sid = props.sessionId) {
     const myGen = ++groupLoadGen
@@ -117,6 +145,20 @@ export function SidecarTab(props: {
           </div>
         </div>
 
+        <Show when={myGroups().length > 1}>
+          <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap' }}>
+            <For each={myGroups()}>{(grp, idx) => (
+              <button
+                type="button"
+                class={`pill ${currentGroup()?.id === grp.id ? 'active' : ''}`}
+                onClick={() => setActiveId(grp.id)}
+              >
+                Group #{idx() + 1} · {grp.members.filter(m => m.spawned).map(m => m.role).join(', ') || grp.status}
+              </button>
+            )}</For>
+          </div>
+        </Show>
+
         <Show when={currentGroup()}>{(g) => (
           <div class="card">
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
@@ -168,6 +210,33 @@ export function SidecarTab(props: {
             </Show>
           </div>
         )}</Show>
+
+        <Show when={ephemeralPeers().length > 0}>
+          <div class="card" data-testid="ephemeral-subcalls-card">
+            <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
+              <strong style={{ flex: '1' }}>Ephemeral sub-calls ({ephemeralPeers().length})</strong>
+              <Show when={ephemeralPeers().length > 5}>
+                <input
+                  class="search-input"
+                  style={{ width: '200px', 'min-height': '36px', padding: '4px 10px' }}
+                  placeholder="Filter sub-calls…"
+                  value={subcallFilter()}
+                  onInput={e => setSubcallFilter(e.currentTarget.value)}
+                />
+              </Show>
+            </div>
+            <div class="subcall-list">
+              <For each={filteredSubcalls()} fallback={<div class="muted" style={{ 'font-size': '12.5px' }}>No matching sub-calls.</div>}>{(p) => (
+                <button type="button" class="subcall-row" onClick={() => props.onOpenChat(p.sessionId)}>
+                  <span class="subcall-role">{p.role}</span>
+                  <Show when={p.agent}><span class={`badge badge-${p.agent}`}>{p.agent}</span></Show>
+                  <span class="subcall-title">{p.title || p.sessionId.slice(0, 8)}</span>
+                  <span class="chat-row-time">{shortTime(p.updatedAt)}</span>
+                </button>
+              )}</For>
+            </div>
+          </div>
+        </Show>
       </div>
     </div>
   )
