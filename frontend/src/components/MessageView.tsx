@@ -6,7 +6,7 @@ import type { InlineImageItem } from '../lib/mediaExtract'
 import { fileKind, pageUrl } from '../lib/path'
 import { ActivityGroup } from './ActivityGroup'
 import { Lightbox } from './Lightbox'
-import { MessageBubble, imagesForMessage, plainMessageText } from './MessageBubble'
+import { MessageBubble, imagesForMessage, isAgentNoticeMessage, plainMessageText } from './MessageBubble'
 
 function isTraceOnlyMessage(msg: ChatMessage): boolean {
   if (msg.role !== 'assistant') return false
@@ -32,6 +32,8 @@ export function MessageView(props: {
   liveStreamText?: string
   working?: boolean
   activeToolIntent?: string | null
+  promptsOnly?: boolean
+  onExitPromptsOnly?: () => void
 }) {
   const [lightbox, setLightbox] = createSignal<{ images: InlineImageItem[]; index: number } | null>(null)
   const [pdfModal, setPdfModal] = createSignal<{ src: string; name: string } | null>(null)
@@ -42,9 +44,13 @@ export function MessageView(props: {
   const openActivity = new Map<string, boolean>()
   const collapsedGalleries = new Map<string, boolean>()
   let scrollRef: HTMLDivElement | undefined
+  let columnRef: HTMLDivElement | undefined
   let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
   let lastCount = 0
+  let pinned = true
+  let lastScrollTop = 0
+  let programmaticScrollUntil = 0
 
   function openLightbox(images: InlineImageItem[], index = 0) {
     if (!images.length) return
@@ -88,19 +94,56 @@ export function MessageView(props: {
     return items
   })
 
+  const visibleTimeline = createMemo<TimelineItem[]>(() => {
+    if (!props.promptsOnly) return timeline()
+    return timeline().filter(
+      item => item.kind === 'message' && item.msg.role === 'user' && !isAgentNoticeMessage(item.msg),
+    )
+  })
+
   function scrollToBottom(smooth = false) {
     if (!scrollRef) return
-    scrollRef.scrollTo({ top: scrollRef.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    pinned = true
     setNearBottom(true)
     setUnseen(0)
+    programmaticScrollUntil = performance.now() + (smooth ? 420 : 100)
+    if (smooth) scrollRef.scrollTo({ top: scrollRef.scrollHeight, behavior: 'smooth' })
+    else scrollRef.scrollTop = scrollRef.scrollHeight
+    lastScrollTop = scrollRef.scrollTop
+  }
+
+  function jumpToMessage(uuid: string) {
+    pinned = false
+    setNearBottom(false)
+    props.onExitPromptsOnly?.()
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = scrollRef?.querySelector(`[data-msg-uuid="${CSS.escape(uuid)}"]`) as HTMLElement | null
+        if (!el) return
+        programmaticScrollUntil = performance.now() + 450
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        el.classList.remove('msg-jump-hl')
+        void el.offsetWidth
+        el.classList.add('msg-jump-hl')
+      })
+    })
   }
 
   function handleScroll() {
     if (!scrollRef) return
-    const dist = scrollRef.scrollHeight - scrollRef.scrollTop - scrollRef.clientHeight
-    const close = dist < 140
-    setNearBottom(close)
-    if (close) setUnseen(0)
+    const top = scrollRef.scrollTop
+    const dist = scrollRef.scrollHeight - top - scrollRef.clientHeight
+    if (dist < 180) {
+      pinned = true
+      setNearBottom(true)
+      setUnseen(0)
+    } else if (performance.now() > programmaticScrollUntil) {
+      if (top < lastScrollTop - 4 || !pinned) {
+        pinned = false
+        setNearBottom(false)
+      }
+    }
+    lastScrollTop = top
   }
 
   function closeTableModal() {
@@ -117,7 +160,17 @@ export function MessageView(props: {
       }
     }
     window.addEventListener('keydown', onKey)
-    onCleanup(() => window.removeEventListener('keydown', onKey))
+    let ro: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined' && columnRef) {
+      ro = new ResizeObserver(() => {
+        if (pinned && !props.promptsOnly) scrollToBottom(false)
+      })
+      ro.observe(columnRef)
+    }
+    onCleanup(() => {
+      window.removeEventListener('keydown', onKey)
+      ro?.disconnect()
+    })
   })
 
   createEffect(() => {
@@ -126,7 +179,7 @@ export function MessageView(props: {
 
   createEffect(() => {
     const sid = props.sessionId, list = props.messages, count = list.length, streamLen = (props.liveStreamText || '').length
-    const cwd = props.cwd
+    const cwd = props.cwd, onlyPrompts = Boolean(props.promptsOnly)
     queueMicrotask(() => {
       if (scrollRef) {
         enhanceMarkdownDom(
@@ -140,14 +193,14 @@ export function MessageView(props: {
         lastCount = count
         openActivity.clear()
         collapsedGalleries.clear()
-        setNearBottom(true)
-        setUnseen(0)
         scrollToBottom(false)
         return
       }
       const delta = count - lastCount
       lastCount = count
-      if (nearBottom()) scrollToBottom(false)
+      const newest = delta > 0 ? list[count - 1] : null
+      const userSentNew = Boolean(newest && newest.role === 'user' && !isAgentNoticeMessage(newest))
+      if (userSentNew || (pinned && !onlyPrompts)) scrollToBottom(false)
       else if (delta > 0 || streamLen > 0) { if (delta > 0) setUnseen(u => u + delta) }
     })
   })
@@ -216,17 +269,25 @@ export function MessageView(props: {
 
   return (
     <div class="msg-wrap">
+      <Show when={props.promptsOnly}>
+        <div class="prompts-only-bar" data-testid="prompts-only-bar">
+          <span>💬 Prompts only · {visibleTimeline().length} {visibleTimeline().length === 1 ? 'prompt' : 'prompts'}</span>
+          <button type="button" class="btn prompts-only-exit" onClick={() => props.onExitPromptsOnly?.()}>
+            Show all
+          </button>
+        </div>
+      </Show>
       <div class="scroll-body" ref={scrollRef} onScroll={handleScroll}>
-        <div class="chat-column" onClick={handleClick}>
+        <div class="chat-column" ref={columnRef} onClick={handleClick}>
           <Show when={props.hasMore}>
             <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore} onClick={props.onLoadMore}>
               {props.loadingMore ? 'Loading…' : 'Load earlier messages'}
             </button>
           </Show>
 
-          <For each={timeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : 'Send a message to start the conversation.'}</div>}>{(item, idx) => {
+          <For each={visibleTimeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : props.promptsOnly ? 'No prompts in this conversation yet.' : 'Send a message to start the conversation.'}</div>}>{(item, idx) => {
             if (item.kind === 'activity') {
-              const nextItem = () => timeline()[idx() + 1]
+              const nextItem = () => visibleTimeline()[idx() + 1]
               const exclude = createMemo(() => {
                 const n = nextItem()
                 return n && n.kind === 'message' && n.msg.role === 'assistant'
@@ -262,17 +323,19 @@ export function MessageView(props: {
                 onOpenLightbox={openLightbox}
                 onPdf={(src, name) => setPdfModal({ src, name })}
                 onOpenFile={openResolvedPath}
+                promptsOnly={props.promptsOnly}
+                onViewReply={props.promptsOnly ? () => jumpToMessage(msg.uuid) : undefined}
               />
             )
           }}</For>
 
-          <Show when={props.liveStreamText}>
+          <Show when={!props.promptsOnly && props.liveStreamText}>
             <div class="msg-assistant">
               <div class="markdown" innerHTML={renderMarkdown(props.liveStreamText!)} />
             </div>
           </Show>
 
-          <Show when={props.working && !props.liveStreamText}>
+          <Show when={!props.promptsOnly && props.working && !props.liveStreamText}>
             <div class="working-pill" aria-label="Agent working">
               <span class="working-dot" /><span class="working-dot" /><span class="working-dot" />
               <span>{props.activeToolIntent ? `${props.activeToolIntent}…` : 'Working…'}</span>
@@ -282,8 +345,8 @@ export function MessageView(props: {
       </div>
 
       <Show when={!nearBottom()}>
-        <button class="jump-bottom-btn" aria-label="Jump to bottom" onClick={() => scrollToBottom(true)}>
-          ↓ {unseen() > 0 ? `${unseen()} new` : ''}
+        <button class={`jump-bottom-btn ${unseen() > 0 ? 'has-unseen' : ''}`} aria-label="Jump to bottom" onClick={() => scrollToBottom(true)}>
+          ↓ {unseen() > 0 ? `${unseen()} new` : 'Bottom'}
         </button>
       </Show>
 

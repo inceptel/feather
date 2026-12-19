@@ -34,12 +34,14 @@ export function ChatHeader(props: {
   pins: Record<string, PinMeta>
   menuOpen: boolean
   sidebarCollapsed?: boolean
+  promptsOnly?: boolean
   buildStamp: string
   capturingBug?: boolean
   onCaptureBug: () => void
   onOpenMenu: () => void
   onToggleOverflow: () => void
   onCloseOverflow: () => void
+  onTogglePromptsOnly: () => void
   onToggleAutopilot: () => Promise<void>
   onTogglePin: () => Promise<void>
   onRename: () => Promise<void>
@@ -88,6 +90,15 @@ export function ChatHeader(props: {
             <div class="overflow-menu" role="menu">
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onTogglePin() }}>
                 {props.pins[props.currentChatId || '']?.pinned ? '★ Unpin chat' : '☆ Pin chat'}
+              </button>
+              <button
+                type="button"
+                class={`overflow-item overflow-toggle ${props.promptsOnly ? 'is-on' : ''}`}
+                data-testid="toggle-prompts-only"
+                onClick={() => { props.onCloseOverflow(); props.onTogglePromptsOnly() }}
+              >
+                <span style={{ flex: '1' }}>💬 Prompts only</span>
+                <span class="overflow-state">{props.promptsOnly ? 'On' : 'Off'}</span>
               </button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onRename() }}>✎ Rename chat</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); window.open(apiUrl(`/api/sessions/${props.currentChatId}/export`), '_blank') }}>⬇ Export Markdown</button>

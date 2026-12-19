@@ -48,6 +48,7 @@ export default function App() {
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
   const [modalSpec, setModalSpec] = createSignal<ModalSpec | null>(null)
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const [promptsOnly, setPromptsOnly] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
 
   let dragDepth = 0
@@ -103,7 +104,7 @@ export default function App() {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (meta) meta.content = route().kind === 'inbox' ? '#fafbfc' : '#0b0f14'
   })
-  createEffect(() => { const cid = currentChatId(); if (cid) void clearInboxForChat(cid).catch(() => {}) })
+  createEffect(() => { const cid = currentChatId(); setPromptsOnly(false); if (cid) void clearInboxForChat(cid).catch(() => {}) })
 
   // Dynamic active/idle favicon
   createEffect(() => {
@@ -290,12 +291,14 @@ export default function App() {
           pins={pins()}
           menuOpen={menuOpen()}
           sidebarCollapsed={sidebarCollapsed()}
+          promptsOnly={promptsOnly()}
           buildStamp={buildStamp}
           capturingBug={bugReporter.capturing()}
           onCaptureBug={() => void bugReporter.capture()}
           onOpenMenu={toggleSidebar}
           onToggleOverflow={() => setMenuOpen(!menuOpen())}
           onCloseOverflow={() => setMenuOpen(false)}
+          onTogglePromptsOnly={() => setPromptsOnly(v => !v)}
           onToggleAutopilot={async () => {
             const id = currentChatId()!
             await setAutopilot(id, !currentSession()?.autopilot?.enabled)
@@ -391,6 +394,8 @@ export default function App() {
                 liveStreamText={chat.liveStream()}
                 working={chat.working()}
                 activeToolIntent={chat.activeIntent()}
+                promptsOnly={promptsOnly()}
+                onExitPromptsOnly={() => setPromptsOnly(false)}
               />
               <Composer sessionId={id()} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
             </Show>

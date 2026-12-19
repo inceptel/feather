@@ -125,6 +125,24 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
     const galleries = page.locator('[data-testid="image-gallery"]')
     assert.equal(await galleries.count(), 4)
 
+    // Verify chat stays pinned at the bottom after images finish loading (never stranded on carousel)
+    const bottomGap = await page.evaluate(() => {
+      const el = document.querySelector('.scroll-body')
+      return el ? el.scrollHeight - el.scrollTop - el.clientHeight : 999
+    })
+    assert.ok(bottomGap < 40, `Expected chat pinned near bottom after image load, got ${bottomGap}px gap`)
+
+    // Verify Prompts-only toggle in overflow menu (⋯) hides outputs and View reply restores them
+    await page.locator('button[aria-label="Chat actions"]').click()
+    await page.locator('[data-testid="toggle-prompts-only"]').click()
+    await page.locator('[data-testid="prompts-only-bar"]').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('.msg-assistant').count(), 0, 'Prompts-only must hide assistant outputs')
+    assert.equal(await page.locator('.activity-wrap').count(), 0, 'Prompts-only must hide activity groups')
+    assert.equal(await page.locator('.msg-user').count(), 1, 'Prompts-only must keep user prompts')
+    await page.locator('.msg-view-reply-btn').first().click()
+    assert.equal(await page.locator('[data-testid="prompts-only-bar"]').count(), 0, 'View reply exits Prompts-only')
+    assert.ok((await page.locator('.msg-assistant').count()) >= 2, 'Assistant outputs restored')
+
     // Verify Read image is visible inline even while Activity <details> is collapsed
     const activityDetails = page.locator('.activity-wrap details.activity-group')
     assert.equal(await activityDetails.getAttribute('open'), null, 'Activity details should stay collapsed')

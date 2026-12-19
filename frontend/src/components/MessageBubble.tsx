@@ -40,6 +40,10 @@ export function imagesForMessage(
   return dedupeImages(items)
 }
 
+export function isAgentNoticeMessage(msg: ChatMessage): boolean {
+  return Boolean(noticeFor(msg))
+}
+
 function noticeFor(msg: ChatMessage) {
   if (msg.role !== 'user') return null
   const textBlocks = (msg.content || []).filter(b => b.type === 'text' && b.text)
@@ -86,6 +90,8 @@ export function MessageBubble(props: {
   onOpenLightbox: (images: InlineImageItem[], index?: number) => void
   onPdf: (src: string, name: string) => void
   onOpenFile: (path: string, line?: number) => void
+  promptsOnly?: boolean
+  onViewReply?: () => void
 }) {
   const notice = createMemo(() => noticeFor(props.msg))
   const imgs = createMemo(() => imagesForMessage(props.msg, props.resultsById, props.cwd))
@@ -123,6 +129,7 @@ export function MessageBubble(props: {
     >
       <div
         class={props.msg.role === 'user' ? 'msg-user' : 'msg-assistant'}
+        data-msg-uuid={props.msg.uuid}
         data-has-gallery={imgs().length > 0 ? '1' : undefined}
         onClick={onBubbleClick}
       >
@@ -183,6 +190,11 @@ export function MessageBubble(props: {
               >
                 {props.msg.delivery === 'delivered' ? '✓✓' : '✓'}
               </span>
+            </Show>
+            <Show when={props.promptsOnly && props.onViewReply}>
+              <button type="button" class="msg-act-btn msg-view-reply-btn" onClick={props.onViewReply}>
+                View reply ↗
+              </button>
             </Show>
             <Show when={plainMessageText(props.msg)}>
               <span class="msg-actions">
