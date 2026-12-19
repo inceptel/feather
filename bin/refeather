@@ -5,7 +5,7 @@ set -Eeuo pipefail
 SELF="$(readlink -f "$0")"
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)"
 CAPABILITY_SKILLS=(feather sidecar auto)
-CAPABILITY_CLIS=(room sidecar refeather feather-instance)
+CAPABILITY_CLIS=(feather-cli feather-search sidecar refeather feather-instance)
 CAPABILITY_OMP_SKILLS=(council)
 CAPABILITY_OMP_EXTENSIONS=(feather-protocol-tools.js)
 RETIRED_CAPABILITY_SKILLS=(looper)
@@ -348,7 +348,7 @@ install_capabilities_impl() {
       ln -s "$target" "$dest"
     fi
   done
-  note "installed Feather and Sidecar for Claude and Codex; installed Council and Feather protocol tools for OMP; installed room, sidecar, refeather, and feather-instance CLIs"
+  note "installed Feather and Sidecar for Claude and Codex; installed Council and Feather protocol tools for OMP; installed feather-cli, feather-search, sidecar, refeather, and feather-instance CLIs"
 }
 
 cmd_install_capabilities() {
