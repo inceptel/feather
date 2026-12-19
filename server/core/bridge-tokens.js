@@ -15,6 +15,7 @@ export function createBridgeTokenStore({ tokensDir, port }) {
     fs.writeFileSync(tokenFile(id), token, { mode: 0o600 })
     const base = `http://127.0.0.1:${port}`
     return [
+      `PATH="$HOME/.local/bin:$PATH"`,
       `FEATHER_URL=${shellQuote(base)}`,
       `FEATHER_BRIDGE_URL=${shellQuote(`${base}/api/internal/sessions/${id}/events`)}`,
       `FEATHER_BRIDGE_TOKEN=${shellQuote(token)}`,

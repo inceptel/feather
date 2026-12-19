@@ -1,0 +1,295 @@
+#!/usr/bin/env node
+import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HELP = `feather-cli — local CLI for Feather v3 chats, links, search, and sidecars
+
+Usage:
+  feather-cli rename "<title>" [--id <sessionId>]
+  feather-cli link "<label>" <absPath|url> [--front] [--id <sessionId>]
+  feather-cli unlink "<label|target>" [--id <sessionId>]
+  feather-cli search <query> [--limit N]
+  feather-cli chats [--limit N] [--q <query>]
+  feather-cli read <id|prefix> [--limit N]
+  feather-cli send <id|prefix> "<text>"
+  feather-cli sidecar list
+  feather-cli sidecar spawn --role <role> [--agent codex|claude|omp|agy] [--task "..."] [--cwd <dir>]
+  feather-cli sidecar add --group <id> --role <role> [--agent ...] [--task "..."]
+  feather-cli sidecar post [--group <id>] --to <role|all> "<text>"
+  feather-cli sidecar read [--group <id>] [--since <seq>]
+  feather-cli sidecar close --group <id>
+  feather-cli health
+
+Env (auto-injected in Feather chats):
+  FEATHER_URL           default http://127.0.0.1:4875
+  FEATHER_SESSION_ID    current chat UUID
+  FEATHER_BRIDGE_TOKEN  per-chat bridge auth token`
+
+function parseFlags(argv) {
+  const pos = []
+  const flags = {}
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') { pos.push(...argv.slice(i + 1)); break }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=')
+      if (eq > 0) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1)
+      } else {
+        const key = a.slice(2)
+        const next = argv[i + 1]
+        if (next !== undefined && !next.startsWith('--')) { flags[key] = next; i++ }
+        else flags[key] = true
+      }
+    } else {
+      pos.push(a)
+    }
+  }
+  return { pos, flags }
+}
+
+function messageText(m) {
+  const c = m?.content
+  if (typeof c === 'string') return c
+  if (!Array.isArray(c)) return ''
+  return c.map(b => (b?.type === 'text' && b.text ? b.text : b?.type === 'tool_use' ? `[tool ${b.name}]` : '')).filter(Boolean).join('\n')
+}
+
+export async function runFeatherCli(argv, { env = process.env, fetchImpl = globalThis.fetch, stdout = process.stdout, stderr = process.stderr } = {}) {
+  const base = (env.FEATHER_URL || env.FEATHER_V3_URL || 'http://127.0.0.1:4875').replace(/\/+$/, '')
+  const out = (s) => stdout.write(`${s}\n`)
+  const err = (s) => stderr.write(`feather-cli: ${s}\n`)
+
+  const [cmd, ...rest] = argv
+  if (!cmd || cmd === '-h' || cmd === '--help' || cmd === 'help') {
+    out(HELP)
+    return 0
+  }
+
+  async function api(rel, opts = {}) {
+    const res = await fetchImpl(`${base}${rel}`, opts)
+    const raw = await res.text()
+    let data = raw
+    try { data = raw ? JSON.parse(raw) : {} } catch {}
+    if (!res.ok) {
+      const msg = typeof data === 'object' && data?.error ? data.error : raw.slice(0, 240)
+      throw new Error(`HTTP ${res.status}: ${msg}`)
+    }
+    return data
+  }
+
+  const post = (rel, body, headers = {}) => api(rel, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+
+  async function resolveSessionId(idOrPrefix) {
+    const raw = String(idOrPrefix || env.FEATHER_SESSION_ID || '').trim()
+    if (!raw) throw new Error('session id required (pass --id <uuid> or run inside a Feather chat)')
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return raw
+    const data = await api(`/api/sessions?limit=200`)
+    const hits = (data.sessions || []).filter(s => s.id.toLowerCase().startsWith(raw.toLowerCase()))
+    if (hits.length === 1) return hits[0].id
+    if (hits.length > 1) throw new Error(`ambiguous session prefix "${raw}" (${hits.length} matches)`)
+    throw new Error(`session not found: ${raw}`)
+  }
+
+  const { pos, flags } = parseFlags(rest)
+
+  try {
+    switch (cmd) {
+      case 'health': {
+        const h = await api('/api/health')
+        out(JSON.stringify(h, null, 2))
+        return 0
+      }
+
+      case 'rename': {
+        const title = pos.join(' ').trim()
+        if (!title) throw new Error('usage: feather-cli rename "<title>" [--id <sessionId>]')
+        const sid = await resolveSessionId(flags.id)
+        const res = await post(`/api/sessions/${encodeURIComponent(sid)}/rename`, { title })
+        out(`Renamed ${sid.slice(0, 8)} → ${res.title || title}`)
+        return 0
+      }
+
+      case 'link': {
+        const [label, target] = pos
+        if (!label || !target) throw new Error('usage: feather-cli link "<label>" <absPath|url> [--front] [--id <sessionId>]')
+        const sid = await resolveSessionId(flags.id)
+        const resolved = /^https?:\/\//i.test(target) || target.startsWith('/') || target.startsWith('~/')
+          ? target
+          : path.resolve(target)
+        const headers = env.FEATHER_BRIDGE_TOKEN ? { 'X-Feather-Bridge-Token': env.FEATHER_BRIDGE_TOKEN } : {}
+        await post(`/api/internal/sessions/${encodeURIComponent(sid)}/links`, {
+          action: 'add',
+          label,
+          target: resolved,
+          front: Boolean(flags.front),
+        }, headers)
+        out(`Linked "${label}" → ${resolved}${flags.front ? ' (front)' : ''}`)
+        return 0
+      }
+
+      case 'unlink': {
+        const key = pos.join(' ').trim()
+        if (!key) throw new Error('usage: feather-cli unlink "<label|target>" [--id <sessionId>]')
+        const sid = await resolveSessionId(flags.id)
+        const headers = env.FEATHER_BRIDGE_TOKEN ? { 'X-Feather-Bridge-Token': env.FEATHER_BRIDGE_TOKEN } : {}
+        await post(`/api/internal/sessions/${encodeURIComponent(sid)}/links`, {
+          action: 'remove',
+          label: key,
+          target: key,
+        }, headers)
+        out(`Unlinked "${key}" from ${sid.slice(0, 8)}`)
+        return 0
+      }
+
+      case 'search': {
+        const query = pos.join(' ').trim()
+        if (!query) throw new Error('usage: feather-cli search <query> [--limit N]')
+        const limit = Number(flags.limit) || 10
+        const [sess, wiki] = await Promise.all([
+          api(`/api/sessions?q=${encodeURIComponent(query)}&limit=${limit}`).catch(() => ({ sessions: [] })),
+          api(`/api/wiki/search?q=${encodeURIComponent(query)}`).catch(() => ({ results: [] })),
+        ])
+        if (wiki.results?.length) {
+          out('=== WIKI ===')
+          for (const r of wiki.results.slice(0, 6)) {
+            const snip = Array.isArray(r.snippet) ? r.snippet.map(p => p.text).join('') : ''
+            out(`- ${r.page} (${r.title}): ${snip}`)
+          }
+        }
+        if (sess.sessions?.length) {
+          out('=== CHATS ===')
+          for (const s of sess.sessions.slice(0, limit)) {
+            const snip = s.match?.snippet ? s.match.snippet.map(p => p.text).join('') : ''
+            out(`- [${s.agent}] ${s.title} (${s.id.slice(0, 8)})${snip ? `: ${snip}` : ''}`)
+          }
+        }
+        if (!wiki.results?.length && !sess.sessions?.length) out('No matches.')
+        return 0
+      }
+
+      case 'chats': {
+        const limit = Number(flags.limit) || 20
+        const q = flags.q ? `&q=${encodeURIComponent(String(flags.q))}` : ''
+        const data = await api(`/api/sessions?limit=${Math.min(300, limit * 3)}${q}`)
+        for (const s of (data.sessions || []).filter(x => !x.isSidecarPeer).slice(0, limit)) {
+          out(`${s.id.slice(0, 8)}  ${String(s.agent || '').padEnd(6)} ${s.isActive ? 'active' : 'idle  '}  ${(s.updatedAt || '').slice(0, 16)}  ${s.title || '(untitled)'}`)
+        }
+        return 0
+      }
+
+      case 'read': {
+        if (!pos[0]) throw new Error('usage: feather-cli read <id|prefix> [--limit N]')
+        const sid = await resolveSessionId(pos[0])
+        const limit = Number(flags.limit) || 12
+        const data = await api(`/api/sessions/${encodeURIComponent(sid)}/messages?limit=${limit}`)
+        for (const m of data.messages || []) {
+          const txt = messageText(m).trim()
+          if (txt) out(`[${m.role}] ${txt}`)
+        }
+        return 0
+      }
+
+      case 'send': {
+        const [targetId, ...words] = pos
+        const text = words.join(' ').trim()
+        if (!targetId || !text) throw new Error('usage: feather-cli send <id|prefix> "<text>"')
+        const sid = await resolveSessionId(targetId)
+        await post(`/api/sessions/${encodeURIComponent(sid)}/send`, { text, messageId: randomUUID() })
+        out(`Sent to ${sid.slice(0, 8)}`)
+        return 0
+      }
+
+      case 'sidecar': {
+        const [sub, ...subRest] = rest
+        const sp = parseFlags(subRest)
+        if (!sub || sub === '--help' || sub === 'help') {
+          out(HELP)
+          return 0
+        }
+        if (sub === 'list') {
+          const data = await api('/api/sidecar')
+          for (const g of data.groups || []) {
+            const members = (g.members || []).map(m => `${m.role}(${m.agent || 'driver'})`).join(', ')
+            out(`${g.id}  ${String(g.status || '').padEnd(7)}  ${members}`)
+          }
+          return 0
+        }
+        if (sub === 'spawn') {
+          const driverSessionId = await resolveSessionId(sp.flags.id)
+          const role = String(sp.flags.role || 'peer')
+          const agent = String(sp.flags.agent || 'codex')
+          const task = String(sp.flags.task || sp.pos.join(' ') || '')
+          const cwd = String(sp.flags.cwd || process.cwd())
+          const res = await post('/api/sidecar', { driverSessionId, cwd, agent, task, peers: [{ role, agent, task }] })
+          out(`Spawned sidecar group ${res.group?.id} · peer "${role}" (${agent})`)
+          return 0
+        }
+        if (sub === 'add') {
+          const gid = String(sp.flags.group || '')
+          if (!gid) throw new Error('usage: feather-cli sidecar add --group <id> --role <role> [--agent codex] [--task "..."]')
+          const role = String(sp.flags.role || 'peer')
+          const agent = String(sp.flags.agent || 'codex')
+          const task = String(sp.flags.task || sp.pos.join(' ') || '')
+          const res = await post(`/api/sidecar/${encodeURIComponent(gid)}/peers`, { role, agent, cwd: String(sp.flags.cwd || process.cwd()), task })
+          out(`Added peer "${res.role || role}" (${agent}) to group ${gid}`)
+          return 0
+        }
+        if (sub === 'post') {
+          const to = String(sp.flags.to || 'all')
+          const text = sp.pos.join(' ').trim()
+          if (!text) throw new Error('usage: feather-cli sidecar post [--group <id>] --to <role|all> "<text>"')
+          const gid = sp.flags.group ? String(sp.flags.group) : undefined
+          const fromPrefix = env.FEATHER_SESSION_ID ? env.FEATHER_SESSION_ID.slice(0, 8) : undefined
+          const res = await post('/api/sidecar/post', { groupId: gid, fromPrefix, to, text })
+          out(`Posted #${res.seq} to ${to} (group ${res.group})`)
+          return 0
+        }
+        if (sub === 'read') {
+          let gid = sp.flags.group ? String(sp.flags.group) : ''
+          if (!gid) {
+            const sid = env.FEATHER_SESSION_ID || ''
+            const all = await api('/api/sidecar')
+            const active = (all.groups || []).filter(g => g.status === 'active' && (!sid || (g.members || []).some(m => m.sessionId === sid)))
+            if (active.length !== 1) throw new Error('pass --group <id> (use `feather-cli sidecar list`)')
+            gid = active[0].id
+          }
+          const since = Number(sp.flags.since) || 0
+          const data = await api(`/api/sidecar/${encodeURIComponent(gid)}`)
+          for (const m of (data.thread || []).filter(x => (x.seq || 0) > since)) {
+            out(`#${m.seq} [${m.from} → ${m.to}] ${m.text}`)
+          }
+          return 0
+        }
+        if (sub === 'close') {
+          const gid = String(sp.flags.group || sp.pos[0] || '')
+          if (!gid) throw new Error('usage: feather-cli sidecar close --group <id>')
+          await api(`/api/sidecar/${encodeURIComponent(gid)}`, { method: 'DELETE' })
+          out(`Closed sidecar group ${gid}`)
+          return 0
+        }
+        throw new Error(`unknown sidecar subcommand: ${sub}`)
+      }
+
+      default:
+        throw new Error(`unknown command "${cmd}" (run feather-cli --help)`)
+    }
+  } catch (e) {
+    err(e?.message || String(e))
+    return 1
+  }
+}
+
+const isMain = Boolean(
+  process.argv[1] &&
+  fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)),
+)
+if (isMain) {
+  runFeatherCli(process.argv.slice(2)).then(code => process.exit(code))
+}

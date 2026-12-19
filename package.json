@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server/index.js",
     "build": "npm --prefix frontend run build",
+    "install:cli": "node scripts/install-cli.mjs",
     "test": "node --test test/*.test.js test/*.test.ts",
     "test:e2e": "node --test test/e2e/*.spec.mjs"
   },

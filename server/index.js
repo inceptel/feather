@@ -27,6 +27,7 @@ import { createSearchIndex } from './core/search.js'
 import { createScheduler } from './core/scheduler.js'
 import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
+import { ensureCliLinks } from './core/cli-install.js'
 import { installFileRoutes } from './core/files.js'
 import { startVoiceProcess } from './core/voice-process.js'
 import { createPersonalServices } from './core/personal.js'
@@ -34,6 +35,10 @@ import { createPersonalServices } from './core/personal.js'
 export function createFeatherServer(env = process.env) {
   const config = loadConfig(env)
   fs.mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
+  if (!config.readOnly) {
+    try { ensureCliLinks({ appDir: config.appDir, binDir: path.join(config.home, '.local', 'bin') }) }
+    catch (err) { console.warn(`[cli-install] could not link ~/.local/bin CLIs: ${err.message}`) }
+  }
 
   const chatsState = createJsonState({ file: config.files.chats, defaultValue: {}, validate: isRecord, rootDir: config.stateDir })
   const receiptsState = createJsonState({ file: config.files.receipts, defaultValue: {}, validate: isRecord, rootDir: config.stateDir })

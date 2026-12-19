@@ -67,6 +67,7 @@ export function createChatService({
       id,
       cwd: entry.cwd || config.home,
       title: entry.title || 'New chat',
+      agent: entry.agent || config.defaultAgent,
       port: config.port,
       wikiDir: config.wikiDir,
       userPrefs: sidecar ? '' : readUserPrefs(),

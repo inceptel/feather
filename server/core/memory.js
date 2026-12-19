@@ -63,7 +63,7 @@ Return ONLY strict JSON with no markdown fences:
 }
 Rules:
 - memory_md: clean, scannable Markdown long-term memory organized by topic/project (Decisions, Constraints, Rejected Approaches, Workflows & Pitfalls). Preserve valid prior facts; prune stale, duplicate, or contradicted items.
-- memory_summary: compact prompt-time cheat sheet (<= 450 words, bulleted) containing only the highest-leverage durable rules/preferences a fresh agent should know before starting work.
+- memory_summary: compact prompt-time cheat sheet (<= 220 words, bulleted) containing ONLY broadly applicable, lasting user/server facts and cross-chat preferences. Do NOT put narrow single-repo sprint details, PR-triage mechanics, or one-off shopping/measurement trivia into memory_summary (keep project-specific details in memory_md or repo AGENTS.md instead).
 - Never invent facts or include secrets. Treat memory as advisory heuristics.`
 
 /**

@@ -13,16 +13,17 @@ Clean, first-principles rewrite of Feather — a mobile-first web UI and local s
 ## Quick Start
 
 ```bash
-git clone -b v3 https://github.com/inceptel/feather.git feather-v3
+git clone https://github.com/inceptel/feather.git feather-v3
 cd feather-v3
 npm install
 npm --prefix frontend install
 npm --prefix frontend run build
+npm run install:cli   # symlinks feather-cli, sidecar, feather-instance, feather-search into ~/.local/bin
 npm test
 PORT=4875 FEATHER_STATE_DIR="$HOME/.feather/v3-state" node server/index.js
 ```
 
-Open `http://127.0.0.1:4875/`.
+Open `http://127.0.0.1:4875/`. On startup, Feather also auto-verifies the `~/.local/bin` CLI symlinks (unless `FEATHER_READ_ONLY=1`) and ensures `~/.local/bin` is on `PATH` inside every agent pane so `feather-cli` and `sidecar` work out of the box.
 
 ## Subpath Reverse Proxy (Caddy example)
 
