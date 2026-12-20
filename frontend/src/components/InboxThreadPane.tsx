@@ -15,6 +15,19 @@ import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { AttachButton } from './AttachButton'
 import { InboxAttachmentCard } from './InboxRichCard'
+import { InboxSuggestionCard } from './InboxSuggestionCard'
+
+function replyPlaceholderFor(card: InboxCard): string {
+  const src = String(card.source || '').toLowerCase()
+  if (src === 'imessage' || src === 'sms') return 'iMessage reply…'
+  if (src === 'email' || src === 'mail') return 'Reply to email…'
+  return 'Reply to chat…'
+}
+
+function threadAgeText(updatedAt?: string): string {
+  const label = ageLabel(updatedAt)
+  return label === 'now' ? 'just now' : `${label} ago`
+}
 
 function extractMessageText(msg: ChatMessage): string {
   return (msg.content || [])
@@ -46,12 +59,23 @@ export function InboxThreadPane(props: {
   const [activityLabel, setActivityLabel] = createSignal('')
   const [workingSince, setWorkingSince] = createSignal<number | null>(null)
   const [nowTick, setNowTick] = createSignal(Date.now())
+  const [expandedIds, setExpandedIds] = createSignal<Set<string>>(new Set())
 
   let chatScrollRef: HTMLDivElement | undefined
   let replyInputRef: HTMLInputElement | undefined
   let msgAbort: AbortController | null = null
   let streamEs: EventSource | null = null
   let elapsedTimer: ReturnType<typeof setInterval> | null = null
+  let lastLoadedKey = ''
+
+  function toggleExpand(uuid: string) {
+    setExpandedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(uuid)) next.delete(uuid)
+      else next.add(uuid)
+      return next
+    })
+  }
 
   props.onFocusRef?.(() => replyInputRef?.focus())
 
@@ -97,10 +121,21 @@ export function InboxThreadPane(props: {
 
   createEffect(() => {
     const c = props.card
+    const cardKey = `${c.id}:${c.sessionId || ''}`
+    if (cardKey === lastLoadedKey) {
+      if (c.liveActivity?.working) {
+        setIsWorking(true)
+        if (c.liveActivity.status) setActivityLabel(c.liveActivity.status)
+        if (c.liveActivity.since && !workingSince()) setWorkingSince(c.liveActivity.since)
+      }
+      return
+    }
+    lastLoadedKey = cardKey
     msgAbort?.abort()
     closeLiveStream()
     setVoiceStatus('')
     setThreadMsgs([])
+    setExpandedIds(new Set())
     setIsWorking(Boolean(c.liveActivity?.working))
     setActivityLabel(c.liveActivity?.status || '')
     setWorkingSince(c.liveActivity?.since || null)
@@ -215,7 +250,7 @@ export function InboxThreadPane(props: {
         <div class="imsg-mtitle">
           <strong>{props.card.chatTitle || props.card.headline}</strong>
           <span>
-            {cardBadgeLabel(props.card)} · <time>{ageLabel(props.card.updatedAt)} ago</time>
+            {cardBadgeLabel(props.card)} · <time>{threadAgeText(props.card.updatedAt)}</time>
           </span>
         </div>
         <Show when={props.card.sessionId}>
@@ -281,15 +316,29 @@ export function InboxThreadPane(props: {
         <For each={threadMsgs()}>{(msg) => {
           const txt = extractMessageText(msg)
           const isMe = msg.role === 'user'
-          const clipped = txt.length > 520 ? `${txt.slice(0, 517).trimEnd()}…` : txt
+          const isLong = txt.length > 520
+          const isExp = () => expandedIds().has(msg.uuid)
+          const shown = () => (isLong && !isExp()) ? `${txt.slice(0, 517).trimEnd()}…` : txt
           return (
             <div class={`imsg-grp ${isMe ? 'me' : 'them'}`}>
-              <Show when={!isMe} fallback={<div class="imsg-bub me">{clipped}</div>}>
-                <div
-                  class="imsg-bub them imsg-bub-md"
-                  innerHTML={renderMarkdown(clipped)}
-                  onClick={() => { if (txt.length > 300) props.onFullscreen(props.card) }}
-                />
+              <Show when={!isMe} fallback={
+                <div class="imsg-bub me">
+                  <div>{shown()}</div>
+                  <Show when={isLong}>
+                    <button type="button" class="imsg-expand-btn me" onClick={() => toggleExpand(msg.uuid)}>
+                      {isExp() ? 'Show less' : 'Show more'}
+                    </button>
+                  </Show>
+                </div>
+              }>
+                <div class="imsg-bub them imsg-bub-md">
+                  <div innerHTML={renderMarkdown(shown())} />
+                  <Show when={isLong}>
+                    <button type="button" class="imsg-expand-btn" onClick={() => toggleExpand(msg.uuid)}>
+                      {isExp() ? 'Show less' : 'Show more'}
+                    </button>
+                  </Show>
+                </div>
               </Show>
             </div>
           )
@@ -304,55 +353,14 @@ export function InboxThreadPane(props: {
         </div>
       </Show>
 
-      <Show when={!props.card.archived && props.card.suggestion}>{(sug) => (
-        <div class={`imsg-copilot-card act-${sug().action}`} data-testid="thread-suggestion-card">
-          <div class="imsg-copilot-head">
-            <strong>✨ Suggested: {sug().label}</strong>
-            <Show when={props.onDismissSuggestion}>
-              <button
-                type="button"
-                class="imsg-hotmic-x"
-                title="Dismiss suggestion"
-                aria-label="Dismiss suggestion"
-                onClick={() => void props.onDismissSuggestion?.(props.card)}
-              >×</button>
-            </Show>
-          </div>
-          <Show when={sug().reason}>
-            <div class="imsg-copilot-why">{sug().reason}</div>
-          </Show>
-          <Show when={sug().action === 'reply' && sug().draft}>
-            <div class="imsg-copilot-draft">“{sug().draft}”</div>
-          </Show>
-          <div class="imsg-copilot-acts">
-            <Show
-              when={sug().action === 'reply' && sug().draft}
-              fallback={
-                <button
-                  type="button"
-                  class="imsg-copilot-go"
-                  disabled={busy()}
-                  onClick={() => void props.onApplySuggestion?.(props.card)}
-                >
-                  {sug().action === 'archive' ? '✓ Archive' : sug().action === 'snooze' ? `⏰ Snooze (${sug().snoozePreset || 'weekend'})` : sug().action === 'list' ? `☰ Save to ${(sug().listBucket || 'read').toUpperCase()}` : '⚡ Send “huh”'}
-                </button>
-              }
-            >
-              <button
-                type="button"
-                class="imsg-copilot-go"
-                disabled={busy()}
-                onClick={() => void sendReplyText(sug().draft!)}
-              >Send draft ↑</button>
-              <button
-                type="button"
-                class="imsg-chip-btn"
-                onClick={() => { setDraft(sug().draft || ''); replyInputRef?.focus() }}
-              >Edit in box</button>
-            </Show>
-          </div>
-        </div>
-      )}</Show>
+      <InboxSuggestionCard
+        card={props.card}
+        busy={busy()}
+        onApply={props.onApplySuggestion}
+        onDismiss={props.onDismissSuggestion}
+        onSendDraft={sendReplyText}
+        onEditDraft={(d) => { setDraft(d); replyInputRef?.focus() }}
+      />
 
       <div class="imsg-foot">
         <Show when={voice.recording()}>
@@ -387,7 +395,7 @@ export function InboxThreadPane(props: {
             ref={replyInputRef}
             data-reply-id={props.card.id}
             class="imsg-bar-input"
-            placeholder={voice.recording() ? 'Recording… tap ↑ to transcribe & send' : 'iMessage reply…'}
+            placeholder={voice.recording() ? 'Recording… tap ↑ to transcribe & send' : replyPlaceholderFor(props.card)}
             value={draft()}
             onInput={e => setDraft(e.currentTarget.value)}
             onPaste={handlePaste}

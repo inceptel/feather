@@ -123,7 +123,10 @@ export function InboxView(props: {
       const res = await fetchInbox(filter() === 'done')
       setCards(res.cards)
       if (res.counts) setCounts(res.counts)
-      props.onUnreadChange(res.actionCount ?? res.counts?.action ?? res.unread)
+      const totalOpen = res.counts
+        ? (res.counts.action || 0) + (res.counts.updates || 0)
+        : (res.actionCount ?? res.unread)
+      props.onUnreadChange(totalOpen)
       if (refreshTabs && isInboxBucket()) void loadTabs(false)
       void fetchInboxCopilotStatus().then(setCopilot).catch(() => {})
     } catch (err: any) {
@@ -463,27 +466,32 @@ export function InboxView(props: {
 
       <section class="imsg-main">
         <InboxRouterDrawer open={routerOpen()} onClose={() => setRouterOpen(false)} onRouted={() => void load()} onOpenChat={props.onOpenChat} />
-        <Show when={selectedCard()} fallback={
+        <Show when={selectedCard()?.id} keyed fallback={
           <div class="imsg-empty-stage">
             <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}>‹</button>
             <strong>Inbox Zero ✓</strong>
             <span>Select a thread or tap 🎙 Talk to command your Inbox.</span>
           </div>
-        }>{(card) => (
-          <InboxThreadPane
-            card={card()}
-            onBack={() => setMobileInChat(false)}
-            onOpenChat={props.onOpenChat}
-            onFullscreen={(c, att) => setFullscreen({ card: c, attachment: att })}
-            onArchive={c => toggleArchive(c)}
-            onRequestSnooze={c => setSnoozeTarget(c)}
-            onRequestList={c => setListTarget(c)}
-            onApplySuggestion={c => applySuggestion(c)}
-            onDismissSuggestion={c => dismissSuggestion(c)}
-            onReload={() => load()}
-            onFocusRef={fn => { focusReplyFn = fn }}
-          />
-        )}</Show>
+        }>{() => {
+          const current = () => selectedCard()
+          return (
+            <Show when={current()}>
+              <InboxThreadPane
+                card={current()!}
+                onBack={() => setMobileInChat(false)}
+                onOpenChat={props.onOpenChat}
+                onFullscreen={(c, att) => setFullscreen({ card: c, attachment: att })}
+                onArchive={c => toggleArchive(c)}
+                onRequestSnooze={c => setSnoozeTarget(c)}
+                onRequestList={c => setListTarget(c)}
+                onApplySuggestion={c => applySuggestion(c)}
+                onDismissSuggestion={c => dismissSuggestion(c)}
+                onReload={() => load()}
+                onFocusRef={fn => { focusReplyFn = fn }}
+              />
+            </Show>
+          )
+        }}</Show>
       </section>
 
       <InboxSnoozeModal
@@ -506,17 +514,17 @@ export function InboxView(props: {
         onRulesChanged={() => load()}
         onClose={() => setZeroOpen(false)}
       />
-      <Show when={fullscreen()}>{(fs) => (
-        <InboxFullscreenModal card={fs().card} attachment={fs().attachment} onClose={() => setFullscreen(null)} />
+      <Show when={fullscreen()} keyed>{(fs) => (
+        <InboxFullscreenModal card={fs.card} attachment={fs.attachment} onClose={() => setFullscreen(null)} />
       )}</Show>
 
-      <Show when={undo()}>{(u) => (
+      <Show when={undo()} keyed>{(u) => (
         <div class="inbox-toast" role="status">
-          <span>{u().label}</span>
-          <Show when={u().learn}>
+          <span>{u.label}</span>
+          <Show when={u.learn}>
             <button type="button" class="imsg-btn warn" onClick={() => void learnFromToast()}>Always?</button>
           </Show>
-          <Show when={u().ids.length > 0}>
+          <Show when={u.ids.length > 0}>
             <button type="button" class="imsg-btn pri" onClick={() => void runUndo()}>Undo</button>
           </Show>
         </div>

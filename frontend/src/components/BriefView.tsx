@@ -15,6 +15,7 @@ export function BriefView(props: {
   const [tab, setTab] = createSignal<Tab>('read')
   const [showArchived, setShowArchived] = createSignal(false)
   const [items, setItems] = createSignal<BriefItem[]>([])
+  const [loaded, setLoaded] = createSignal(false)
   const [counts, setCounts] = createSignal<BriefCounts>({ read: 0, buy: 0, watch: 0, archived: 0, totalOpen: 0 })
   const [captureInput, setCaptureInput] = createSignal('')
   const [captureBucket, setCaptureBucket] = createSignal<'auto' | 'read' | 'buy' | 'watch'>('auto')
@@ -34,6 +35,7 @@ export function BriefView(props: {
     const res = await fetchBrief(bucket, showArchived() ? 'archived' : 'open')
     setItems(res.items)
     setCounts(res.counts)
+    setLoaded(true)
   }
 
   async function loadTabData(nextTab: Tab) {
@@ -170,15 +172,15 @@ export function BriefView(props: {
         </form>
 
         <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap', 'align-items': 'center' }}>
-          <button class={`pill ${tab() === 'read' ? 'active' : ''}`} onClick={() => selectTab('read')}>Read ({counts().read})</button>
-          <button class={`pill ${tab() === 'buy' ? 'active' : ''}`} onClick={() => selectTab('buy')}>Buy ({counts().buy})</button>
-          <button class={`pill ${tab() === 'watch' ? 'active' : ''}`} onClick={() => selectTab('watch')}>Watch ({counts().watch})</button>
+          <button class={`pill ${tab() === 'read' ? 'active' : ''}`} onClick={() => selectTab('read')}>Read{loaded() ? ` (${counts().read})` : ''}</button>
+          <button class={`pill ${tab() === 'buy' ? 'active' : ''}`} onClick={() => selectTab('buy')}>Buy{loaded() ? ` (${counts().buy})` : ''}</button>
+          <button class={`pill ${tab() === 'watch' ? 'active' : ''}`} onClick={() => selectTab('watch')}>Watch{loaded() ? ` (${counts().watch})` : ''}</button>
           <button class={`pill ${tab() === 'write' ? 'active' : ''}`} onClick={() => selectTab('write')}>Write</button>
           <button class={`pill ${tab() === 'prefs' ? 'active' : ''}`} onClick={() => selectTab('prefs')}>Prefs</button>
           <button class={`pill ${tab() === 'shortcut' ? 'active' : ''}`} onClick={() => selectTab('shortcut')}>iOS Shortcut</button>
           <Show when={tab() === 'read' || tab() === 'buy' || tab() === 'watch'}>
             <button class="btn btn-ghost" style={{ 'margin-left': 'auto' }} onClick={() => { setShowArchived(v => !v); void loadItems() }}>
-              {showArchived() ? 'Show open' : `Archived (${counts().archived})`}
+              {showArchived() ? 'Show open' : (loaded() ? `Archived (${counts().archived})` : 'Archived')}
             </button>
           </Show>
         </div>
@@ -186,7 +188,9 @@ export function BriefView(props: {
         <Show when={tab() === 'read' || tab() === 'buy' || tab() === 'watch'}>
           <For each={items()} fallback={
             <div class="card muted" style={{ padding: '24px', 'text-align': 'center' }}>
-              No {showArchived() ? 'archived' : 'open'} items in {tab()} yet. Paste any link above or share from iOS.
+              {loaded()
+                ? `No ${showArchived() ? 'archived' : 'open'} items in ${tab()} yet. Paste any link above or share from iOS.`
+                : 'Loading…'}
             </div>
           }>{(item) => (
             <article class="card">
@@ -267,7 +271,7 @@ export function BriefView(props: {
           </div>
         </Show>
 
-        <Show when={tab() === 'shortcut' && intakeCfg()}>{(cfg) => (
+        <Show when={tab() === 'shortcut' ? intakeCfg() : null} keyed>{(cfg) => (
           <div class="card">
             <strong>iOS Share Sheet → Feather Auto-Router</strong>
             <div class="muted" style={{ 'font-size': '13px', 'line-height': '1.5' }}>
@@ -275,20 +279,20 @@ export function BriefView(props: {
             </div>
             <ol style={{ margin: '0', 'padding-left': '20px', color: 'var(--text-secondary)', 'font-size': '13px', 'line-height': '1.6' }}>
               <li>Action: <strong>Get Contents of URL</strong> → Method <code>POST</code></li>
-              <li>URL: <code>{cfg().publicUrl || cfg().localUrl}</code></li>
+              <li>URL: <code>{cfg.publicUrl || cfg.localUrl}</code></li>
               <li>Header: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code> · JSON body: <code>{`{"text": Shortcut Input}`}</code></li>
             </ol>
             <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
-              <button class="btn" onClick={() => void copyText('url', cfg().publicUrl || cfg().localUrl)}>
+              <button class="btn" onClick={() => void copyText('url', cfg.publicUrl || cfg.localUrl)}>
                 {copied() === 'url' ? 'Copied URL ✓' : 'Copy Endpoint URL'}
               </button>
-              <button class="btn" onClick={() => void copyText('token', `Bearer ${cfg().token}`)}>
+              <button class="btn" onClick={() => void copyText('token', `Bearer ${cfg.token}`)}>
                 {copied() === 'token' ? 'Copied Header ✓' : 'Copy Bearer Header'}
               </button>
               <button class="btn btn-ghost" style={{ color: 'var(--warn)' }} onClick={async () => {
                 if (!(await props.confirm('Rotate intake token?', 'Existing shortcuts will need the new token.'))) return
                 const next = await rotateIntakeToken()
-                setIntakeCfg({ ...cfg(), token: next.token })
+                setIntakeCfg({ ...cfg, token: next.token })
                 setStatusMsg('Intake token rotated')
               }}>Rotate token</button>
             </div>

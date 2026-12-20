@@ -61,12 +61,25 @@ log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop 
 const fileUrl = p => 'api/view?path=' + encodeURIComponent(p);
 const LINK_RE = /(!?)\[([^\]\n]*)\]\(<?([^)\s>]+)>?\)|(https?:\/\/[^\s)<>\]]+)|((?:~|\/home)\/[^\s)<>\]`'"]+\.[A-Za-z0-9]{1,8})\b/g;
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)([?#].*)?$/i;
+function appendFormattedText(frag, text) {
+  const MD_RE = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\*([^*\n]+)\*/g;
+  let pos = 0, mm;
+  while ((mm = MD_RE.exec(text))) {
+    if (mm.index > pos) frag.append(text.slice(pos, mm.index));
+    pos = mm.index + mm[0].length;
+    if (mm[1] !== undefined) { const s = document.createElement('strong'); s.textContent = mm[1]; frag.append(s); }
+    else if (mm[2] !== undefined) { const c = document.createElement('code'); c.textContent = mm[2]; frag.append(c); }
+    else if (mm[3] !== undefined) { const e = document.createElement('em'); e.textContent = mm[3]; frag.append(e); }
+  }
+  if (pos < text.length) frag.append(text.slice(pos));
+}
+
 function linkified(text) {
   const frag = document.createDocumentFragment();
   let at = 0, m;
   LINK_RE.lastIndex = 0;
   while ((m = LINK_RE.exec(text))) {
-    frag.append(text.slice(at, m.index)); at = m.index + m[0].length;
+    appendFormattedText(frag, text.slice(at, m.index)); at = m.index + m[0].length;
     const target = m[3] || m[4] || m[5];
     const label = m[2] || (m[4] && !IMAGE_RE.test(m[4]) ? m[4] : target.split(/[?#]/)[0].split('/').pop() || target);
     const a = document.createElement('a');
@@ -83,7 +96,7 @@ function linkified(text) {
     } else a.textContent = label;
     frag.append(a);
   }
-  frag.append(text.slice(at));
+  appendFormattedText(frag, text.slice(at));
   return frag;
 }
 function addPage(title, url) {
@@ -599,12 +612,14 @@ async function start() {
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   } catch (e) {
     addMsg('sys', 'could not start: ' + e.message);
-    stop(); failures++;
-    if (failures < 3) autoConnect(3000 * failures);
+    const micErr = /device|permission|notfound|notallowed|audio/i.test(String(e?.name || '') + ' ' + String(e?.message || ''));
+    stop({ status: micErr ? 'mic unavailable' : 'start failed', statusCls: 'bad' });
+    failures++;
+    if (failures < 3 && !micErr) autoConnect(3000 * failures);
   }
 }
 
-function stop() {
+function stop(opts = {}) {
   clearInterval(levelTimer); levelTimer = null;
   try { dc?.close(); } catch {} try { pc?.close(); } catch {}
   micStream?.getTracks().forEach(t => t.stop());
@@ -618,7 +633,7 @@ function stop() {
   talk.classList.remove('on', 'connecting'); talk.textContent = 'Talk'; talk.title = ''; talk.removeAttribute('aria-disabled'); talk.style.removeProperty('--lvl');
   renderMute(); renderSpeaker(); applySpeaker();
   $('mute').disabled = true; $('speaker').disabled = true; $('endCall').hidden = true;
-  setStatus('ready'); hint.textContent = '';
+  setStatus(opts.status || 'ready', opts.statusCls || ''); hint.textContent = '';
 }
 
 function meter() {

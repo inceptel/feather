@@ -51,7 +51,11 @@
 .imsg-search { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 11px; background: var(--im-sub); color: var(--im-dim); }
 .imsg-search input { border: 0; background: none; outline: none; flex: 1; min-width: 0; font-size: 15px; color: var(--im-text); }
 .imsg-search input::placeholder { color: var(--im-dim); }
-.imsg-filters { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.imsg-filters {
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; padding-right: 28px;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+}
 .imsg-filters::-webkit-scrollbar { display: none; }
 .imsg-tab {
   border: 0; min-height: 36px; padding: 0 10px; border-radius: 9px; background: transparent; color: var(--im-mut);
@@ -192,9 +196,19 @@
 .imsg-sug-row.act-snooze { background: #fffbeb; color: #92400e; box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.2); }
 .imsg-sug-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .imsg-sug-do {
-  border: 0; min-height: 24px; padding: 0 8px; border-radius: 99px; background: rgba(16, 20, 28, 0.08);
-  color: inherit; font-size: 11px; font-weight: 700; cursor: pointer; flex: none;
+  border: 0; min-height: 36px; min-width: 52px; padding: 0 12px; border-radius: 99px; background: rgba(16, 20, 28, 0.08);
+  color: inherit; font-size: 12px; font-weight: 700; cursor: pointer; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
 }
+@media (pointer: coarse), (max-width: 820px) {
+  .imsg-sug-do { min-height: 44px; min-width: 56px; padding: 0 14px; }
+}
+.imsg-expand-btn {
+  margin-top: 8px; border: 0; min-height: 32px; padding: 4px 10px; border-radius: 8px;
+  background: rgba(16, 20, 28, 0.08); color: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.imsg-expand-btn.me { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.imsg-expand-btn:hover { filter: brightness(0.95); }
 .imsg-sug-do:hover { background: rgba(16, 20, 28, 0.16); }
 .imsg-copilot-card {
   margin: 0 14px 8px; padding: 10px 12px; border-radius: 14px;
@@ -348,7 +362,7 @@
 .imsg-walkie-hud.cancel .imsg-walkie-tx { color: #475569; }
 .imsg-hotmic-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); display: none; }
 .imsg-hotmic-btn.live .imsg-hotmic-dot { display: inline-block; }
-.imsg-hotmic-input { border: 0; background: none; outline: none; flex: 1; min-width: 0; min-height: 38px; font-size: 15px; color: var(--im-text); }
+.imsg-hotmic-input { border: 0; background: none; outline: none; flex: 1; min-width: 0; min-height: 38px; font-size: 15px; color: var(--im-text); text-overflow: ellipsis; }
 .imsg-hotmic-input::placeholder { color: var(--im-dim); }
 .imsg-hotmic-prov {
   border: 0; max-width: 96px; min-height: 34px; padding: 0 6px; border-radius: 99px;

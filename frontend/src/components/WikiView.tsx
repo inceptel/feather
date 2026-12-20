@@ -22,6 +22,8 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
   const [query, setQuery] = createSignal('')
   const [hits, setHits] = createSignal<Array<{ page: string; title: string; snippet: Array<{ text: string; match: boolean }> }>>([])
   const [commits, setCommits] = createSignal<Array<{ hash: string; at: string; subject: string }>>([])
+  const [historyLoaded, setHistoryLoaded] = createSignal(false)
+  const [notFound, setNotFound] = createSignal(false)
   const [showHistory, setShowHistory] = createSignal(false)
   const [memBusy, setMemBusy] = createSignal(false)
   const [memMsg, setMemMsg] = createSignal('')
@@ -55,6 +57,9 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
     const myGen = ++pageGen
     setSelected(page)
     setEditing(false)
+    setNotFound(false)
+    setHistoryLoaded(false)
+    setCommits([])
     try {
       const res = await fetchWikiPage(page)
       if (myGen !== pageGen) return
@@ -64,8 +69,16 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
       const hist = await fetchWikiHistory(page)
       if (myGen !== pageGen) return
       setCommits(hist.commits)
+      setHistoryLoaded(true)
     } catch {
-      if (myGen === pageGen) setContent('*Page not found.*')
+      if (myGen === pageGen) {
+        setNotFound(true)
+        setContent('*Page not found.*')
+        setDraft('')
+        setPageMeta({})
+        setCommits([])
+        setHistoryLoaded(true)
+      }
     }
   }
 
@@ -106,13 +119,31 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
     }
   }
 
+  function resolveWikiHref(a: HTMLAnchorElement): string | null {
+    const localFile = a.getAttribute('data-local-file')
+    if (localFile && localFile.endsWith('.md') && !localFile.startsWith('/')) {
+      return localFile.replace(/^\.?\//, '')
+    }
+    const href = a.getAttribute('href') || ''
+    if (!href || href.startsWith('http://') || href.startsWith('https://')) return null
+    try {
+      const u = new URL(href, window.location.origin)
+      if (u.pathname.endsWith('/api/file')) {
+        const p = u.searchParams.get('path') || ''
+        if (p.endsWith('.md') && !p.startsWith('/')) return p.replace(/^\.?\//, '')
+      }
+    } catch {}
+    if (href.endsWith('.md')) return decodeURIComponent(href.replace(/^\.?\//, ''))
+    return null
+  }
+
   function onLinkClick(e: MouseEvent) {
     const a = (e.target as HTMLElement).closest('a') as HTMLAnchorElement | null
     if (!a) return
-    const href = a.getAttribute('href') || ''
-    if (href.endsWith('.md') && !href.startsWith('http')) {
+    const targetPage = resolveWikiHref(a)
+    if (targetPage) {
       e.preventDefault()
-      void openPage(decodeURIComponent(href.replace(/^\.?\//, '')))
+      void openPage(targetPage)
     }
   }
 
@@ -127,10 +158,12 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
           <button class="btn" disabled={memBusy()} onClick={() => void runMemory()}>
             {memBusy() ? 'Consolidating…' : 'Consolidate memory'}
           </button>
-          <button class="btn" onClick={() => setShowHistory(!showHistory())}>History ({commits().length})</button>
-          <button class="btn btn-primary" onClick={() => editing() ? void save() : setEditing(true)}>{editing() ? 'Save' : 'Edit'}</button>
+          <button class="btn" disabled={notFound()} onClick={() => setShowHistory(!showHistory())}>
+            {historyLoaded() ? `History (${commits().length})` : 'History'}
+          </button>
+          <button class="btn btn-primary" disabled={notFound()} onClick={() => editing() ? void save() : setEditing(true)}>{editing() ? 'Save' : 'Edit'}</button>
           <Show when={editing()}><button class="btn" onClick={() => setEditing(false)}>Cancel</button></Show>
-          <Show when={!editing() && !PROTECTED_PAGES.has(selected())}>
+          <Show when={!editing() && !notFound() && !PROTECTED_PAGES.has(selected())}>
             <button class="btn btn-danger" onClick={() => void removeCurrent()}>🗑 Delete</button>
           </Show>
         </div>
@@ -168,11 +201,18 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
         </Show>
 
         <div class="card">
-          <Show when={!editing()} fallback={
-            <textarea class="composer-textarea" style={{ 'min-height': '60vh', 'font-family': 'var(--mono)', 'font-size': '13px' }}
-              value={draft()} onInput={e => setDraft(e.currentTarget.value)} />
+          <Show when={!notFound()} fallback={
+            <div style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'space-between', gap: '12px', 'flex-wrap': 'wrap' }}>
+              <span style={{ color: 'var(--text-muted)' }}>Wiki page <code>{selected()}</code> was not found.</span>
+              <button class="btn" onClick={() => void openPage('Home.md')}>Back to Home.md</button>
+            </div>
           }>
-            <div ref={bodyRef} class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
+            <Show when={!editing()} fallback={
+              <textarea class="composer-textarea" style={{ 'min-height': '60vh', 'font-family': 'var(--mono)', 'font-size': '13px' }}
+                value={draft()} onInput={e => setDraft(e.currentTarget.value)} />
+            }>
+              <div ref={bodyRef} class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
+            </Show>
           </Show>
         </div>
       </div>

@@ -41,6 +41,48 @@ const TAB_ROW: QuickKey[] = [
 const REPEAT_DELAY_MS = 380
 const REPEAT_EVERY_MS = 75
 
+// Strip OSC 10 / 11 dynamic color query/set sequences unsupported by ghostty-vt's no-allocator WASM build.
+function createOscFilter() {
+  let pending = ''
+  return (chunk: string): string => {
+    const data = pending + chunk
+    pending = ''
+    let out = ''
+    let i = 0
+    while (i < data.length) {
+      const idx = data.indexOf('\x1b]', i)
+      if (idx === -1) { out += data.slice(i); break }
+      out += data.slice(i, idx)
+      const rest = data.slice(idx + 2)
+      // Check for incomplete prefix like "\x1b]" or "\x1b]1"
+      if (rest.length < 3 && (rest === '' || rest === '1' || rest === '10' || rest === '11')) {
+        pending = data.slice(idx)
+        break
+      }
+      const isOsc10Or11 = rest.startsWith('10;') || rest.startsWith('11;')
+      if (!isOsc10Or11) {
+        out += '\x1b]'
+        i = idx + 2
+        continue
+      }
+      // Find terminator BEL (\x07) or ST (\x1b\\)
+      const bel = data.indexOf('\x07', idx + 2)
+      const st = data.indexOf('\x1b\\', idx + 2)
+      let end = -1
+      let step = 0
+      if (bel !== -1 && (st === -1 || bel < st)) { end = bel; step = 1 }
+      else if (st !== -1) { end = st; step = 2 }
+      if (end === -1) {
+        if (data.length - idx < 256) { pending = data.slice(idx); break }
+        i = idx + 2
+      } else {
+        i = end + step
+      }
+    }
+    return out
+  }
+}
+
 export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let selectBody: HTMLPreElement | undefined
@@ -91,9 +133,14 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
       } catch {}
     }
 
+    const filterOsc = createOscFilter()
     ws = new WebSocket(wsUrl(targetUrl))
     ws.onopen = () => { sendResize(); term?.focus() }
-    ws.onmessage = e => { if (typeof e.data === 'string') term?.write(e.data) }
+    ws.onmessage = e => {
+      if (typeof e.data !== 'string') return
+      const cleaned = filterOsc(e.data)
+      if (cleaned) term?.write(cleaned)
+    }
     ws.onclose = (ev) => {
       if (myGen !== gen) return
       term?.write(`\r\n\x1b[90m[terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}]\x1b[0m\r\n`)

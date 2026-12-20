@@ -53,6 +53,7 @@ export function Sidebar(props: {
   quickLinks: QuickLink[]
   inboxUnread: number
   searchQuery: string
+  searching?: boolean
   onSearch: (q: string) => void
   showArchived: boolean
   onToggleArchived: () => void
@@ -90,12 +91,24 @@ export function Sidebar(props: {
 
   const archivedList = createMemo(() => props.sessions.filter(s => s.archived))
   const pinnedList = createMemo(() => visibleSessions().filter(s => props.pins[s.id]?.pinned))
-  const unpinnedList = createMemo(() => props.searchQuery.trim()
-    ? visibleSessions()
-    : visibleSessions().filter(s => !props.pins[s.id]?.pinned))
+  const unpinnedList = createMemo(() => {
+    const q = props.searchQuery.trim().toLowerCase()
+    if (!q) return visibleSessions().filter(s => !props.pins[s.id]?.pinned)
+    if (props.searching) {
+      return visibleSessions().filter(s =>
+        (s.title || '').toLowerCase().includes(q) || (s.cwd || '').toLowerCase().includes(q),
+      )
+    }
+    return visibleSessions()
+  })
 
   const groupedUnpinned = createMemo(() => {
-    if (props.searchQuery.trim()) return [{ label: `Matches (${unpinnedList().length})`, items: unpinnedList() }]
+    if (props.searchQuery.trim()) {
+      const label = props.searching
+        ? `Searching… (${unpinnedList().length} title matches)`
+        : `Matches (${unpinnedList().length})`
+      return [{ label, items: unpinnedList() }]
+    }
     const buckets: Record<string, SessionItem[]> = { Today: [], Yesterday: [], 'This Week': [], Older: [] }
     for (const s of unpinnedList()) buckets[dateBucket(s.updatedAt)].push(s)
     return Object.entries(buckets).filter(([, items]) => items.length > 0).map(([label, items]) => ({ label, items }))
@@ -177,9 +190,9 @@ export function Sidebar(props: {
             <span class={`badge badge-${s.agent}`}>{s.agent}</span>
             <span class="chat-row-time">{relTime(s.updatedAt)}</span>
           </div>
-          <Show when={s.match}>{(m) => (
+          <Show when={s.match} keyed>{(m) => (
             <div class="chat-row-snippet">
-              <For each={m().snippet}>{(p) => p.match ? <mark>{p.text}</mark> : p.text}</For>
+              <For each={m.snippet}>{(p) => p.match ? <mark>{p.text}</mark> : p.text}</For>
             </div>
           )}</Show>
         </button>

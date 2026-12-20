@@ -48,6 +48,7 @@ export function MessageView(props: {
   let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
   let lastCount = 0
+  let lastTailUuid = ''
   let pinned = true
   let lastScrollTop = 0
   let programmaticScrollUntil = 0
@@ -191,17 +192,29 @@ export function MessageView(props: {
       if (sid !== lastSession) {
         lastSession = sid
         lastCount = count
+        lastTailUuid = count > 0 ? list[count - 1].uuid : ''
         openActivity.clear()
         collapsedGalleries.clear()
         scrollToBottom(false)
         return
       }
-      const delta = count - lastCount
+      const prevTailUuid = lastTailUuid
+      const nextTailUuid = count > 0 ? list[count - 1].uuid : ''
+      let appendedCount = 0
+      if (count > 0 && nextTailUuid !== prevTailUuid) {
+        if (!prevTailUuid) {
+          appendedCount = count
+        } else {
+          const prevIdx = list.findIndex(m => m.uuid === prevTailUuid)
+          appendedCount = prevIdx >= 0 ? (count - 1 - prevIdx) : Math.max(0, count - lastCount)
+        }
+      }
       lastCount = count
-      const newest = delta > 0 ? list[count - 1] : null
+      lastTailUuid = nextTailUuid
+      const newest = appendedCount > 0 ? list[count - 1] : null
       const userSentNew = Boolean(newest && newest.role === 'user' && !isAgentNoticeMessage(newest))
       if (userSentNew || (pinned && !onlyPrompts)) scrollToBottom(false)
-      else if (delta > 0 || streamLen > 0) { if (delta > 0) setUnseen(u => u + delta) }
+      else if (appendedCount > 0) setUnseen(u => u + appendedCount)
     })
   })
 
@@ -350,31 +363,31 @@ export function MessageView(props: {
         </button>
       </Show>
 
-      <Show when={expandedTable()}>{(modal) => (
+      <Show when={expandedTable()} keyed>{(modal) => (
         <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
           <div class="md-table-modal-bar">
             <span>Table</span>
             <button ref={tableCloseBtn} class="btn btn-ghost" aria-label="Close expanded table" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={closeTableModal}>×</button>
           </div>
-          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal().html} />
+          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal.html} />
         </div>
       )}</Show>
 
-      <Show when={pdfModal()}>{(pdf) => (
-        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label={pdf().name}>
+      <Show when={pdfModal()} keyed>{(pdf) => (
+        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label={pdf.name}>
           <div class="md-table-modal-bar">
-            <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pdf().name}</span>
+            <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pdf.name}</span>
             <div style={{ display: 'flex', gap: '6px' }}>
-              <a class="btn" href={pdf().src} target="_blank" rel="noopener">Open ↗</a>
+              <a class="btn" href={pdf.src} target="_blank" rel="noopener">Open ↗</a>
               <button class="btn btn-ghost" aria-label="Close PDF" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setPdfModal(null)}>×</button>
             </div>
           </div>
-          <iframe src={pdf().src} style={{ flex: '1', border: 'none', width: '100%' }} />
+          <iframe src={pdf.src} style={{ flex: '1', border: 'none', width: '100%' }} />
         </div>
       )}</Show>
 
-      <Show when={lightbox()}>{(lb) => (
-        <Lightbox images={lb().images} initialIndex={lb().index} onClose={() => setLightbox(null)} />
+      <Show when={lightbox()} keyed>{(lb) => (
+        <Lightbox images={lb.images} initialIndex={lb.index} onClose={() => setLightbox(null)} />
       )}</Show>
     </div>
   )

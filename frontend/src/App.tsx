@@ -45,6 +45,7 @@ export default function App() {
   const [briefTick, setBriefTick] = createSignal(0)
   const [frontTick, setFrontTick] = createSignal(0)
   const [searchQuery, setSearchQuery] = createSignal('')
+  const [searching, setSearching] = createSignal(false)
   const [showArchived, setShowArchived] = createSignal(false)
   const [creating, setCreating] = createSignal(false)
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
@@ -75,22 +76,35 @@ export default function App() {
   const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
   const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
+  function inboxBadgeCount(r: { counts?: { action?: number; updates?: number }; actionCount?: number; unread?: number }): number {
+    if (r.counts && (r.counts.action !== undefined || r.counts.updates !== undefined)) {
+      return (r.counts.action || 0) + (r.counts.updates || 0)
+    }
+    return r.actionCount ?? r.unread ?? 0
+  }
+
   async function refreshSessions(q = searchQuery(), includeArch = showArchived()) {
     searchAbort?.abort()
     const ac = new AbortController()
     searchAbort = ac
     try {
       const res = await fetchSessions(q, 300, { includeArchived: includeArch, signal: ac.signal })
-      if (!ac.signal.aborted) setSessions(res.sessions)
+      if (!ac.signal.aborted) {
+        setSessions(res.sessions)
+        setSearching(false)
+      }
     } catch (err: any) {
-      if (err?.name !== 'AbortError') console.warn('[sessions] refresh failed:', err)
+      if (err?.name !== 'AbortError') {
+        console.warn('[sessions] refresh failed:', err)
+        setSearching(false)
+      }
     }
   }
 
   function openGlobalEvents() {
     if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
     const es = new EventSource(apiUrl('/api/events'))
-    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(r.actionCount ?? r.unread)).catch(() => {}) })
+    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(inboxBadgeCount(r))).catch(() => {}) })
     es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
     es.addEventListener('sessions_changed', () => void refreshSessions())
     es.onerror = () => {
@@ -164,7 +178,7 @@ export default function App() {
       fetchAgents().catch(() => ({ agents: [], defaultAgent: 'agy' })), fetchPins().catch(() => ({})),
       fetchQuickLinks().catch(() => []), fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
     ])
-    setAgents(ag.agents); setPins(pl); setQuickLinks(ql); setInboxUnread(ib.actionCount ?? ib.unread)
+    setAgents(ag.agents); setPins(pl); setQuickLinks(ql); setInboxUnread(inboxBadgeCount(ib))
     await refreshSessions('')
 
     // Idle-prefetch Terminal WASM bundle
@@ -237,7 +251,13 @@ export default function App() {
   function onSearch(q: string) {
     setSearchQuery(q)
     clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => void refreshSessions(q), 150)
+    if (q.trim()) {
+      setSearching(true)
+      searchTimer = setTimeout(() => void refreshSessions(q), 150)
+    } else {
+      setSearching(false)
+      void refreshSessions('')
+    }
   }
 
   async function handleNewChat(agent?: string) {
@@ -297,6 +317,7 @@ export default function App() {
         quickLinks={quickLinks()}
         inboxUnread={inboxUnread()}
         searchQuery={searchQuery()}
+        searching={searching()}
         onSearch={onSearch}
         showArchived={showArchived()}
         onToggleArchived={() => { const next = !showArchived(); setShowArchived(next); void refreshSessions(searchQuery(), next) }}
@@ -426,11 +447,11 @@ export default function App() {
           </Suspense>
         </Show>
 
-        <Show when={route().kind === 'chat' && currentChatId()}>{(id) => (
+        <Show when={route().kind === 'chat' ? currentChatId() : null} keyed>{(id) => (
           <>
             <Show when={currentTab() === 'chat'}>
               <MessageView
-                sessionId={id()}
+                sessionId={id}
                 cwd={currentSession()?.cwd}
                 messages={chat.messages()}
                 hasMore={chat.hasMore()}
@@ -444,14 +465,14 @@ export default function App() {
                 promptsOnly={promptsOnly()}
                 onExitPromptsOnly={() => setPromptsOnly(false)}
               />
-              <Composer sessionId={id()} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
+              <Composer sessionId={id} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
             </Show>
             <Show when={currentTab() === 'page'}>
-              <FrontPageTab sessionId={id()} refreshTick={frontTick()} onOpenFile={p => setPreview({ path: p })} confirm={askConfirm} />
+              <FrontPageTab sessionId={id} refreshTick={frontTick()} onOpenFile={p => setPreview({ path: p })} confirm={askConfirm} />
             </Show>
             <Show when={currentTab() === 'sidecar'}>
               <SidecarTab
-                sessionId={id()}
+                sessionId={id}
                 cwd={currentSession()?.cwd || ''}
                 agents={agents()}
                 nestedSidecars={currentSession()?.sidecars || []}
@@ -460,17 +481,17 @@ export default function App() {
               />
             </Show>
             <Show when={currentTab() === 'diff'}>
-              <DiffTab sessionId={id()} />
+              <DiffTab sessionId={id} />
             </Show>
             <Show when={currentTab() === 'terminal'}>
               <Suspense fallback={<div style={{ padding: '24px', color: 'var(--text-muted)' }}>Loading terminal…</div>}>
                 <Show when={currentSession()?.hasTmux || currentSession()?.isActive} fallback={
                   <div class="scroll-body"><div class="page-wrap"><div class="card">
                     <div>Session tmux pane is dormant.</div>
-                    <div><button class="btn btn-primary" onClick={async () => { await resumeChat(id()); await refreshSessions() }}>Resume session</button></div>
+                    <div><button class="btn btn-primary" onClick={async () => { await resumeChat(id); await refreshSessions() }}>Resume session</button></div>
                   </div></div></div>
                 }>
-                  <Terminal sessionId={id()} onDisconnected={() => void refreshSessions()} />
+                  <Terminal sessionId={id} onDisconnected={() => void refreshSessions()} />
                 </Show>
               </Suspense>
             </Show>
@@ -478,8 +499,8 @@ export default function App() {
         )}</Show>
       </main>
 
-      <Show when={preview()}>{(pr) => (
-        <FilePreviewDrawer path={pr().path} line={pr().line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
+      <Show when={preview()} keyed>{(pr) => (
+        <FilePreviewDrawer path={pr.path} line={pr.line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
       )}</Show>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
       <BugReportModal draft={bugReporter.draft()} agents={agents()} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />

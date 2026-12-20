@@ -9,6 +9,7 @@ export function SchedulerView(props: {
 }) {
   const [rules, setRules] = createSignal<any[]>([])
   const [runs, setRuns] = createSignal<any[]>([])
+  const [loaded, setLoaded] = createSignal(false)
   const [adding, setAdding] = createSignal(false)
   const [id, setId] = createSignal('')
   const [kind, setKind] = createSignal<'command' | 'chat'>('command')
@@ -28,6 +29,7 @@ export function SchedulerView(props: {
       setRules(res.rules)
       setRuns(res.runs)
     } catch (e: any) { setError(e?.message || 'Load failed') }
+    finally { setLoaded(true) }
   }
 
   createEffect(() => { void load() })
@@ -110,7 +112,7 @@ export function SchedulerView(props: {
           </div>
         </Show>
 
-        <For each={rules()} fallback={<div class="card" style={{ color: 'var(--text-muted)' }}>No scheduled jobs yet.</div>}>{(r) => (
+        <For each={rules()} fallback={<div class="card" style={{ color: 'var(--text-muted)' }}>{loaded() ? 'No scheduled jobs yet.' : 'Loading scheduled jobs…'}</div>}>{(r) => (
           <div class="card">
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
               <strong style={{ flex: '1' }}>{r.id}</strong>

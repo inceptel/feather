@@ -205,22 +205,22 @@ export function InboxHotMicBar(props: {
 
   return (
     <div class="imsg-hotmic-dock" data-testid="hot-mic-bar" data-bug-ignore="true">
-      <Show when={lastRes()}>{(res) => (
+      <Show when={lastRes()} keyed>{(res) => (
         <div class="imsg-hotmic-receipt">
           <div class="imsg-hotmic-reply">
-            <span>{res().spokenReply}</span>
+            <span>{res.spokenReply}</span>
             <button type="button" class="imsg-hotmic-x" aria-label="Dismiss reply" onClick={() => setLastRes(null)}>×</button>
           </div>
           <div class="imsg-hotmic-pills">
-            <For each={res().executed}>{(act) => (
+            <For each={res.executed}>{(act) => (
               <span class="imsg-hotmic-pill">✓ {act.label}</span>
             )}</For>
-            <Show when={res().undoIds.length > 0}>
+            <Show when={res.undoIds.length > 0}>
               <button
                 type="button"
                 class="imsg-hotmic-undo"
                 onClick={async () => {
-                  const ids = res().undoIds
+                  const ids = res.undoIds
                   setLastRes(null)
                   await props.onUndoIds(ids)
                 }}
@@ -263,7 +263,7 @@ export function InboxHotMicBar(props: {
 
         <input
           class="imsg-hotmic-input"
-          placeholder={holding() ? 'Release to send…' : 'Hold button to talk, or type…'}
+          placeholder={holding() ? 'Release to send…' : 'Or type…'}
           value={text()}
           onInput={e => setText(e.currentTarget.value)}
         />
