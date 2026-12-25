@@ -4,6 +4,24 @@ A local HTML page or video can run in an assistant reply. Select **Open here** o
 
 **Pin** keeps the page above the messages on a phone and beside them in a wide conversation. **Expand** fills the chat area. **Shrink** or Escape returns to the previous view. Pinning, expanding and receiving a new message keep the same running page. Closing, replacing it, leaving the conversation or reloading the browser can end that session. An unsent film frame is stored with the draft.
 
+## Try Mooncourt
+
+| Before the first serve | After a miss and a new title file |
+| --- | --- |
+| ![The History arrow beside Attach in the composer](./examples/mooncourt-serve.png) | ![The same arrow above Send, the updated title and a score of 0 to 1](./examples/mooncourt-point.png) |
+
+With this checkout as the chat’s working directory, ask for a reply containing the following Markdown link. The assistant should return it as a link outside a code block.
+
+```markdown
+[Mooncourt](./docs/examples/mooncourt.html#live)
+```
+
+1. Turn on **Chat effects**. Select **Serve** and leave the lower paddle still. When Orbit scores, the **Sent message history** button moves. Try it, close the history and select **Undo**.
+2. Turn on **Share new files**. Attach a plain text file in chat. Its first line becomes the title immediately, before you send anything. The score stays the same. An image changes the court background.
+3. Edit [mooncourt.live.json](./examples/mooncourt.live.json) while the game is open. Replace `move-history` with `pulse-attach`, wait a moment and miss another serve. Now the attachment button lights up.
+
+The [game](./examples/mooncourt.html) draws its own scoreboard. The rule watches the score element named `cpu`. Feather handles the effect on its own controls.
+
 ## Reviewing video
 
 In a reply, **Frame on pause** starts on. In the regular file viewer it starts off. Play a local film, then pause or scrub while paused. The composer shows one removable JPEG with the playback time and film name. Tap the camera for a manual capture. The next capture from that film replaces its previous unsent frame. Other attachments and any typed note stay put.
