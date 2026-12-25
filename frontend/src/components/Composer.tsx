@@ -1,3 +1,6 @@
+import { frameCaption, readyForMessage } from '../live/frames'
+import { useLiveThread } from '../live/thread'
+import { acceptFrames, AttachmentStrip, clearPreviews, warnStorage, type PendingAttachment } from './AttachmentStrip'
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from 'solid-js'
 import { transcribeAudio, uploadFile } from '../api'
 import { resizeImage } from '../lib/attachments'
@@ -20,27 +23,20 @@ interface Props {
   sessionId: string
   disabled?: boolean
   onSend: (targetSessionId: string, text: string, messageId: string) => Promise<void>
-  onMountRef?: (api: {
-    focus: () => void
-    typeChar: (ch: string) => void
-    addFiles: (files: FileList | File[]) => void
-    isExpanded: () => boolean
-    collapse: () => void
-  }) => void
+  onMountRef?: (api: ComposerApi) => void
 }
 
-interface PendingAttachment {
-  id: string
-  name: string
-  blob: Blob
-  isImage: boolean
-  previewUrl?: string
-  uploadedPath?: string
-  failed?: boolean
-  error?: string
+export interface ComposerApi {
+  focus: () => void
+  typeChar: (ch: string) => void
+  addFiles: (files: FileList | File[]) => void
+  isExpanded: () => boolean
+  collapse: () => void
 }
 
 export function Composer(props: Props) {
+  const live = useLiveThread()
+  let disposed = false
   const [text, setText] = createSignal('')
   const [sending, setSending] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
@@ -71,14 +67,10 @@ export function Composer(props: Props) {
         draftText: autoSend ? (props.sessionId === originId ? text() : '') : '',
         autoSend,
       }
-      await putMediaRecord(rec).catch(() => {})
+      await putMediaRecord(rec).catch(warnStorage)
       await processAudioRecord(rec)
     },
   })
-
-  function clearPreviews(list: PendingAttachment[]) {
-    for (const item of list) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
-  }
 
   function resizeTextarea() {
     if (!taRef || expanded()) return
@@ -95,7 +87,7 @@ export function Composer(props: Props) {
   async function loadOutboxForSession(sid: string) {
     try {
       const records = await listMediaRecords('local', sid)
-      if (props.sessionId !== sid) return
+      if (disposed || props.sessionId !== sid) return
       const restoredFiles: PendingAttachment[] = []
       let restoredAudio: MediaOutboxRecord | null = null
       for (const r of records) {
@@ -104,18 +96,22 @@ export function Composer(props: Props) {
         } else {
           const isImg = r.kind === 'image'
           restoredFiles.push({
-            id: r.id, name: r.name, blob: r.blob, isImage: isImg,
+            id: r.id, name: r.name, blob: r.blob, isImage: isImg, frame: r.frame,
             previewUrl: isImg ? URL.createObjectURL(r.blob) : undefined,
             uploadedPath: r.uploadedPath, failed: r.status === 'failed', error: r.error,
           })
         }
       }
-      if (restoredFiles.length) setFiles(restoredFiles)
+      if (restoredFiles.length) setFiles(current => {
+        const keep = restoredFiles.filter(r => !current.some(c => c.id === r.id || (r.frame && c.frame?.path === r.frame.path)))
+        clearPreviews(restoredFiles.filter(f => !keep.includes(f)))
+        return [...current, ...keep]
+      })
       if (restoredAudio) {
         setFailedAudio(restoredAudio)
         setStatus(restoredAudio.error || 'Recovered unsent voice memo — tap Retry or Download')
       }
-    } catch { /* IndexedDB unavailable */ }
+    } catch (err) { warnStorage(err) }
   }
 
   createEffect(on(() => props.sessionId, (sid) => {
@@ -135,6 +131,7 @@ export function Composer(props: Props) {
     if (!list || !list.length) return
     const originId = props.sessionId
     const items = Array.from(list)
+    live?.share(originId, items)
     const added: PendingAttachment[] = []
     for (const raw of items) {
       const isImage = isImageFile(raw)
@@ -142,10 +139,13 @@ export function Composer(props: Props) {
       const id = crypto.randomUUID()
       const name = raw.name || (isImage ? `pasted-${Date.now().toString(36)}.png` : 'attachment')
       added.push({ id, name, blob, isImage, previewUrl: isImage ? URL.createObjectURL(blob) : undefined })
-      void putMediaRecord({ id, boxId: 'local', sessionId: originId, name, kind: isImage ? 'image' : 'file', status: 'draft', blob }).catch(() => {})
+      void putMediaRecord({ id, boxId: 'local', sessionId: originId, name, kind: isImage ? 'image' : 'file', status: 'draft', blob }).catch(warnStorage)
     }
-    if (props.sessionId === originId) setFiles(prev => [...prev, ...added])
+    if (!disposed && props.sessionId === originId) setFiles(prev => [...prev, ...added])
+    else clearPreviews(added)
   }
+
+  acceptFrames(() => props.sessionId, () => !disposed && !sending() && !props.disabled, files, setFiles)
 
   function removeFile(id: string) {
     setFiles(prev => {
@@ -153,7 +153,7 @@ export function Composer(props: Props) {
       if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
       return prev.filter(x => x.id !== id)
     })
-    void deleteMediaRecord(id).catch(() => {})
+    void deleteMediaRecord(id).catch(warnStorage)
   }
 
   function handlePaste(e: ClipboardEvent) {
@@ -166,7 +166,7 @@ export function Composer(props: Props) {
     await withMediaRecordClaim(record.id, async () => {
       if (record.blob.size < MIN_AUDIO_BYTES || record.blob.size > MAX_AUDIO_BYTES) {
         const msg = record.blob.size < MIN_AUDIO_BYTES ? 'Recording too short (< 1 KB)' : 'Recording exceeds 25 MB transcription limit — tap Download'
-        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(() => {})
+        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(warnStorage)
         if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', error: msg }); setStatus(msg) }
         return
       }
@@ -176,27 +176,29 @@ export function Composer(props: Props) {
           if (props.sessionId === originId) setStatus(a > 1 ? `Transcribing · ${a}/3…` : 'Transcribing…')
         })
         if (!transcript) throw new Error('No speech detected')
-        await patchMediaRecord(record.id, { status: 'delivered', transcript, error: undefined }).catch(() => {})
+        await patchMediaRecord(record.id, { status: 'delivered', transcript, error: undefined }).catch(warnStorage)
         if (record.autoSend) {
           const combined = [(record.draftText || '').trim(), transcript].filter(Boolean).join(' ')
-          await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [])
-          await deleteMediaRecord(record.id).catch(() => {})
+          if (!await readyForMessage(originId) || !await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [])) {
+            throw new Error('Voice message was not sent. Review your attachments and retry.')
+          }
+          await deleteMediaRecord(record.id).catch(warnStorage)
         } else {
           const curDraft = props.sessionId === originId ? text() : (localStorage.getItem(draftKey(originId)) || '')
           updateText(curDraft ? `${curDraft} ${transcript}` : transcript, originId)
           if (props.sessionId === originId) setStatus('')
-          await deleteMediaRecord(record.id).catch(() => {})
+          await deleteMediaRecord(record.id).catch(warnStorage)
         }
       } catch (err: any) {
         const msg = err?.message || 'Transcription failed'
-        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(() => {})
+        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(warnStorage)
         if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', error: msg }); setStatus(msg) }
       }
     })
   }
 
   async function sendPayload(targetId: string, val: string, pending: PendingAttachment[]) {
-    if ((!val && !pending.length) || sending()) return
+    if ((!val && !pending.length) || sending()) return false
     const fp = `${val}::${pending.map(p => p.id).join(',')}`
     if (!pendingSend || pendingSend.sessionId !== targetId || pendingSend.fingerprint !== fp) {
       pendingSend = { sessionId: targetId, fingerprint: fp, messageId: crypto.randomUUID() }
@@ -215,34 +217,40 @@ export function Composer(props: Props) {
           })
           uploadedPath = up.path
           item.uploadedPath = uploadedPath
-          void patchMediaRecord(item.id, { status: 'uploaded', uploadedPath }).catch(() => {})
+          void patchMediaRecord(item.id, { status: 'uploaded', uploadedPath }).catch(warnStorage)
         }
+        if (item.frame) parts.push(frameCaption(item.frame))
         parts.push(item.isImage ? `[Attached image: ${uploadedPath}]` : `[Attached file: ${uploadedPath}] (${item.name})`)
       }
       await props.onSend(targetId, parts.join('\n'), msgId)
       pendingSend = null
       if (val) pushInputHistory(val)
-      for (const item of pending) void deleteMediaRecord(item.id).catch(() => {})
+      for (const item of pending) void deleteMediaRecord(item.id).catch(warnStorage)
       clearPreviews(pending)
       if (props.sessionId === targetId) {
         if (text() === textBeforeSend || text().trim() === val) {
           setText('')
           localStorage.removeItem(draftKey(targetId))
         }
-        setHistIdx(-1); setFiles([]); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
+        setFiles(current => current.filter(f => !pending.includes(f)))
+        setHistIdx(-1); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
         if (!text()) taRef?.blur() // keep focus when the user is already typing the next message
       } else {
         localStorage.removeItem(draftKey(targetId))
       }
+      return true
     } catch (err: any) {
-      for (const item of pending) if (!item.uploadedPath) void patchMediaRecord(item.id, { status: 'failed', error: err?.message }).catch(() => {})
+      for (const item of pending) if (!item.uploadedPath) void patchMediaRecord(item.id, { status: 'failed', error: err?.message }).catch(warnStorage)
       if (props.sessionId === targetId) setStatus(err?.message || 'Send failed — tap Send to retry')
+      return false
     } finally { setSending(false) }
   }
 
   async function submit() {
     if (voice.recording()) { voice.stopAndSend(); return }
-    await sendPayload(props.sessionId, text().trim(), [...files()])
+    const id = props.sessionId, val = text()
+    if (await readyForMessage(id) && !disposed && props.sessionId === id && val === text())
+      await sendPayload(id, val.trim(), [...files()])
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -284,7 +292,7 @@ export function Composer(props: Props) {
     }
     window.addEventListener('online', onOnline)
     window.addEventListener('paste', onWindowPaste)
-    onCleanup(() => { window.removeEventListener('online', onOnline); window.removeEventListener('paste', onWindowPaste); voice.cleanup(); clearPreviews(files()) })
+    onCleanup(() => { disposed = true; window.removeEventListener('online', onOnline); window.removeEventListener('paste', onWindowPaste); voice.cleanup(); clearPreviews(files()) })
   })
   const fmtTimer = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   const recentHistory = () => getInputHistory().slice(-25).reverse()
@@ -319,24 +327,13 @@ export function Composer(props: Props) {
                   <button class="btn" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => void processAudioRecord(memo())}>Retry</button>
                 </Show>
                 <button class="btn" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => downloadBlob(memo().blob, memo().name)}>Download</button>
-                <button class="btn btn-ghost" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => { void deleteMediaRecord(memo().id).catch(() => {}); setFailedAudio(null); setStatus('') }}>Dismiss</button>
+                <button class="btn btn-ghost" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => { void deleteMediaRecord(memo().id).catch(warnStorage); setFailedAudio(null); setStatus('') }}>Dismiss</button>
               </>
             )}</Show>
           </div>
         </Show>
 
-        <Show when={files().length > 0}>
-          <div class="attach-strip">
-            <For each={files()}>{(f) => (
-              <span class="attach-chip">
-                <Show when={f.previewUrl} fallback={<span>📎</span>}><img class="attach-thumb" src={f.previewUrl} alt={f.name} /></Show>
-                <span class="attach-name">{f.name}</span>
-                <Show when={f.failed}><button type="button" class="attach-x" title="Download local copy" onClick={() => downloadBlob(f.blob, f.name)}>⬇</button></Show>
-                <button type="button" class="attach-x" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f.id)}>×</button>
-              </span>
-            )}</For>
-          </div>
-        </Show>
+        <AttachmentStrip files={files()} remove={removeFile} />
 
         <Show when={historyOpen()}>
           <div class="history-popover">

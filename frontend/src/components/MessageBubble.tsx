@@ -1,3 +1,4 @@
+import { LiveSlot } from '../live/LiveSlot'
 import { For, Show, createMemo } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
 import { agentNotice } from '../lib/agentNotice'
@@ -80,6 +81,8 @@ function TextWithAttachments(props: {
 }
 
 export function MessageBubble(props: {
+  sessionId: string
+  last: boolean
   msg: ChatMessage
   cwd?: string
   resultsById: Map<string, ContentBlock>
@@ -93,6 +96,7 @@ export function MessageBubble(props: {
   promptsOnly?: boolean
   onViewReply?: () => void
 }) {
+  let bubble!: HTMLDivElement
   const notice = createMemo(() => noticeFor(props.msg))
   const imgs = createMemo(() => imagesForMessage(props.msg, props.resultsById, props.cwd))
 
@@ -128,6 +132,7 @@ export function MessageBubble(props: {
       }
     >
       <div
+        ref={bubble}
         class={props.msg.role === 'user' ? 'msg-user' : 'msg-assistant'}
         data-msg-uuid={props.msg.uuid}
         data-has-gallery={imgs().length > 0 ? '1' : undefined}
@@ -170,6 +175,10 @@ export function MessageBubble(props: {
             </Show>
           </>
         )}</For>
+
+        <Show when={props.msg.role === 'assistant' && /\.(?:html?|mp4|mov|m4v|webm|mkv)\b/i.test(plainMessageText(props.msg))}>
+          <LiveSlot bubble={bubble} row={props.msg.uuid} sessionId={props.sessionId} cwd={props.cwd} last={props.last} />
+        </Show>
 
         <Show when={props.msg.role !== 'user' && imgs().length > 0}>
           <ImageGallery

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:">
+<title>Mooncourt</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;font-family:Inter,system-ui,sans-serif;color:white;background:#09152c}
+body{display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+header{height:66px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 20px;flex-shrink:0;background:#111b31;border-bottom:1px solid #ffffff20}
+h1{font-size:clamp(16px,4vw,25px);letter-spacing:-.04em;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:1.45}
+.score{display:flex;gap:16px;flex-shrink:0}.score label{display:flex;flex-direction:column;align-items:center;color:#8ef7dc;font-size:10px;font-weight:650;letter-spacing:.13em;text-transform:uppercase}.score label+label{color:#ffb793}
+b{font:650 22px/1.1 ui-rounded,system-ui;font-variant-numeric:tabular-nums;color:#f9faff;letter-spacing:0}
+main:has(#start[hidden]){touch-action:none}
+main{position:relative;flex:1;min-height:0;cursor:crosshair;outline:none}
+canvas{width:100%;height:100%;display:block}
+#start{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:8px;background:linear-gradient(transparent 8%,#0811282b 40%,#07111d3b 80%,transparent)}
+#start[hidden]{display:none}
+#prompt{font-size:clamp(22px,6vw,35px);font-weight:690;letter-spacing:-.04em;text-shadow:0 2px 6px #0e142b}
+#hint{font-size:13px;font-weight:520;letter-spacing:.01em;text-shadow:0 2px 4px #07111d}
+button{color:#101c2a;background:#a4f6df;border:none;border-radius:30px;font:700 15px system-ui;min-width:132px;margin:9px auto 0;padding:0 22px;min-height:45px;cursor:pointer;box-shadow:0 6px 22px #09102760}
+button:focus-visible,main:focus-visible{outline:2px solid white;outline-offset:-3px}
+#tools{height:45px;display:flex;align-items:center;padding:0 12px 0 16px;gap:10px;border-top:1px solid #ffffff23;color:#c5ccdd;font-size:12px;background:#111b31}
+#status{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tools button{background:transparent;color:#e4e6f4;border-radius:12px;margin:0;min-width:48px;min-height:44px;font-size:12px;padding:0 6px;box-shadow:none}
+#tools button:disabled{opacity:.42;cursor:default}
+@media(max-height:400px){header{height:49px;padding:0 14px}#tools{height:44px}.score{gap:10px}b{font-size:18px}#start{gap:3px}#hint{font-size:12px}#prompt{font-size:22px}}
+@media(max-height:260px){
+  header{height:44px}
+  #start{gap:0}
+  #prompt{font-size:18px}
+  #hint{display:none}
+  #start button{margin-top:6px}
+  #tools{padding-left:12px;font-size:11px}
+}
+@media(max-height:204px){
+  #prompt{display:none}#start button{margin:0}
+}
+@media(max-height:181px){
+  header{padding:0 10px}
+  h1{max-width:calc(100% - 190px);font-size:14px}
+  #tools{position:absolute;top:0;right:95px;height:44px;gap:0;padding:0;border:none;background:transparent}
+  #tools button{padding:0 3px;min-width:44px}
+  #status{display:none}
+}
+</style></head>
+<body>
+<header><h1 id="name">Mooncourt</h1><div class="score" aria-live="polite"><label>You<b id="you">0</b></label><label>Orbit<b id="cpu">0</b></label></div></header>
+<main id="stage" tabindex="0" aria-label="Move the lower paddle by dragging, moving the mouse, or pressing left and right. Space pauses or serves.">
+<canvas></canvas>
+<div id="start"><div id="prompt">You're in mint</div><div id="hint">Drag the lower paddle to play.</div><button id="serve">Serve</button></div>
+</main>
+<footer id="tools"><span id="status" role="status">Drag, move the mouse or use ← →</span><button id="pause" disabled>Pause</button><button id="reset">Reset</button></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const court=$('stage'), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
+let version=0, pic=null
+const page = window.feather
+// The live rules can change while a point is being played. The scoreboard
+// below is normal game UI. No part of the game moves a control in Feather.
+page?.on('data', data => {
+  if(typeof data?.title === 'string') $('name').textContent=data.title.slice(0,60)
+})
+page?.on('visibility', visible => { if(!visible) pause() })
+page?.on('file', async file => {
+  const seq=++version
+  if(file.type.startsWith('image/') || /\.(?:png|webp|gif|jpe?g|avif)$/i.test(file.name)){
+    const url=URL.createObjectURL(file)
+    try{
+      const image=new Image()
+      image.src=url
+      await image.decode()
+      if(version!==seq)return
+      pic=image
+      backdrop()
+      draw()
+    }catch{if(version===seq)$('status').textContent='Couldn’t open this image.'}
+    finally{URL.revokeObjectURL(url)}
+  }else{
+    try{
+      const name=(await file.slice(0,1024).text()).trim().split('\n')[0]
+      if(seq===version && name)$('name').textContent=name.slice(0,60)
+    }catch{if(version===seq)$('status').textContent='Couldn’t open this file.'}
+  }
+})
+let w=0,h=0,scale=1,scene=document.createElement('canvas'),you=0,cpu=0,round=0
+let player=.5,aim=.5,bot=.5,ball={x:.5,y:.68,vx:0,vy:0},trail=[],phase='ready'
+let dir=0,prev=0,points=0
+const mint='#89fada',peach='#ffab89',clamp=(n,a,b)=>Math.max(a,Math.min(n,b))
+function clear(g){g.clearRect(0,0,w,h)}
+function roundRect(g,x,y,w,h,r,fill){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function disc(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function backdrop(){
+  const g=scene.getContext('2d');g.setTransform(scale,0,0,scale,0,0)
+  const grad=g.createLinearGradient(0,0,0,h)
+  ;['#081531','#223864','#4c477d','#142d4a','#091d32'].forEach((c,i)=>grad.addColorStop(i/4,c))
+  g.fillStyle=grad;g.fillRect(0,0,w,h)
+  const cx=w*.52, cy=h*.47, sun=Math.min(w*.265,h*.264)
+  const halo=g.createRadialGradient(cx,cy,sun*.55,cx,cy,sun*1.95)
+  halo.addColorStop(0,'#ffb3af63');halo.addColorStop(1,'#ff879900')
+  g.fillStyle=halo;g.fillRect(0,0,w,h)
+  for(let i=1;i<110;i++){
+    const x=(Math.sin(i*23.441)*.5+.5)*w,y=(i*111.132%233)/233*h
+    disc(g,x,y,i%11===0?1.18:.68,'#ffffff68')
+  }
+  const moon=g.createLinearGradient(0,cy-sun,0,cy+sun)
+  moon.addColorStop(0,'#ffb9ab');moon.addColorStop(1,'#bb77ac18');disc(g,cx,cy,sun,moon)
+  g.save();g.beginPath();g.arc(cx,cy,sun,0,Math.PI*2);g.clip()
+  for(let i=0;i<11;i++){g.fillStyle='#19284750';g.fillRect(cx-sun,cy+(i-4)*sun*.16,sun*2,1.3+i*.55)}
+  g.restore()
+  for(let n=0;n<3;n++) {
+    g.beginPath();g.moveTo(0,h)
+    for(let i=0;i<=36;i++){
+      const x=i/36, y=.57+.09*n+Math.sin(i*.39+n)*.028+Math.sin(i*1.23+n*3)*.016-Math.pow(Math.abs(x-.5),2)*.52
+      g.lineTo(x*w,h*y)
+    }
+    g.lineTo(w,h);g.closePath();g.fillStyle=['#3035609e','#242654b3','#131e40bf'][n];g.fill()
+  }
+  if(pic){
+    const s=Math.max(w/pic.naturalWidth,h/pic.naturalHeight)
+    g.drawImage(pic,(w-pic.naturalWidth*s)/2,(h-pic.naturalHeight*s)/2,pic.naturalWidth*s,pic.naturalHeight*s)
+    g.fillStyle='#08152e78';g.fillRect(0,0,w,h)
+  }
+  g.strokeStyle='#ffffff35';g.lineWidth=1;g.setLineDash([5,7]);g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();g.setLineDash([])
+  g.strokeStyle='#fff3';g.beginPath();g.arc(w*.5,h*.5,Math.min(w,h)*.13,0,Math.PI*2);g.stroke()
+}
+function draw(){
+  if(!w||!h)return
+  ctx.drawImage(scene,0,0,w,h)
+  for(const [x,y,l,c] of [[bot,.071,.195,peach],[player,.929,.232,mint]]){
+    const t=Math.max(7,Math.min(11,h*.021))
+    ctx.shadowColor=c;ctx.shadowBlur=14
+    roundRect(ctx,(x-l/2)*w,y*h-t/2,l*w,t,t/2,c)
+    ctx.shadowBlur=0
+    roundRect(ctx,(x-l/2)*w+4,y*h-t/2+1,l*w-8,1.4,1,'#ffffffbd')
+  }
+  if(phase==='ready'||phase==='point')return
+  const r=Math.max(5,Math.min(w,h)*.016)
+  trail.forEach((v,i)=>disc(ctx,v.x*w,v.y*h,r*(i+1)/11,'#ffffff48'))
+  ctx.shadowColor='#fff';ctx.shadowBlur=14;disc(ctx,ball.x*w,ball.y*h,r,'white');ctx.shadowBlur=0
+}
+new ResizeObserver(()=>{
+  w=Math.max(1,court.clientWidth);h=Math.max(1,court.clientHeight);scale=Math.min(devicePixelRatio||1,2)
+  canvas.width=scene.width=Math.round(w*scale);canvas.height=scene.height=Math.round(h*scale)
+  ctx.setTransform(scale,0,0,scale,0,0);backdrop();draw()
+}).observe(court)
+function show(head,hint,button){
+  $('prompt').textContent=head;$('hint').textContent=hint;$('serve').textContent=button;$('start').hidden=false
+  $('pause').disabled=true;draw()
+}
+function run(){
+  if(phase!=='paused'){
+    round++;trail=[];points=0;player=aim=bot=.5
+    ball={x:.5,y:.28,vx:(round%2===1?-1:1)*(.22+Math.random()*.056),vy:.45}
+  }
+  phase='playing';prev=performance.now();$('start').hidden=true;$('pause').disabled=false
+  $('status').textContent='Drag or use ← → to return the ball';court.focus({preventScroll:true});draw()
+  ticket=requestAnimationFrame(loop)
+}
+function end(lost){
+  phase='point';if(lost)cpu++;else you++
+  $('you').textContent=you;$('cpu').textContent=cpu
+  $('status').textContent='Rally '+round+'  ·  '+points+' returns'
+  show(lost?'Orbit scores':'Your point',lost?'Try moving earlier.':'Aim with the edge of your paddle.','Serve again')
+}
+function step(dt){
+  if(dir)aim=clamp(aim+dir*dt*1.45,.116,.884)
+  player+=clamp(aim-player,-dt*2.7,dt*2.7)
+  const bx=ball.x+Math.sin((round+points)*2.51)*.066
+  bot=clamp(bot+clamp(bx-bot,-dt*.46,dt*.46),.098,.902)
+  const oldY=ball.y,rad=Math.max(5,Math.min(w,h)*.016)
+  ball.x+=ball.vx*dt;ball.y+=ball.vy*dt
+  if(ball.x<rad/w||ball.x>1-rad/w){ball.vx*=-1;ball.x=clamp(ball.x,rad/w,1-rad/w)}
+  const floor=.929-(rad+Math.max(3.5,Math.min(5.5,h*.0105)))/h
+  const down=ball.vy>0, spot=down?player:bot,len=down?.116:.0975
+  if((down&&oldY<floor&&ball.y>=floor)||(!down&&oldY>1-floor&&ball.y<=1-floor)){
+    const offset=ball.x-spot
+    if(Math.abs(offset)<=len+rad/w){
+      points++;ball.vy=-Math.sign(ball.vy)*Math.min(.99,Math.abs(ball.vy)*1.082)
+      ball.vx=clamp(ball.vx*.48+.48*offset/len,-.81,.81)
+      if(Math.abs(ball.vx)<.115)ball.vx=ball.vx<0?-.115:.115
+    }
+  }
+  if(ball.y>1+rad/h||ball.y<-rad/h)end(down)
+}
+let ticket=0
+function loop(now){
+  if(phase!=='playing'||now<=prev){if(phase==='playing')ticket=requestAnimationFrame(loop);return}
+  let dt=Math.min(.09,(now-prev)/1000);prev=now
+  while(dt>.000001&&phase==='playing'){const chunk=Math.min(dt,1/120);step(chunk);dt-=chunk}
+  trail.push({x:ball.x,y:ball.y});if(trail.length>9)trail.shift()
+  draw();if(phase==='playing')ticket=requestAnimationFrame(loop)
+}
+function pause(){
+  if(phase!=='playing')return
+  cancelAnimationFrame(ticket);phase='paused';show('Paused','Your score is saved.','Resume')
+}
+function reset(){
+  cancelAnimationFrame(ticket);phase='ready';round=cpu=you=dir=0;bot=player=aim=.5
+  $('you').textContent=$('cpu').textContent='0';$('status').textContent='Drag, move the mouse or use ← →'
+  show("You're in mint",'Drag the lower paddle to play.','Serve')
+  page?.emit('reset')
+}
+$('serve').onclick=run;$('pause').onclick=pause;$('reset').onclick=reset
+function move(e){
+  if(phase!=='playing')return
+  aim=clamp((e.clientX-court.getBoundingClientRect().left)/w,.116,.884)
+}
+court.addEventListener('pointermove',move)
+court.addEventListener('pointerdown',e=>{if(phase==='playing'){court.setPointerCapture(e.pointerId);move(e)}})
+window.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){dir=e.key==='ArrowLeft'?-1:1;e.preventDefault()}
+  if(e.code==='Space'&&document.activeElement?.tagName!=='BUTTON'&&!e.repeat){e.preventDefault();phase==='playing'?pause():run()}
+})
+window.addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))dir=0})
+window.addEventListener('blur',()=>dir=0)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+</script></body></html>

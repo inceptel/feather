@@ -1,5 +1,8 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
+import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
+import { isOptimisticMessage } from '../lib/delivery'
+import { createReadingPosition } from '../lib/readingPosition'
 import { linkTarget } from '../lib/linkTarget'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 import type { InlineImageItem } from '../lib/mediaExtract'
@@ -7,18 +10,6 @@ import { fileKind, pageUrl } from '../lib/path'
 import { ActivityGroup } from './ActivityGroup'
 import { Lightbox } from './Lightbox'
 import { MessageBubble, imagesForMessage, isAgentNoticeMessage, plainMessageText } from './MessageBubble'
-
-function isTraceOnlyMessage(msg: ChatMessage): boolean {
-  if (msg.role !== 'assistant') return false
-  const blocks = msg.content || []
-  const hasVisibleText = blocks.some(b => b.type === 'text' && b.text?.trim())
-  const hasTrace = blocks.some(b => (b.type === 'thinking' && b.thinking?.trim()) || b.type === 'tool_use')
-  return hasTrace && !hasVisibleText
-}
-
-type TimelineItem =
-  | { kind: 'activity'; key: string; messages: ChatMessage[] }
-  | { kind: 'message'; key: string; msg: ChatMessage }
 
 export function MessageView(props: {
   sessionId: string
@@ -49,9 +40,10 @@ export function MessageView(props: {
   let lastSession = ''
   let lastCount = 0
   let lastTailUuid = ''
-  let pinned = true
-  let lastScrollTop = 0
-  let programmaticScrollUntil = 0
+  const reading = createReadingPosition(following => {
+    setNearBottom(following)
+    if (following) setUnseen(0)
+  })
 
   function openLightbox(images: InlineImageItem[], index = 0) {
     if (!images.length) return
@@ -68,32 +60,12 @@ export function MessageView(props: {
     return map
   })
 
-  const timeline = createMemo<TimelineItem[]>(() => {
-    const visible = props.messages.filter(m =>
-      (m.content || []).some(b =>
-        (b.type === 'text' && b.text?.trim()) ||
-        (b.type === 'thinking' && b.thinking?.trim()) ||
-        b.type === 'tool_use',
-      ),
-    )
-    const items: TimelineItem[] = []
-    let traceBuf: ChatMessage[] = []
-    const flushTrace = () => {
-      if (!traceBuf.length) return
-      items.push({ kind: 'activity', key: `act:${traceBuf[0].uuid}`, messages: traceBuf })
-      traceBuf = []
-    }
-    for (const msg of visible) {
-      if (isTraceOnlyMessage(msg)) {
-        traceBuf.push(msg)
-      } else {
-        flushTrace()
-        items.push({ kind: 'message', key: msg.uuid, msg })
-      }
-    }
-    flushTrace()
-    return items
-  })
+  let lastTimelineSession = ''
+  const timeline = createMemo<TimelineItem[]>(previous => {
+    const reuse = props.sessionId === lastTimelineSession
+    lastTimelineSession = props.sessionId
+    return chatTimeline(props.messages, reuse ? previous : [])
+  }, [])
 
   const visibleTimeline = createMemo<TimelineItem[]>(() => {
     if (!props.promptsOnly) return timeline()
@@ -102,26 +74,21 @@ export function MessageView(props: {
     )
   })
 
+  // Keep the activity group mounted as its list of steps grows.
+  const activityId = (key: string) => props.sessionId + ':' + key
+  const rows = createMemo(() => visibleTimeline().map(row => row.kind === 'activity' ? activityId(row.key) : row))
+
   function scrollToBottom(smooth = false) {
-    if (!scrollRef) return
-    pinned = true
-    setNearBottom(true)
-    setUnseen(0)
-    programmaticScrollUntil = performance.now() + (smooth ? 420 : 100)
-    if (smooth) scrollRef.scrollTo({ top: scrollRef.scrollHeight, behavior: 'smooth' })
-    else scrollRef.scrollTop = scrollRef.scrollHeight
-    lastScrollTop = scrollRef.scrollTop
+    if (scrollRef) reading.bottom(scrollRef, smooth)
   }
 
   function jumpToMessage(uuid: string) {
-    pinned = false
-    setNearBottom(false)
+    reading.pause()
     props.onExitPromptsOnly?.()
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const el = scrollRef?.querySelector(`[data-msg-uuid="${CSS.escape(uuid)}"]`) as HTMLElement | null
         if (!el) return
-        programmaticScrollUntil = performance.now() + 450
         el.scrollIntoView({ behavior: 'smooth', block: 'start' })
         el.classList.remove('msg-jump-hl')
         void el.offsetWidth
@@ -131,20 +98,7 @@ export function MessageView(props: {
   }
 
   function handleScroll() {
-    if (!scrollRef) return
-    const top = scrollRef.scrollTop
-    const dist = scrollRef.scrollHeight - top - scrollRef.clientHeight
-    if (dist < 180) {
-      pinned = true
-      setNearBottom(true)
-      setUnseen(0)
-    } else if (performance.now() > programmaticScrollUntil) {
-      if (top < lastScrollTop - 4 || !pinned) {
-        pinned = false
-        setNearBottom(false)
-      }
-    }
-    lastScrollTop = top
+    return scrollRef && columnRef && reading.update(scrollRef, columnRef)
   }
 
   function closeTableModal() {
@@ -161,15 +115,18 @@ export function MessageView(props: {
       }
     }
     window.addEventListener('keydown', onKey)
+    document.addEventListener('selectionchange', handleScroll)
     let ro: ResizeObserver | undefined
     if (typeof ResizeObserver !== 'undefined' && columnRef) {
       ro = new ResizeObserver(() => {
-        if (pinned && !props.promptsOnly) scrollToBottom(false)
+        if (handleScroll() && !props.promptsOnly) scrollToBottom(false)
       })
       ro.observe(columnRef)
+      if (scrollRef) ro.observe(scrollRef)
     }
     onCleanup(() => {
       window.removeEventListener('keydown', onKey)
+      document.removeEventListener('selectionchange', handleScroll)
       ro?.disconnect()
     })
   })
@@ -179,7 +136,8 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
-    const sid = props.sessionId, list = props.messages, count = list.length, streamLen = (props.liveStreamText || '').length
+    const sid = props.sessionId, list = timeline(), count = list.length
+    const streamLen = (props.liveStreamText || '').length
     const cwd = props.cwd, onlyPrompts = Boolean(props.promptsOnly)
     queueMicrotask(() => {
       if (scrollRef) {
@@ -192,28 +150,30 @@ export function MessageView(props: {
       if (sid !== lastSession) {
         lastSession = sid
         lastCount = count
-        lastTailUuid = count > 0 ? list[count - 1].uuid : ''
+        lastTailUuid = count > 0 ? list[count - 1].key : ''
         openActivity.clear()
         collapsedGalleries.clear()
         scrollToBottom(false)
         return
       }
       const prevTailUuid = lastTailUuid
-      const nextTailUuid = count > 0 ? list[count - 1].uuid : ''
+      const nextTailUuid = count > 0 ? list[count - 1].key : ''
       let appendedCount = 0
       if (count > 0 && nextTailUuid !== prevTailUuid) {
         if (!prevTailUuid) {
           appendedCount = count
         } else {
-          const prevIdx = list.findIndex(m => m.uuid === prevTailUuid)
+          const prevIdx = list.findIndex(m => m.key === prevTailUuid)
           appendedCount = prevIdx >= 0 ? (count - 1 - prevIdx) : Math.max(0, count - lastCount)
         }
       }
       lastCount = count
       lastTailUuid = nextTailUuid
       const newest = appendedCount > 0 ? list[count - 1] : null
-      const userSentNew = Boolean(newest && newest.role === 'user' && !isAgentNoticeMessage(newest))
-      if (userSentNew || (pinned && !onlyPrompts)) scrollToBottom(false)
+      // Only a new local send should override reading. Tool output and
+      // messages arriving from other clients may also carry the user role.
+      const userSentNew = newest?.kind === 'message' && isOptimisticMessage(newest.msg)
+      if (userSentNew || (handleScroll() && !onlyPrompts)) scrollToBottom(false)
       else if (appendedCount > 0) setUnseen(u => u + appendedCount)
     })
   })
@@ -298,8 +258,12 @@ export function MessageView(props: {
             </button>
           </Show>
 
-          <For each={visibleTimeline()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : props.promptsOnly ? 'No prompts in this conversation yet.' : 'Send a message to start the conversation.'}</div>}>{(item, idx) => {
-            if (item.kind === 'activity') {
+          <For each={rows()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : props.promptsOnly ? 'No prompts in this conversation yet.' : 'Send a message to start the conversation.'}</div>}>{(item, idx) => {
+            if (typeof item === 'string') {
+              const steps = createMemo(() => {
+                const row = visibleTimeline()[idx()]
+                return row?.kind === 'activity' && activityId(row.key) === item ? row.messages : []
+              })
               const nextItem = () => visibleTimeline()[idx() + 1]
               const exclude = createMemo(() => {
                 const n = nextItem()
@@ -309,15 +273,15 @@ export function MessageView(props: {
               })
               return (
                 <ActivityGroup
-                  groupKey={item.key}
-                  messages={item.messages}
+                  groupKey={item}
+                  messages={steps()}
                   resultsById={resultsById()}
                   cwd={props.cwd}
-                  open={openActivity.get(item.key) || false}
-                  onToggle={o => openActivity.set(item.key, o)}
+                  open={openActivity.get(item) || false}
+                  onToggle={o => openActivity.set(item, o)}
                   excludeImages={exclude()}
-                  galleryCollapsed={collapsedGalleries.get(item.key) || false}
-                  onToggleGallery={c => collapsedGalleries.set(item.key, c)}
+                  galleryCollapsed={collapsedGalleries.get(item) || false}
+                  onToggleGallery={c => collapsedGalleries.set(item, c)}
                   onOpenLightbox={openLightbox}
                   onOpenFile={openResolvedPath}
                 />
@@ -326,6 +290,8 @@ export function MessageView(props: {
             const msg = item.msg
             return (
               <MessageBubble
+                sessionId={props.sessionId}
+                last={idx() === visibleTimeline().length - 1}
                 msg={msg}
                 cwd={props.cwd}
                 resultsById={resultsById()}

@@ -21,9 +21,17 @@ export function ImageGallery(props: {
     if (props.collapsed !== undefined) setLocalCollapsed(props.collapsed)
   })
 
-  const validImages = createMemo(() => {
+  const validImages = createMemo<InlineImageItem[]>(() => {
     const failed = failedSrcs()
     return props.images.filter(img => !failed.has(img.src))
+  }, [], {
+    // Tool results can change elsewhere in the chat. Keep existing thumbnail
+    // and grid nodes when this particular gallery still has the same images.
+    equals: (prev, next) => prev.length === next.length && prev.every((a, i) => {
+      const b = next[i]
+      return a.src === b.src && a.fallbackSrc === b.fallbackSrc && a.localPath === b.localPath &&
+        a.label === b.label && a.caption === b.caption
+    }),
   })
 
   const activeIndex = createMemo(() => {

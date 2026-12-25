@@ -4,6 +4,7 @@ Clean, first-principles rewrite of Feather — a mobile-first web UI and local s
 
 ## Highlights
 
+- [**Live replies**](./docs/live-replies.md) let you run a local HTML page in a message, pin it while chatting, or attach a time-stamped frame from a video to your next draft.
 - **Compact, modular codebase:** ~7k LOC total across small files (≤ 400 LOC each), real ES module tests, zero `vm.runInContext` hacks.
 - **4 equal harness adapters** (`server/harnesses/{claude,codex,omp,agy}.js`): unified transcript parsing, live SSE streaming, diffs, usage accounting, and structured turn-end detection.
 - **Unified Inbox + pluggable 1-shot LLM gateway** (`server/core/llm.js`, `server/core/inbox.js`): crisp cards for finished turns, blocked Autopilot runs, and Caretaker digests, with direct replies routed straight into the owning chat. Defaults to local OMP Auth Gateway (`http://127.0.0.1:4000`) → OpenRouter fallback, or any OpenAI-compatible gateway chain via `FEATHER_LLM_GATEWAYS`.
