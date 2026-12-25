@@ -10,7 +10,7 @@ const playwright = createRequire(import.meta.url)('playwright')
 
 // Exercise the real snapshot and event stream against two temporary transcripts.
 // No agent starts. Writes (including sends) must be explicitly handled by the test.
-export async function setup(t, engine, desktop = false) {
+export async function setup(t, engine, desktop = false, serviceWorkers = 'allow') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-chat-'))
   const dir = path.join(root, '.codex', 'sessions')
   const state = path.join(root, 'state')
@@ -47,9 +47,10 @@ export async function setup(t, engine, desktop = false) {
   await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
   const base = 'http://127.0.0.1:' + instance.server.address().port
   browser = await playwright[engine].launch()
-  const page = await browser.newPage(desktop ? {} : {
+  // Playwright needs to own the upload routes in tests that mock a send after reload.
+  const page = await browser.newPage({ serviceWorkers, ...(desktop ? {} : {
     isMobile: true, hasTouch: true, viewport: { width: 368, height: 800 },
-  })
+  }) })
   page.setDefaultTimeout(12000)
   const errors = []
   page.on('pageerror', err => errors.push(err.message))

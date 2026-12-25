@@ -82,3 +82,9 @@ export function linkTarget(input: unknown, cwd?: string, pathname?: string): Lin
   }
   return { kind: 'file', path: `${home ? '~/' : '/'}${parts.join('/')}`, line, fragment }
 }
+
+// data-local-file already holds a decoded filename. Preserve literal percent
+// escapes, query marks and hashes when resolving it against a chat directory.
+export function decodedFileTarget(path: string, cwd?: string) {
+  return linkTarget(path.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F'), cwd)
+}

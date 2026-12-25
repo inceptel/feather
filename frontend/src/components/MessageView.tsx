@@ -290,6 +290,8 @@ export function MessageView(props: {
             const msg = item.msg
             return (
               <MessageBubble
+                sessionId={props.sessionId}
+                last={idx() === visibleTimeline().length - 1}
                 msg={msg}
                 cwd={props.cwd}
                 resultsById={resultsById()}
