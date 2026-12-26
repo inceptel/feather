@@ -17,6 +17,8 @@ import { ComposerHistory } from './ComposerHistory'
 import { useReplies } from '../replies/desk'
 import { ReplyDraft } from '../replies/ReplyActions'
 import { withNote } from '../replies/format'
+import { typing } from '../writing/typing'
+import { TypingControls } from '../writing/Controls'
 import { readDraft, writeDraft, deliveryAttempt, clearSentDraft } from '../lib/drafts'
 import { isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
@@ -85,11 +87,16 @@ export function Composer(props: Props) {
 
   const replies = useReplies()
   replies?.bind(() => taRef?.focus({ preventScroll: true }))
+  const edit = typing(() => props.sessionId, () => taRef, writeText,
+    () => ({ title: props.session?.title || '', messages: props.messages, reply: replies?.reply()?.text }),
+    () => sending() || !!props.disabled || voice.recording())
+
   function writeText(val: string, sid = props.sessionId) {
     if (sid === props.sessionId) { setText(val); resizeTextarea() }
     writeDraft(sid, val)
   }
   function updateText(val: string, sid = props.sessionId) {
+    if (sid === props.sessionId) edit.reset(val)
     writeText(val, sid)
   }
 
@@ -121,6 +128,7 @@ export function Composer(props: Props) {
 
   createEffect(on(() => props.sessionId, (sid) => {
     setText(readDraft(sid))
+    edit.reset(text())
     setHistIdx(-1)
     setHistoryOpen(false)
     clearPreviews(untrack(files))
@@ -198,6 +206,7 @@ export function Composer(props: Props) {
 
   async function sendPayload(targetId: string, val: string, pending: PendingAttachment[]) {
     if ((!val && !pending.length) || sending()) return
+    edit.cancel()
     const context = replies?.prepare(targetId, props.session, val)
     const fp = JSON.stringify(context?.note) + `${val}::${pending.map(p => p.id).join(',')}`
     if (!pendingSend || pendingSend.sessionId !== targetId || pendingSend.fingerprint !== fp) {
@@ -233,6 +242,7 @@ export function Composer(props: Props) {
       clearSentDraft(targetId, textBeforeSend)
       if (props.sessionId === targetId) {
         if (text() === textBeforeSend) {
+          edit.reset('')
           setText('')
         }
         setFiles(prev => prev.filter(f => !pending.includes(f)))
@@ -334,6 +344,7 @@ export function Composer(props: Props) {
           <ComposerHistory close={() => setHistoryOpen(false)} choose={item => { updateText(item); taRef?.focus() }} />
         </Show>
         <ReplyDraft />
+        <TypingControls edit={edit} />
 
         <div class="composer-row">
           <AttachButton
@@ -352,7 +363,9 @@ export function Composer(props: Props) {
             placeholder={voice.recording() ? `Recording ${fmtTimer(voice.recSec())} — tap Send` : 'Message…'}
             value={text()}
             disabled={props.disabled}
-            onInput={e => writeText(e.currentTarget.value)}
+            onInput={edit.input}
+            onCompositionStart={edit.compose}
+            onCompositionEnd={edit.composed}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
           />

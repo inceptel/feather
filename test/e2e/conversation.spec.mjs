@@ -57,4 +57,70 @@ for (const engine of ['webkit','chromium']) {
     await page.getByText('A short question',{exact:true}).waitFor()
     assert.equal(sent[3].body,'A short question')
   })
+
+  test(engine + ' · correction during fast input preserves the suffix, caret, attachment, draft and Undo', async t=>{
+    const {page,a,open,button,compose,helpers}=await setup(t,engine)
+    a.say('We can walk from the bridge to the falls.')
+    const requests=[]
+    const held=[]
+    await page.route('**/api/health',r=>r.fulfill({json:{capabilities:{typing:true}}}))
+    await page.route('**/api/typing/check',r=>{
+      requests.push(r.request().postDataJSON())
+      held.push(edits=>r.fulfill({json:{edits}}))
+    })
+    const waitFor=async n=>{
+      for(let i=0;i<100 && held.length<n;i++) await page.waitForTimeout(50)
+      assert.equal(held.length,n)
+    }
+    await open(a.id)
+    await button('Reply').waitFor()
+    await compose.fill('do not read this first draft ')
+    await page.waitForTimeout(480)
+    assert.equal(requests.length,0)
+    await compose.fill('')
+    await helpers()
+    await page.getByRole('checkbox',{name:/Live AI/}).check()
+    await button('Done').tap()
+    await button('Reply').tap()
+    await page.locator('input[type=file]').first().setInputFiles({
+      name:'route.txt',mimeType:'text/plain',buffer:Buffer.from('Walking map'),
+    })
+    await page.locator('.attach-name').waitFor()
+    await compose.tap()
+    const type=text=>page.keyboard.insertText(text)
+    const original='wevcanvfinish teh map '
+    await type(original)
+    await waitFor(1)
+    assert.equal(requests[0].draft,original.trim())
+    assert.equal(requests[0].topic,'Trail notes')
+    assert.match(requests[0].reply,/bridge/)
+    assert.equal(requests[0].recent.length,1)
+    await type('thenvwe can walk ')
+    await held[0]([['teh','the']])
+    await button('Undo AI correction').waitFor()
+    const first='wevcanvfinish the map thenvwe can walk '
+    assert.equal(await compose.inputValue(),first)
+    await waitFor(2)
+    await type('dow')
+    await held[1]([['wevcanvfinish','we can finish'],['thenvwe','then we']])
+    const corrected='we can finish the map then we can walk dow'
+    await page.waitForFunction(value=>document.querySelector('.composer-input').value===value,corrected)
+    const state=()=>compose.evaluate((el,id)=>({
+      focused:el===document.activeElement,start:el.selectionStart,end:el.selectionEnd,
+      saved:localStorage.getItem('feather3-draft-'+id),
+    }),a.id)
+    assert.deepEqual(await state(),{focused:true,start:corrected.length,end:corrected.length,saved:corrected})
+    await button('Undo AI correction').tap()
+    assert.equal(await compose.inputValue(),first+'dow')
+    await type('n tovthe river ')
+    await waitFor(3)
+    await held[2]([['wevcanvfinish','we can finish'],['thenvwe','then we'],['tovthe','to the']])
+    await page.waitForFunction(()=>document.querySelector('.composer-input').value.endsWith('to the river '))
+    assert.equal(await compose.inputValue(),first+'down to the river ')
+    assert.equal(await page.locator('.attach-name').textContent(),'route.txt')
+    await button('Turn off AI autocorrect').tap()
+    await compose.fill('wevcanvfinish writing again ')
+    await page.waitForTimeout(1550)
+    assert.equal(requests.length,3)
+  })
 }
