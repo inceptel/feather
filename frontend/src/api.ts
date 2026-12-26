@@ -295,6 +295,8 @@ const post = <T>(path: string, body?: any, headers?: Record<string, string>) =>
 
 export const fetchHealth = () => req<{ status: string; version: string; uptime: number; capabilities?: Record<string, boolean> }>('/api/health')
 export const fetchAgents = () => req<{ agents: AgentInfo[]; defaultAgent: string }>('/api/agents')
+export const fetchSession = (id: string, signal?: AbortSignal) =>
+  req<{ sessions: SessionItem[] }>(`/api/sessions?id=${encodeURIComponent(id)}`, { signal })
 export const fetchSessions = (q = '', limit = 300, { includeArchived = false, signal }: { includeArchived?: boolean; signal?: AbortSignal } = {}) =>
   req<{ sessions: SessionItem[] }>(
     `/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}${includeArchived ? '&includeArchived=1' : ''}`,
