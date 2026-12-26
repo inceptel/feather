@@ -16,6 +16,7 @@ export interface MediaOutboxRecord {
   kind: 'file' | 'image' | 'audio'
   status: string
   blob: Blob
+  frame?: import('../live/frames.ts').FrameNote
   uploadedPath?: string
   transcript?: string
   draftText?: string

@@ -1,3 +1,4 @@
+import { ReviewVideo } from '../live/ReviewVideo'
 import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { enhanceMarkdownDom, highlightSource, renderMarkdown } from '../lib/markdown'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
@@ -6,6 +7,7 @@ const MAX_TEXT_BYTES = 2 * 1024 * 1024
 
 export function FilePreviewDrawer(props: {
   path: string
+  sessionId?: string
   line?: number
   onClose: () => void
   onOpenFile?: (path: string, line?: number) => void
@@ -124,7 +126,7 @@ export function FilePreviewDrawer(props: {
             </Show>
           </Show>
           <Show when={kind() === 'video'}>
-            <video src={fileUrl(props.path)} controls playsinline style={{ 'max-width': '100%', 'max-height': '72vh', 'border-radius': '8px' }} />
+            <ReviewVideo sessionId={props.sessionId} path={props.path} />
           </Show>
           <Show when={kind() === 'audio'}>
             <audio src={fileUrl(props.path)} controls style={{ width: '100%' }} />

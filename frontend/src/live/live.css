@@ -1,0 +1,77 @@
+/* A normal chat has exactly the same flex children and scroll owner.
+   Keep the running page inside its original message for all three layouts. */
+.live-thread { display:contents }
+.live-thread[data-layout] {
+  flex:1; min-height:0; min-width:0; display:flex; flex-direction:column;
+  position:relative; container:live / size;
+}
+.live-thread[data-layout] > .composer { order:2 }
+.live-thread[data-layout] > .msg-wrap > .scroll-body { min-height:0 }
+.live-thread:is([data-layout=pinned],[data-layout=large]) > .msg-wrap { position:static }
+.live-thread[data-layout=pinned] .jump-bottom-btn {
+  position:relative; right:auto; bottom:auto; flex:none; align-self:flex-end;
+  height:44px; margin:-56px 14px 12px 0;
+}
+.live-thread[data-layout=large] .jump-bottom-btn { display:none }
+.live-thread .live-open, .live-card button, .clock-landing button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  min-height:44px; min-width:44px; cursor:pointer; padding:0 6px; border:0;
+  color:var(--text-secondary); font:550 13px/1.2 var(--sans); background:none; touch-action:manipulation;
+}
+.live-thread .live-open[hidden] { display:none }
+.live-thread .live-open { color:var(--accent); margin:-9px 0 -9px 4px; font-size:12px; vertical-align:middle }
+.live-card button:focus-visible, .live-thread .live-open:focus-visible, .clock-landing button:focus-visible {
+  outline:2px solid var(--accent); outline-offset:-3px; border-radius:8px;
+}
+.live-card {
+  background:var(--bg-panel); border:1px solid var(--border); border-radius:16px;
+  overflow:hidden; width:100%; display:flex; flex-direction:column; margin:6px 0;
+  height:clamp(280px,53cqh,500px); min-width:0; flex:none;
+}
+.live-card .live-heading, .live-permissions {
+  display:flex; gap:2px; min-height:44px; align-items:center; flex:none;
+  padding:0 3px 0 14px; border-bottom:1px solid var(--border);
+}
+.live-heading strong {
+  flex:1; font:610 14px/1.3 var(--sans); white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+.live-heading button[aria-pressed=true], .live-permissions button[aria-pressed=true] { color:var(--accent) }
+.live-card .live-body { min-height:0; flex:1; display:flex; flex-direction:column; position:relative; overflow:hidden }
+.live-card iframe { min-height:0; flex:1; display:block; width:100%; background:white; border:0 }
+.live-permissions { border-top:1px solid var(--border); border-bottom:0; padding:0 4px; justify-content:space-evenly }
+.live-permissions > span, .live-warning, .live-error { color:var(--warn); font-size:12px; text-align:center }
+.live-warning { position:absolute; bottom:45px; left:0; right:0; background:var(--bg-panel); padding:6px }
+.live-error { margin:auto 20px; font-size:14px; color:var(--text-secondary) }
+.live-card:not([data-place=reply]) { position:absolute; inset:0 auto auto 0; z-index:6; border-radius:0; margin:0 }
+.live-card[data-place=large] { height:100%; z-index:22 }
+.live-thread[data-layout=pinned] { --dock:clamp(220px,44cqh,490px) }
+.live-thread[data-layout=pinned] > .msg-wrap { margin-top:var(--dock) }
+.live-card[data-place=pinned] { height:var(--dock) }
+
+.clock-landing { order:1; padding:0 12px; border-top:1px solid var(--border); display:flex; justify-content:center }
+.clock-landing-inner { width:min(100%,840px); display:flex; align-items:center; min-height:55px; gap:8px; font-size:13px }
+.clock-landing button { color:var(--accent) }
+.live-thread[data-landing=left] .clock-landing-inner { justify-content:center; padding-left:110px }
+.live-thread .composer .composer-row button.in-flight {
+  z-index:4; position:relative; color:var(--warn); background:var(--bg-elevated);
+  border-radius:50%; box-shadow:inset 0 0 0 1px var(--warn);
+}
+@media (hover:hover) {
+  .live-card button:hover, .live-thread .live-open:hover { color:var(--accent) }
+}
+@container live (min-width:860px) {
+  .live-thread[data-layout=pinned] > :is(.msg-wrap,.composer:not(.composer-fullscreen),.clock-landing) { margin-top:0; margin-right:48% }
+  .live-card[data-place=pinned] { inset:0 0 0 auto; height:100%; width:48% }
+}
+@container live (max-width:385px) {
+  .live-card .live-heading { padding-left:10px; gap:0 }
+  .live-card .live-permissions button, .clock-landing-inner { font-size:12px }
+}
+@container live (max-width:859px) and (max-height:605px) {
+  .live-thread[data-layout=pinned] > .msg-wrap, .live-card[data-place=pinned] { --dock:clamp(222px,45cqh,264px) }
+  .clock-landing-inner { min-height:48px }
+}
+@container live (max-width:859px) and (max-height:420px) {
+  .live-thread[data-layout=pinned] > .msg-wrap, .live-card[data-place=pinned] { --dock:46px }
+  .live-card[data-place=pinned] .live-body { display:none }
+}
