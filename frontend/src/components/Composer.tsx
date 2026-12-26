@@ -12,7 +12,7 @@ import {
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { downloadBlob, extractPastedImages, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
-import { DraftFiles, type PendingAttachment } from './DraftFiles'
+import { clearPreviews, DraftFiles, type PendingAttachment } from './DraftFiles'
 import { ComposerHistory } from './ComposerHistory'
 import { useReplies } from '../replies/desk'
 import { ReplyDraft } from '../replies/ReplyActions'
@@ -75,10 +75,6 @@ export function Composer(props: Props) {
     },
   })
 
-  function clearPreviews(list: PendingAttachment[]) {
-    for (const item of list) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
-  }
-
   function resizeTextarea() {
     if (!taRef || expanded()) return
     taRef.style.height = 'auto'
@@ -108,7 +104,7 @@ export function Composer(props: Props) {
       let restoredAudio: MediaOutboxRecord | null = null
       for (const r of records) {
         if (r.kind === 'audio') {
-          if (r.status === 'failed' || r.status === 'transcribing') restoredAudio = r
+          if (r.status === 'failed' || r.status === 'transcribing') restoredAudio = { ...r, status: 'failed' }
         } else {
           const isImg = r.kind === 'image'
           restoredFiles.push({
@@ -180,32 +176,36 @@ export function Composer(props: Props) {
         return
       }
       if (props.sessionId === originId) { setStatus('Transcribing…'); setFailedAudio(null) }
+      let transcript = record.transcript
       try {
-        const transcript = record.transcript || await transcribeAudio(record.blob, a => {
+        transcript ||= await transcribeAudio(record.blob, a => {
           if (props.sessionId === originId) setStatus(a > 1 ? `Transcribing · ${a}/3…` : 'Transcribing…')
         })
         if (!transcript) throw new Error('No speech detected')
-        await patchMediaRecord(record.id, { status: 'delivered', transcript, error: undefined }).catch(() => {})
         if (record.autoSend) {
-          const combined = [(record.draftText || '').trim(), transcript].filter(Boolean).join(' ')
-          await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [])
-          await deleteMediaRecord(record.id).catch(() => {})
+          // A transcript alone is not a delivery receipt. Retain the memo on reload.
+          await patchMediaRecord(record.id, { status: 'transcribing', transcript, error: undefined }).catch(() => {})
+          const original = record.draftText || ''
+          const combined = [original.trim(), transcript].filter(Boolean).join(' ')
+          if (!await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [], original))
+            throw new Error('Voice delivery unconfirmed. Check the chat before retrying.')
         } else {
           const curDraft = props.sessionId === originId ? text() : readDraft(originId)
           updateText(curDraft ? `${curDraft} ${transcript}` : transcript, originId)
           if (props.sessionId === originId) setStatus('')
-          await deleteMediaRecord(record.id).catch(() => {})
         }
+        await patchMediaRecord(record.id, { status: 'delivered', transcript, error: undefined }).catch(() => {})
+        await deleteMediaRecord(record.id).catch(() => {})
       } catch (err: any) {
         const msg = err?.message || 'Transcription failed'
-        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(() => {})
-        if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', error: msg }); setStatus(msg) }
+        await patchMediaRecord(record.id, { status: 'failed', transcript, error: msg }).catch(() => {})
+        if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', transcript, error: msg }); setStatus(msg) }
       }
     })
   }
 
-  async function sendPayload(targetId: string, val: string, pending: PendingAttachment[]) {
-    if ((!val && !pending.length) || sending()) return
+  async function sendPayload(targetId: string, val: string, pending: PendingAttachment[], capturedDraft?: string) {
+    if ((!val && !pending.length) || sending()) return false
     edit.cancel()
     const context = replies?.prepare(targetId, props.session, val)
     const fp = JSON.stringify(context?.note) + `${val}::${pending.map(p => p.id).join(',')}`
@@ -213,7 +213,7 @@ export function Composer(props: Props) {
       pendingSend = { sessionId: targetId, fingerprint: fp, messageId: crypto.randomUUID() }
     }
     const msgId = pendingSend.messageId
-    const textBeforeSend = props.sessionId === targetId ? text() : val
+    const textBeforeSend = capturedDraft ?? (props.sessionId === targetId ? text() : val)
     setSending(true)
     if (props.sessionId === targetId) setStatus('')
     try {
@@ -249,9 +249,11 @@ export function Composer(props: Props) {
         setHistIdx(-1); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
         if (!text()) taRef?.blur() // keep focus when the user is already typing the next message
       }
+      return true
     } catch (err: any) {
       for (const item of pending) if (!item.uploadedPath) void patchMediaRecord(item.id, { status: 'failed', error: err?.message }).catch(() => {})
       if (props.sessionId === targetId) setStatus(err?.message || 'Send failed — tap Send to retry')
+      return false
     } finally { setSending(false) }
   }
 
@@ -289,7 +291,7 @@ export function Composer(props: Props) {
       isExpanded: () => expanded(),
       collapse: () => setExpanded(false),
     })
-    const onOnline = () => { const m = failedAudio(); if (m && isRetryableVoiceMemo(m)) void processAudioRecord(m) }
+    const onOnline = () => { const m = failedAudio(); if (m && !m.autoSend && isRetryableVoiceMemo(m)) void processAudioRecord(m) }
     const onWindowPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || e.target === taRef || isEditableFocused() || document.querySelector('.modal-backdrop,dialog[open]')) return
       const pasted = extractPastedImages(e.clipboardData)

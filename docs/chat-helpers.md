@@ -27,6 +27,8 @@ Tap **Thumbs up** to mark a useful answer. Tap again to remove the mark. A tap a
 
 A reply draft lives in this tab. Thumb marks live in the browser's local storage for this Feather mount and chat. Once sent, the message includes the quoted ID and excerpt (up to 760 characters for a reply or 150 per thumb) as feedback in the transcript. Removing a mark later cannot retract text already sent.
 
+If a voice reply fails to send, Feather keeps the recording and any completed transcription in browser storage when available. Check the chat before tapping **Retry**. Reconnecting alone will not send a recovered voice reply. **Download** saves a local copy.
+
 ## Hand a longer job to a sidecar
 
 **Longer jobs in sidecars** adds a visible preference to ordinary messages in a direct chat. It asks the agent to answer quick questions there and delegate longer work. The agent decides when to use a worker. Workers can consume additional model allowance. This preference skips commands, automated chats, sidecar peers and active autopilot.

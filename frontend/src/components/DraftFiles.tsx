@@ -12,6 +12,10 @@ export interface PendingAttachment {
   error?: string
 }
 
+export function clearPreviews(list: PendingAttachment[]) {
+  for (const item of list) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+}
+
 export function DraftFiles(props: { files: PendingAttachment[]; remove: (id: string) => void }) {
   return (
     <Show when={props.files.length > 0}>
