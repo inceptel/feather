@@ -10,6 +10,8 @@ Clean, first-principles rewrite of Feather — a mobile-first web UI and local s
 - **Daily-driver workspace:** per-chat project folders, **Front Pages & Links** (auto-detects `FRONT.md` / `front.html`), **Proxy Quick Links**, **Sidecar** multi-peer rooms across all 4 harnesses, **Shared Wiki** (`~/wiki`), single-generation **Autopilot**, **Scheduler** (`command` + `chat` rules), **Costs**, **Files / Uploads / Deepgram Voice Memos**, and **Terminal** (`ghostty-web` + `node-pty`).
 - **Safe side-by-side operation:** isolated state directory (`FEATHER_STATE_DIR`) and `FEATHER_REAP_OWNED_ONLY=1` so v3 can run on its own port (default `4875`) behind a subpath proxy (`/v3/`) without disturbing an existing Feather v2 instance.
 
+Learn how to [find a chat with Ask, reply in context and set up optional chat helpers](./docs/chat-helpers.md).
+
 ## Quick Start
 
 Run the one-command installer (see [INSTALL.md](./INSTALL.md) for prerequisites, `feather-cli`, `supervisord`, and prompt configuration):
@@ -53,4 +55,5 @@ handle_path /v3/* {
 | `FEATHER_AUTOPILOT_MAX_ITERATIONS` | `50` | Max autopilot continuation turns before pausing (`0` = unlimited) |
 | `FEATHER_OMP_AUTH_GATEWAY_URL` | `http://127.0.0.1:4000` | Primary 1-shot OpenAI-compatible gateway |
 | `FEATHER_LLM_GATEWAYS` | *(auto)* | JSON array of `{ name, url, tokenEnv/tokenFile, model }` gateways |
+| `FEATHER_TYPING_MODEL` | *(unset)* | Optional Codex model for [per-chat live autocorrect](./docs/chat-helpers.md#set-up-optional-live-autocorrect) |
 | `FEATHER_DEEPGRAM_API_KEY` | *(env or keyvault)* | Optional Deepgram key for voice memo transcription |
