@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import claude from '../server/harnesses/claude.js'
 import codex from '../server/harnesses/codex.js'
-import omp from '../server/harnesses/omp.js'
+import omp, { OMP_GATEWAY_COMMAND, isOmpReadyScreen, ompGatewayModelsConfig, waitForOmpReady } from '../server/harnesses/omp.js'
 import agy, { agyTranscriptPath, agyTrustDialogShown, ensureAgyInputReady, ensureAgyTrust, waitForAgyReady } from '../server/harnesses/agy.js'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -72,6 +72,35 @@ test('omp parseLine normalizes toolCall and toolResult and emits turnEnd', () =>
     { type: 'text', text: 'Loaded image' },
     { type: 'image', mimeType: 'image/png', data: 'QUJD' },
   ])
+})
+
+test('omp gateway config includes venice and waitForOmpReady waits past blank Bun startup', async () => {
+  assert.ok(OMP_GATEWAY_COMMAND.includes('-u VENICE_API_KEY'))
+  const yml = ompGatewayModelsConfig({ model: 'anthropic/claude-opus-5-5', baseUrl: 'http://127.0.0.1:4000', tokenCommand: '!cat /tmp/t' })
+  assert.match(yml, /"venice":/)
+
+  assert.equal(isOmpReadyScreen(null), false)
+  assert.equal(isOmpReadyScreen(''), false)
+  assert.equal(isOmpReadyScreen(' π > ◒ DeepSeek V4.1 Flash 1214 Unrestricted\n╰─ '), true)
+
+  const frames = [null, null, 'loading...', ' π > ◒ DeepSeek V4.1 Flash 1214 Unrestricted\n╰─ ']
+  let idx = 0
+  const ok = await waitForOmpReady({
+    id: '44444444-4444-4444-8444-444444444444', timeoutMs: 500, pollMs: 5, settleMs: 0,
+    isActiveImpl: () => true,
+    captureImpl: () => frames[Math.min(idx++, frames.length - 1)],
+    pauseImpl: ms => new Promise(r => setTimeout(r, ms)),
+  })
+  assert.equal(ok, true)
+  assert.ok(idx >= 4)
+
+  const dead = await waitForOmpReady({
+    id: '44444444-4444-4444-8444-444444444444', timeoutMs: 200, pollMs: 5, settleMs: 0,
+    isActiveImpl: () => false,
+    captureImpl: () => null,
+    pauseImpl: ms => new Promise(r => setTimeout(r, ms)),
+  })
+  assert.equal(dead, false)
 })
 
 test('agy parseLine hides instructions + FEATHER_READY, preserves GENERIC media, and emits turnEnd', () => {

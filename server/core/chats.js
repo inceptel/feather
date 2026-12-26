@@ -280,7 +280,8 @@ export function createChatService({
         if (!resume) return { ok: false, cancelled: true, dormant: true }
         readyPromises.delete(id)
         resumeChatProcess(id)
-        await waitForPaneSettledImpl(tmuxName(id))
+        const ra = resolveAdapter(id)
+        await (ra?.waitUntilReady ? ra.waitUntilReady({ id, entry: chatsState.read()[id], config }) : waitForPaneSettledImpl(tmuxName(id)))
       } else if (readyPromises.has(id)) {
         const readyOk = await readyPromises.get(id)
         if (!readyOk || !tmuxIsActiveImpl(id)) {

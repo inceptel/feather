@@ -1,16 +1,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { httpError } from '../config.js'
-import { launchInTmux, shellQuote } from '../tmux.js'
+import { launchInTmux, pause, shellQuote, tmuxCapture, tmuxIsActive } from '../tmux.js'
 import { sanitizeModel } from './common.js'
 
 const OMP_VISIBLE_ROLES = new Set(['user', 'assistant', 'toolResult'])
 const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto'])
+const OMP_READY_RE = /(?:π\s*>|^╰─)/m
 const PROVIDER_CREDENTIAL_ENV = Object.freeze([
   'ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'FOUNDRY_BASE_URL', 'ANTHROPIC_FOUNDRY_API_KEY',
   'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'OPENAI_API_KEY',
   'GEMINI_API_KEY', 'COPILOT_GITHUB_TOKEN', 'AZURE_OPENAI_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY',
-  'XAI_API_KEY', 'OPENROUTER_API_KEY', 'KILO_API_KEY', 'MISTRAL_API_KEY', 'ZAI_API_KEY',
+  'XAI_API_KEY', 'OPENROUTER_API_KEY', 'VENICE_API_KEY', 'KILO_API_KEY', 'MISTRAL_API_KEY', 'ZAI_API_KEY',
   'UMANS_AI_CODING_PLAN_API_KEY', 'ABLITERATION_API_KEY', 'MINIMAX_API_KEY', 'OPENCODE_API_KEY',
   'CURSOR_ACCESS_TOKEN', 'CLINE_API_KEY', 'AI_GATEWAY_API_KEY', 'WAFER_SERVERLESS_API_KEY',
   'YOLO_AUTO_API_KEY', 'AWS_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN',
@@ -21,7 +22,7 @@ const PROVIDER_CREDENTIAL_ENV = Object.freeze([
 export const OMP_GATEWAY_COMMAND = `env ${PROVIDER_CREDENTIAL_ENV.map(name => `-u ${name}`).join(' ')} omp`
 
 export function ompGatewayModelsConfig({ model = '', baseUrl, tokenCommand }) {
-  const providers = new Set(['anthropic', 'openai-codex'])
+  const providers = new Set(['anthropic', 'openai-codex', 'venice'])
   const selected = model.includes('/') ? model.slice(0, model.indexOf('/')) : ''
   if (selected) providers.add(selected)
   const lines = ['providers:']
@@ -110,12 +111,32 @@ export function buildOmpCommand({ id, model, promptFile, bridgeEnv, config, resu
   return `PI_CODING_AGENT_DIR=${shellQuote(agentDir)} ${bridgeEnv} ${args}`.trim()
 }
 
+export const isOmpReadyScreen = (screen) => OMP_READY_RE.test(String(screen || ''))
+
+// Wait for OMP's Bun/TUI boot to draw its prompt bar so initial messages aren't pasted into a blank PTY.
+export async function waitForOmpReady({
+  id, timeoutMs = 30_000, pollMs = 250, settleMs = 400,
+  isActiveImpl = tmuxIsActive, captureImpl = tmuxCapture, pauseImpl = pause,
+}) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!isActiveImpl(id)) return false
+    if (isOmpReadyScreen(captureImpl(id))) {
+      await pauseImpl(settleMs)
+      return isActiveImpl(id)
+    }
+    await pauseImpl(pollMs)
+  }
+  return false
+}
+
 export default {
   id: 'omp',
   binary: 'omp',
   label: 'oh-my-pi',
   color: '#ff7b00',
   capabilities: { tmux: true, streaming: true, modelFlag: true },
+  waitUntilReady: waitForOmpReady,
 
   transcriptPath(sessionId, _entry, config) {
     return findOmpPath(sessionId, config)
