@@ -12,6 +12,8 @@ import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { ConnectionBar } from './components/ConnectionBar'
 import { MessageView } from './components/MessageView'
+import { createQuickSend } from './quick/send'
+import { AskLayer } from './quick/AskLayer'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
 import { InboxView } from './components/InboxView'
@@ -62,6 +64,12 @@ export default function App() {
   const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
   const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
+  const quick = createQuickSend(s => {
+    setSidebarOpen(false)
+    setMenuOpen(false)
+    navigate({ kind: 'chat', id: s.id, tab: 'chat' })
+  }, () => void refreshSessions())
+  quick.connect(currentChatId,chat.handleSend,chat.retry)
   const bugReporter = createBugReporter({
     getRouteKind: () => route().kind,
     getSessionId: currentChatId,
@@ -97,7 +105,7 @@ export default function App() {
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
     const onGlobalKey = (e: KeyboardEvent) => {
-      if (modalSpec() || preview() || bugReporter.draft()) return
+      if (modalSpec() || preview() || bugReporter.draft() || document.querySelector('dialog[open]')) return
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
         if (route().kind !== 'shell' && !(route().kind === 'chat' && currentTab() === 'terminal')) {
           e.preventDefault()
@@ -124,7 +132,7 @@ export default function App() {
     }
 
     let touchStart: { x: number; y: number } | null = null
-    const onTouchStart = (e: TouchEvent) => { touchStart = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
+    const onTouchStart = (e: TouchEvent) => { touchStart = !document.querySelector('dialog[open]') && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
     const onTouchEnd = (e: TouchEvent) => {
       if (!touchStart || !e.changedTouches.length) return
       const dx = e.changedTouches[0].clientX - touchStart.x
@@ -230,6 +238,7 @@ export default function App() {
         <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
         <ChatHeader
+          onAsk={quick.launch} askBlocked={quick.blocked()}
           route={route()}
           currentChatId={currentChatId()}
           currentSession={currentSession()}
@@ -391,6 +400,7 @@ export default function App() {
       )}</Show>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
       <BugReportModal draft={bugReporter.draft()} agents={agents()} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
+      <AskLayer quick={quick} sessions={sessions()} />
       <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => navigate({ kind: 'inbox' })} onDismiss={bugReporter.dismissNotice} />
     </div>
   )
