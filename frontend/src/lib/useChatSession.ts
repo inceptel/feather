@@ -319,7 +319,8 @@ export function createChatSession(opts: {
       triggerStaleCheck?.()
     }
     try {
-      await sendMessage(targetId, text, messageId)
+      const result = await sendMessage(targetId, text, messageId)
+      if (!result?.ok) throw new Error('Send not confirmed. Check the chat before retrying.')
     } catch (err) {
       dropPending(targetId, tempId)
       if (opts.currentChatId() === targetId) {

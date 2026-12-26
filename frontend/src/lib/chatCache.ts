@@ -34,6 +34,8 @@ function trimForStorage(snap: CachedChatSnapshot): CachedChatSnapshot {
 export function createChatSnapshotCache(storage?: StorageLike | null) {
   const mem = new Map<string, CachedChatSnapshot>()
 
+  let preview: { id:string; snap:CachedChatSnapshot } | undefined
+
   function hydrate() {
     if (!storage) return
     try {
@@ -78,8 +80,14 @@ export function createChatSnapshotCache(storage?: StorageLike | null) {
   hydrate()
 
   return {
+    // Use once on navigation, without persisting an unchosen chat.
+    prime(id:string, snap:CachedChatSnapshot) {
+      const offer=preview={id,snap}
+      queueMicrotask(()=>{ if (preview===offer) preview=undefined })
+    },
     get(sessionId: string): CachedChatSnapshot | null {
       const hit = mem.get(sessionId)
+      if (preview?.id===sessionId && (!hit || preview.snap.cursor>hit.cursor)) return preview.snap
       if (!hit) return null
       // Refresh LRU position
       mem.delete(sessionId)

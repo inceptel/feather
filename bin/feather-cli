@@ -15,12 +15,17 @@ Usage:
   feather-cli read <id|prefix> [--limit N]
   feather-cli send <id|prefix> "<text>"
   feather-cli sidecar list
-  feather-cli sidecar spawn --role <role> [--agent codex|claude|omp|agy] [--task "..."] [--cwd <dir>]
-  feather-cli sidecar add --group <id> --role <role> [--agent ...] [--task "..."]
+  feather-cli sidecar spawn [--role <role>] [--agent codex|claude|omp|agy] [--model <id>] [--cwd <dir>] [--source last|<message-id>] [--task "..."]
+  feather-cli sidecar add --group <id> [--role <role>] [--agent ...] [--model <id>] [--cwd <dir>] [--source last|<message-id>] [--task "..."]
   feather-cli sidecar post [--group <id>] --to <role|all> "<text>"
   feather-cli sidecar read [--group <id>] [--since <seq>]
   feather-cli sidecar close --group <id>
   feather-cli health
+
+With --source, give a specific task and share one recent human message from
+the current direct chat with the worker. Use last for the latest message or
+reuse its printed ID to give another worker the same context. Omit --source
+to share only the task. Only the group's driver chat can add a source or close it.
 
 Env (auto-injected in Feather chats):
   FEATHER_URL           default http://127.0.0.1:4875
@@ -95,6 +100,16 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
     if (hits.length === 1) return hits[0].id
     if (hits.length > 1) throw new Error(`ambiguous session prefix "${raw}" (${hits.length} matches)`)
     throw new Error(`session not found: ${raw}`)
+  }
+
+  async function driverRole(groupId) {
+    if (!env.FEATHER_SESSION_ID) throw new Error('Run this command from the driver chat')
+    const { group } = await api(`/api/sidecar/${encodeURIComponent(groupId)}`)
+    const driver = group?.members?.find(m => m.spawned === false && m.sessionId === env.FEATHER_SESSION_ID)
+    if (group?.id !== groupId || group.status !== 'active' || !driver?.role) {
+      throw new Error('Only the active driver of this group can do that')
+    }
+    return driver.role
   }
 
   const { pos, flags } = parseFlags(rest)
@@ -209,7 +224,9 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
       case 'sidecar': {
         const [sub, ...subRest] = rest
         const sp = parseFlags(subRest)
-        if (!sub || sub === '--help' || sub === 'help') {
+        // Honor the end-of-options marker so a literal task or post may contain "-h".
+        const help = subRest.find(arg => arg === '--' || arg === '--help' || arg === '-h')
+        if (!sub || ['--help', '-h', 'help'].includes(sub) || help === '--help' || help === '-h') {
           out(HELP)
           return 0
         }
@@ -221,24 +238,42 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
           }
           return 0
         }
-        if (sub === 'spawn') {
-          const driverSessionId = await resolveSessionId(sp.flags.id)
-          const role = String(sp.flags.role || 'peer')
-          const agent = String(sp.flags.agent || 'codex')
-          const task = String(sp.flags.task || sp.pos.join(' ') || '')
-          const cwd = String(sp.flags.cwd || process.cwd())
-          const res = await post('/api/sidecar', { driverSessionId, cwd, agent, task, peers: [{ role, agent, task }] })
-          out(`Spawned sidecar group ${res.group?.id} · peer "${role}" (${agent})`)
-          return 0
-        }
-        if (sub === 'add') {
-          const gid = String(sp.flags.group || '')
-          if (!gid) throw new Error('usage: feather-cli sidecar add --group <id> --role <role> [--agent codex] [--task "..."]')
-          const role = String(sp.flags.role || 'peer')
-          const agent = String(sp.flags.agent || 'codex')
-          const task = String(sp.flags.task || sp.pos.join(' ') || '')
-          const res = await post(`/api/sidecar/${encodeURIComponent(gid)}/peers`, { role, agent, cwd: String(sp.flags.cwd || process.cwd()), task })
-          out(`Added peer "${res.role || role}" (${agent}) to group ${gid}`)
+        if (sub === 'spawn' || sub === 'add') {
+          const { isSupportedAgent, sanitizeModel } = await import('../server/harnesses/index.js')
+          const allowed = ['role', 'agent', 'model', 'source', 'task', 'cwd', sub === 'add' ? 'group' : 'id']
+          for (const [name, value] of Object.entries(sp.flags)) {
+            if (!allowed.includes(name)) throw new Error(`Unknown option --${name} for sidecar ${sub}`)
+            if (typeof value !== 'string' || !value.trim()) throw new Error(`Provide a value for --${name}`)
+          }
+          const { group, role = 'peer', agent = 'codex', source, task = sp.pos.join(' ') } = sp.flags
+          if (sub === 'add' && !group) throw new Error('Provide --group <id> to add a worker')
+          if (!isSupportedAgent(agent)) throw new Error('Unsupported --agent')
+          const model = sanitizeModel(sp.flags.model)
+          if (sp.flags.model !== undefined && !model) throw new Error('Invalid --model')
+          const cwd = path.resolve(sp.flags.cwd || process.cwd())
+          const folder = fs.statSync(cwd, { throwIfNoEntry: false })
+          if (folder && !folder.isDirectory()) throw new Error('Choose a directory with --cwd')
+          const driverSessionId = group ? env.FEATHER_SESSION_ID : await resolveSessionId(sp.flags.id)
+          const peer = { role, agent, task, ...(model ? { model } : {}) }
+          let sourceId
+          if (source !== undefined) {
+            if (!driverSessionId || driverSessionId !== env.FEATHER_SESSION_ID) throw new Error('Use --source from the driver chat itself')
+            if (!task.trim()) throw new Error('Provide a specific --task with --source')
+            if (sp.flags.task && sp.pos.length) throw new Error('Quote the full --task or pass it as positional arguments')
+            const recipient = group ? await driverRole(group) : 'driver'
+            const { handoff } = await import('./lib/handoff.mjs')
+            const result = await handoff({ api, driverSessionId, recipient, source, task })
+            peer.task = result.task
+            sourceId = result.sourceId
+          }
+          // The server stores the group task in its directory. Keep source text
+          // exclusively in the selected worker's opening prompt.
+          const res = group
+            ? await post(`/api/sidecar/${encodeURIComponent(group)}/peers`, { ...peer, cwd })
+            : await post('/api/sidecar', { driverSessionId, cwd, agent, task, peers: [peer] })
+          if (group ? !res?.ok : !res?.group?.id) throw new Error('Worker queue unconfirmed. Check sidecar list before retrying.')
+          out(`Queued peer "${role}" (${agent}${model ? ' / ' + model : ''}) in sidecar group ${group || res.group?.id}`)
+          if (sourceId) out(`Source message ${sourceId}`)
           return 0
         }
         if (sub === 'post') {
@@ -268,9 +303,11 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
           return 0
         }
         if (sub === 'close') {
-          const gid = String(sp.flags.group || sp.pos[0] || '')
-          if (!gid) throw new Error('usage: feather-cli sidecar close --group <id>')
-          await api(`/api/sidecar/${encodeURIComponent(gid)}`, { method: 'DELETE' })
+          const gid = sp.flags.group || sp.pos[0]
+          if (typeof gid !== 'string' || !gid.trim()) throw new Error('usage: feather-cli sidecar close --group <id>')
+          await driverRole(gid)
+          const res = await post(`/api/sidecar/${encodeURIComponent(gid)}/delete`, {})
+          if (!res?.ok) throw new Error('Could not confirm group closure')
           out(`Closed sidecar group ${gid}`)
           return 0
         }
