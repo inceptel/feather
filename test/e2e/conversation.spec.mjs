@@ -1,0 +1,60 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup } from './conversationFixture.mjs'
+import { readNote } from '../../frontend/src/replies/format.ts'
+
+for (const engine of ['webkit','chromium']) {
+  test(engine + ' · thumbs up, reply, retry after a lost receipt and per-chat sidecars', async t => {
+    const { page,a,b,open,button,compose,helpers } = await setup(t,engine)
+    const sent=[]
+    const answer='The yellow trail has a bridge across the creek.'
+    a.say(answer)
+    await page.route('**/api/sessions/*/send',route=>{
+      const req=route.request()
+      sent.push({body:req.postDataJSON().text,id:req.headers()['x-feather-message-id']})
+      return route.fulfill({ json:{ ok:sent.length>1 } })
+    })
+    await open(a.id)
+    await button('Thumbs up').tap()
+    await button('Reply').tap()
+    await compose.fill('That’s the one.')
+    assert.equal(await page.locator('.reply-draft span').textContent(),answer)
+    assert.equal(sent.length,0)
+    await page.reload({waitUntil:'domcontentloaded'})
+    await button('Remove thumbs up').waitFor()
+    await button('Cancel reply').waitFor()
+    assert.equal(await compose.inputValue(),'That’s the one.')
+    await button('Send').tap()
+    await page.getByText('Send not confirmed.',{exact:false}).waitFor()
+    assert.equal(await compose.inputValue(),'That’s the one.')
+    await button('Send').tap()
+    await page.locator('.msg-user .reply-preview').first().waitFor()
+    assert.equal(sent.length,2)
+    assert.ok(sent[0].id)
+    assert.deepEqual(sent[0],sent[1])
+    const {text,note}=readNote(sent[0].body)
+    assert.equal(text,'That’s the one.')
+    assert.equal(note.replyTo.text,answer)
+    assert.equal(note.thumbsUp[0].text,answer)
+    assert.ok(!note.liaison)
+    await button('Cancel reply').waitFor({state:'detached'})
+    assert.equal(await compose.inputValue(),'')
+    await page.locator('.reply-preview').first().tap()
+    await helpers()
+    const jobs=page.getByRole('checkbox',{name:/Longer jobs/})
+    assert.equal(await jobs.isChecked(),false)
+    await jobs.check()
+    await button('Done').tap()
+    await compose.fill('Please prepare the walking map.')
+    await button('Send').tap()
+    await page.locator('details.chat-preference').waitFor()
+    assert.deepEqual(readNote(sent[2].body).note,{liaison:true})
+    await open(b.id)
+    await page.locator('.topbar-title strong',{hasText:'Juniper'}).waitFor()
+    await button('Thumbs up').waitFor()
+    await compose.fill('A short question')
+    await button('Send').tap()
+    await page.getByText('A short question',{exact:true}).waitFor()
+    assert.equal(sent[3].body,'A short question')
+  })
+}

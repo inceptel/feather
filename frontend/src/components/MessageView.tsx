@@ -337,6 +337,11 @@ export function MessageView(props: {
                 onPdf={(src, name) => setPdfModal({ src, name })}
                 onOpenFile={openResolvedPath}
                 promptsOnly={props.promptsOnly}
+                onJump={id => {
+                  if (!scrollRef?.querySelector('[data-msg-uuid="' + CSS.escape(id) + '"]')) return false
+                  jumpToMessage(id)
+                  return true
+                }}
                 onViewReply={props.promptsOnly ? () => jumpToMessage(msg.uuid) : undefined}
               />
             )

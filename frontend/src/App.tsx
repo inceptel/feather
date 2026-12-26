@@ -14,6 +14,7 @@ import { ConnectionBar } from './components/ConnectionBar'
 import { MessageView } from './components/MessageView'
 import { createQuickSend } from './quick/send'
 import { AskLayer } from './quick/AskLayer'
+import { ReplyThread } from './replies/ReplyActions'
 import { Composer } from './components/Composer'
 import { FrontPageTab } from './components/FrontPageTab'
 import { InboxView } from './components/InboxView'
@@ -346,22 +347,24 @@ export default function App() {
         <Show when={route().kind === 'chat' ? currentChatId() : null} keyed>{(id) => (
           <>
             <Show when={currentTab() === 'chat'}>
-              <MessageView
-                sessionId={id}
-                cwd={currentSession()?.cwd}
-                messages={chat.messages()}
-                hasMore={chat.hasMore()}
-                loading={chat.loading()}
-                loadingMore={chat.loadingMore()}
-                onLoadMore={chat.handleLoadMore}
-                onOpenFile={(p, line) => setPreview({ path: p, line })}
-                liveStreamText={chat.liveStream()}
-                working={chat.working()}
-                activeToolIntent={chat.activeIntent()}
-                promptsOnly={promptsOnly()}
-                onExitPromptsOnly={() => setPromptsOnly(false)}
-              />
-              <Composer sessionId={id} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
+              <ReplyThread sessionId={id}>
+                <MessageView
+                  sessionId={id}
+                  cwd={currentSession()?.cwd}
+                  messages={chat.messages()}
+                  hasMore={chat.hasMore()}
+                  loading={chat.loading()}
+                  loadingMore={chat.loadingMore()}
+                  onLoadMore={chat.handleLoadMore}
+                  onOpenFile={(p, line) => setPreview({ path: p, line })}
+                  liveStreamText={chat.liveStream()}
+                  working={chat.working()}
+                  activeToolIntent={chat.activeIntent()}
+                  promptsOnly={promptsOnly()}
+                  onExitPromptsOnly={() => setPromptsOnly(false)}
+                />
+                <Composer sessionId={id} session={currentSession()} messages={chat.messages()} onSend={chat.handleSend} onMountRef={api => { composerApi = api }} />
+              </ReplyThread>
             </Show>
             <Show when={currentTab() === 'page'}>
               <FrontPageTab sessionId={id} refreshTick={frontTick()} onOpenFile={p => setPreview({ path: p })} confirm={askConfirm} />

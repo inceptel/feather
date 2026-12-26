@@ -1,4 +1,5 @@
-import { Show } from 'solid-js'
+import { Show, createSignal, createEffect } from 'solid-js'
+import { ChatHelpers } from '../replies/ChatHelpers'
 import type { PinMeta, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import type { RouteView } from './Sidebar'
@@ -45,6 +46,8 @@ export function ChatHeader(props: {
   onResume: () => Promise<void>
   onArchive: () => Promise<void>
 }) {
+  const [helpersFor, openHelpers] = createSignal<string>()
+  createEffect(() => { if (helpersFor() !== props.currentChatId) openHelpers(undefined) })
   return (
     <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
       <button
@@ -101,6 +104,9 @@ export function ChatHeader(props: {
               <Show when={!props.currentSession?.autopilot?.enabled}>
                 <button class="overflow-item compact-auto" onClick={() => { props.onCloseOverflow(); void props.onToggleAutopilot() }}>Keep working</button>
               </Show>
+              <Show when={props.currentSession}>
+                <button class="overflow-item" onClick={() => { props.onCloseOverflow(); openHelpers(props.currentSession?.id) }}>Chat helpers</button>
+              </Show>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onRename() }}>✎ Rename chat</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); window.open(apiUrl(`/api/sessions/${props.currentChatId}/export`), '_blank') }}>⬇ Export Markdown</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onInterrupt() }}>⏹ Interrupt (Ctrl+C)</button>
@@ -125,6 +131,9 @@ export function ChatHeader(props: {
       >
         {props.capturingBug ? '…' : '📸'}
       </button>
+      <Show when={helpersFor() && helpersFor() === props.currentSession?.id}>
+        <ChatHelpers session={props.currentSession} close={() => openHelpers(undefined)}/>
+      </Show>
     </header>
   )
 }
