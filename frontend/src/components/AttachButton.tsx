@@ -47,8 +47,8 @@ export function AttachButton(props: {
       <button
         type="button"
         class={props.buttonClass}
-        title="Attach or paste image"
-        aria-label="Attach files or paste image"
+        title="Attach or paste file"
+        aria-label="Attach or paste files"
         aria-expanded={open()}
         onClick={() => setOpen(v => !v)}
       >

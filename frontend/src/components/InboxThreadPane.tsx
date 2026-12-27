@@ -10,7 +10,7 @@ import {
 import { apiUrl } from '../lib/path'
 import { toolIntentTransition } from '../lib/toolIntentStatus'
 import { resizeImage } from '../lib/attachments'
-import { extractPastedImages, isImageFile } from '../lib/composerUtils'
+import { extractPastedFiles, isImageFile } from '../lib/composerUtils'
 import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { AttachButton } from './AttachButton'
@@ -229,7 +229,7 @@ export function InboxThreadPane(props: {
   }
 
   function handlePaste(e: ClipboardEvent) {
-    const pasted = extractPastedImages(e.clipboardData)
+    const pasted = extractPastedFiles(e.clipboardData)
     if (pasted.length) {
       e.preventDefault()
       void handleFilePick(pasted)

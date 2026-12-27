@@ -11,7 +11,7 @@ import {
 } from '../lib/mediaOutbox'
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
-import { downloadBlob, extractPastedImages, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
+import { downloadBlob, extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
 import { draftKey, isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
 import { VoiceMotionBar } from './VoiceMotionBar'
@@ -157,7 +157,7 @@ export function Composer(props: Props) {
   }
 
   function handlePaste(e: ClipboardEvent) {
-    const pasted = extractPastedImages(e.clipboardData)
+    const pasted = extractPastedFiles(e.clipboardData)
     if (pasted.length) { e.preventDefault(); void addFiles(pasted) }
   }
 
@@ -277,7 +277,7 @@ export function Composer(props: Props) {
     const onOnline = () => { const m = failedAudio(); if (m && isRetryableVoiceMemo(m)) void processAudioRecord(m) }
     const onWindowPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || e.target === taRef || isEditableFocused() || document.querySelector('.modal-backdrop')) return
-      const pasted = extractPastedImages(e.clipboardData)
+      const pasted = extractPastedFiles(e.clipboardData)
       if (pasted.length) { e.preventDefault(); void addFiles(pasted); return }
       const txt = e.clipboardData?.getData('text/plain')
       if (txt) { e.preventDefault(); taRef?.focus(); updateText(text() + txt) }

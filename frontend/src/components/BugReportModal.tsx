@@ -100,7 +100,7 @@ export function BugReportModal(props: {
 
   async function pasteFromClipboard() {
     if (submitting()) return
-    const res = await readClipboardMedia()
+    const res = await readClipboardMedia(undefined, { imagesOnly: true })
     if (res.files.length) void applyPickedFile(res.files[0])
     else if (res.error) setError(res.error)
     else setError('No image found in clipboard')
