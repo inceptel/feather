@@ -23,7 +23,9 @@ export function LiveSlot(props: {bubble: HTMLElement; row: string; cwd?: string;
       const title = a.textContent?.trim().slice(0,120) || link.path.split('/').pop()!
       const follow = link.inProject && a.dataset.localFragment === 'live'
       const doc = {...link, title, row:props.row, follow}
-      if (follow) auto ??= doc
+      // Require an explicit click ("Open here") before running HTML inside a reply;
+      // #live still enables companion-file watching once opened.
+      if (follow && link.kind !== 'html') auto ??= doc
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'live-open'

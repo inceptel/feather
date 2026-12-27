@@ -36,7 +36,7 @@ Put the self-contained page in the chat project. Use a Markdown file link in a c
 [Try the counter](./counter.html#live)
 ```
 
-The first marked project link in the latest reply can open automatically if the chat is visible and no other preview is running. A marked local video works the same way. Earlier messages keep their manual controls. Code examples, user text, tool output and remote links do not launch previews.
+The first marked local video in the latest reply can open automatically if the chat is visible and no other preview is running. Marked HTML pages (`#live`) require clicking **Open here** to start (and keep live companion-file watching once opened). Earlier messages keep their manual controls. Code examples, user text, tool output and remote links do not launch previews.
 
 The inline viewer accepts HTML up to 2 MiB. It runs scripts in an opaque sandbox with a restrictive content security policy. Use inline scripts and styles and embedded media. For a page that needs neighboring assets, external libraries or network requests, use the standard file link. Treat a page as code and share files only with pages you trust.
 
