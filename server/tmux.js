@@ -31,9 +31,13 @@ export function tmuxRun(args, opts = {}) {
   return retrySpawnCapacitySync(() => execFileSync('tmux', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...opts }))
 }
 
-export function tmuxIsActive(sessionId) {
-  try { tmuxRun(['has-session', '-t', tmuxTarget(sessionId)]); return true }
+export function tmuxSessionExists(name) {
+  try { tmuxRun(['has-session', '-t', `=${name}`]); return true }
   catch { return false }
+}
+
+export function tmuxIsActive(sessionId) {
+  return tmuxSessionExists(tmuxName(sessionId))
 }
 
 export function activeTmuxSessions() {
@@ -55,12 +59,16 @@ export function tmuxCapture(target) {
   } catch { return null }
 }
 
-// Plain text of a session pane plus up to `lines` rows of tmux history, wrapped rows joined,
-// trailing blanks trimmed. Used by the terminal tab's select-text view (a canvas has no native selection).
-export function tmuxCaptureText(sessionId, lines = 2000) {
+// Plain text of a tmux pane plus up to `lines` rows of history, wrapped rows joined,
+// trailing blanks trimmed. Used by the terminal's select-and-copy view (a canvas has no native selection).
+export function tmuxCapturePaneText(paneTarget, lines = 2000) {
   const n = Math.max(0, Math.min(10000, Math.floor(Number(lines)) || 0))
-  const out = tmuxRun(['capture-pane', '-p', '-J', '-S', `-${n}`, '-t', tmuxPaneTarget(sessionId)])
+  const out = tmuxRun(['capture-pane', '-p', '-J', '-S', `-${n}`, '-t', paneTarget])
   return out.split('\n').map(l => l.trimEnd()).join('\n').replace(/\s+$/, '')
+}
+
+export function tmuxCaptureText(sessionId, lines = 2000) {
+  return tmuxCapturePaneText(tmuxPaneTarget(sessionId), lines)
 }
 
 export const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))

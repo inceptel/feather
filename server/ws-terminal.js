@@ -2,7 +2,7 @@ import { WebSocketServer } from 'ws'
 import pty from 'node-pty'
 import { tmuxIsActive, tmuxTarget } from './tmux.js'
 
-const SHELL_SESSION = 'fshell'
+export const SHELL_SESSION = 'fshell'
 
 export function attachTerminalWebSocket(server, { config, originGuard }) {
   const wss = new WebSocketServer({ noServer: true })

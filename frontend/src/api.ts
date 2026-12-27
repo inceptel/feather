@@ -318,6 +318,8 @@ export const setAutopilot = (id: string, enabled: boolean, objective?: string) =
 export const sendKeys = (id: string, keys: string[]) => post(`/api/sessions/${encodeURIComponent(id)}/keys`, { keys })
 export const fetchScreenText = (id: string, lines = 2000) =>
   req<{ text: string }>(`/api/sessions/${encodeURIComponent(id)}/screen?lines=${lines}`)
+export const fetchShellScreenText = (lines = 2000) =>
+  req<{ text: string }>(`/api/shell/screen?lines=${lines}`)
 export const fetchDiff = (id: string, opts?: { signal?: AbortSignal }) =>
   req<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string }>(`/api/sessions/${encodeURIComponent(id)}/diff`, { signal: opts?.signal })
 

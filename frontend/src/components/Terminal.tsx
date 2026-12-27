@@ -1,7 +1,19 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js'
 import { FitAddon, Terminal as GhosttyTerm, init } from 'ghostty-web'
-import { fetchScreenText, sendKeys } from '../api'
+import { fetchScreenText, fetchShellScreenText, sendKeys } from '../api'
 import { wsUrl } from '../lib/path'
+import {
+  ARROW_ROW,
+  TAB_ROW,
+  TOP_ROW,
+  createOscFilter,
+  extractSelectionIn,
+  formatTerminalPaste,
+  readClipboardText,
+  writeClipboardText,
+  type QuickKey,
+} from '../lib/terminalClipboard'
+import { TerminalOverlays } from './TerminalOverlays'
 
 let wasmReady: Promise<void> | null = null
 function ensureInit() {
@@ -9,98 +21,63 @@ function ensureInit() {
   return wasmReady
 }
 
-// On-screen keys for phones, where the soft keyboard has no arrows, Esc, or Tab.
-// `raw` goes straight down the terminal socket; `key` is the tmux name used only if the socket is down.
-// Arrows follow the terminal's cursor-key mode (DECCKM): CSI form normally, SS3 form in application mode.
-type QuickKey = { label: string; title: string; raw: string | ((appCursor: boolean) => string); key?: string; repeat?: boolean }
-
-const arrow = (c: string) => (app: boolean) => (app ? `\x1bO${c}` : `\x1b[${c}`)
-
-const TOP_ROW: QuickKey[] = [
-  { label: 'Esc', title: 'Escape', raw: '\x1b', key: 'Escape' },
-  { label: 'Tab', title: 'Tab', raw: '\t', key: 'Tab' },
-  { label: '⇧Tab', title: 'Shift+Tab', raw: '\x1b[Z' },
-  { label: '^C', title: 'Ctrl+C', raw: '\x03', key: 'C-c' },
-]
-const ARROW_ROW: QuickKey[] = [
-  { label: '←', title: 'Left', raw: arrow('D'), key: 'Left', repeat: true },
-  { label: '↑', title: 'Up', raw: arrow('A'), key: 'Up', repeat: true },
-  { label: '↓', title: 'Down', raw: arrow('B'), key: 'Down', repeat: true },
-  { label: '→', title: 'Right', raw: arrow('C'), key: 'Right', repeat: true },
-  { label: '⏎', title: 'Enter', raw: '\r', key: 'Enter' },
-]
-
-// Shell view only: it runs inside tmux, so these send the tmux prefix (Ctrl+B) and a window command.
-const TAB_ROW: QuickKey[] = [
-  { label: '‹ Tab', title: 'Previous tab', raw: '\x02p' },
-  { label: 'Tab ›', title: 'Next tab', raw: '\x02n' },
-  { label: '+ Tab', title: 'New tab', raw: '\x02c' },
-  { label: 'Rename', title: 'Rename tab: type the name in the bottom line, then Enter', raw: '\x02,' },
-]
-
 const REPEAT_DELAY_MS = 380
 const REPEAT_EVERY_MS = 75
-
-// Strip OSC 10 / 11 dynamic color query/set sequences unsupported by ghostty-vt's no-allocator WASM build.
-function createOscFilter() {
-  let pending = ''
-  return (chunk: string): string => {
-    const data = pending + chunk
-    pending = ''
-    let out = ''
-    let i = 0
-    while (i < data.length) {
-      const idx = data.indexOf('\x1b]', i)
-      if (idx === -1) { out += data.slice(i); break }
-      out += data.slice(i, idx)
-      const rest = data.slice(idx + 2)
-      // Check for incomplete prefix like "\x1b]" or "\x1b]1"
-      if (rest.length < 3 && (rest === '' || rest === '1' || rest === '10' || rest === '11')) {
-        pending = data.slice(idx)
-        break
-      }
-      const isOsc10Or11 = rest.startsWith('10;') || rest.startsWith('11;')
-      if (!isOsc10Or11) {
-        out += '\x1b]'
-        i = idx + 2
-        continue
-      }
-      // Find terminator BEL (\x07) or ST (\x1b\\)
-      const bel = data.indexOf('\x07', idx + 2)
-      const st = data.indexOf('\x1b\\', idx + 2)
-      let end = -1
-      let step = 0
-      if (bel !== -1 && (st === -1 || bel < st)) { end = bel; step = 1 }
-      else if (st !== -1) { end = st; step = 2 }
-      if (end === -1) {
-        if (data.length - idx < 256) { pending = data.slice(idx); break }
-        i = idx + 2
-      } else {
-        i = end + step
-      }
-    }
-    return out
-  }
-}
 
 export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let selectBody: HTMLPreElement | undefined
+  let pasteInput: HTMLTextAreaElement | undefined
   let ws: WebSocket | null = null
   let term: GhosttyTerm | null = null
   let fitAddon: FitAddon | null = null
   let ro: ResizeObserver | null = null
   let gen = 0
   let repeatTimer: ReturnType<typeof setTimeout> | null = null
+  let toastTimer: ReturnType<typeof setTimeout> | null = null
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null
+  let lastNativePasteAt = 0
+  let pendingTermSelection = ''
 
   const [selectText, setSelectText] = createSignal<string | null>(null)
+  const [selectedText, setSelectedText] = createSignal('')
   const [copied, setCopied] = createSignal('')
+  const [pasteOpen, setPasteOpen] = createSignal(false)
+  const [pasteDraft, setPasteDraft] = createSignal('')
+  const [pasteHint, setPasteHint] = createSignal('')
+  const [toast, setToast] = createSignal('')
+
+  function showToast(msg: string) {
+    setToast(msg)
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { setToast(''); toastTimer = null }, 1600)
+  }
+
+  function showCopied(msg: string) {
+    setCopied(msg)
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => { setCopied(''); copiedTimer = null }, 1600)
+  }
 
   function disconnect() {
     ro?.disconnect(); ro = null
     ws?.close(); ws = null
     term?.dispose(); term = null
     fitAddon = null
+  }
+
+  function sendPaste(text: string): boolean {
+    if (!text) return false
+    if (ws?.readyState !== WebSocket.OPEN) {
+      showToast('Terminal disconnected')
+      return false
+    }
+    let bracketed = false
+    try { bracketed = !!term?.getMode(2004) } catch {}
+    const payload = formatTerminalPaste(text, bracketed)
+    if (!payload) return false
+    ws.send(payload)
+    return true
   }
 
   async function connect(targetUrl: string) {
@@ -158,7 +135,8 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
 
   createEffect(() => {
     const mode = props.mode || 'session'
-    setSelectText(null)
+    closeSelect()
+    closePaste()
     if (mode === 'shell') {
       void connect('/api/shell')
       return
@@ -168,10 +146,52 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     else disconnect()
   })
 
+  createEffect(() => {
+    if (selectText() === null) { setSelectedText(''); return }
+    const syncSelection = () => setSelectedText(extractSelectionIn(selectBody, window.getSelection()))
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); closeSelect() } }
+    document.addEventListener('selectionchange', syncSelection)
+    window.addEventListener('keydown', onKey)
+    onCleanup(() => {
+      document.removeEventListener('selectionchange', syncSelection)
+      window.removeEventListener('keydown', onKey)
+    })
+  })
+
   onMount(() => {
     const onResize = () => { try { fitAddon?.fit() } catch {} }
+    // Capture native paste events on the terminal host (desktop Cmd/Ctrl+V and mobile IME paste)
+    // so they always normalize CRLF and honor bracketed paste mode.
+    const onHostPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain') || e.clipboardData?.getData('text') || ''
+      if (!text) return
+      e.preventDefault()
+      e.stopPropagation()
+      lastNativePasteAt = Date.now()
+      if (sendPaste(text)) showToast('Pasted')
+    }
+    const onHostBeforeInput = (e: InputEvent) => {
+      if (e.inputType !== 'insertFromPaste') return
+      if (Date.now() - lastNativePasteAt < 80) return
+      const text = e.dataTransfer?.getData('text/plain') || e.data || ''
+      if (!text) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (sendPaste(text)) showToast('Pasted')
+    }
+    host?.addEventListener('paste', onHostPaste, true)
+    host?.addEventListener('beforeinput', onHostBeforeInput as EventListener, true)
     window.addEventListener('resize', onResize)
-    onCleanup(() => { gen++; stopRepeat(); window.removeEventListener('resize', onResize); disconnect() })
+    onCleanup(() => {
+      gen++
+      stopRepeat()
+      if (toastTimer) clearTimeout(toastTimer)
+      if (copiedTimer) clearTimeout(copiedTimer)
+      host?.removeEventListener('paste', onHostPaste, true)
+      host?.removeEventListener('beforeinput', onHostBeforeInput as EventListener, true)
+      window.removeEventListener('resize', onResize)
+      disconnect()
+    })
   })
 
   function sendQuick(q: QuickKey) {
@@ -223,47 +243,102 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
 
   async function openSelect() {
     stopRepeat()
+    closePaste()
     let text = bufferText()
     // A tmux-attached terminal only holds the visible screen; ask the server for the pane's history too.
-    if ((props.mode || 'session') === 'session' && props.sessionId) {
+    const mode = props.mode || 'session'
+    if (mode === 'session' && props.sessionId) {
       try {
         const r = await fetchScreenText(props.sessionId)
         if (r.text?.trim()) text = r.text
       } catch {}
+    } else if (mode === 'shell') {
+      try {
+        const r = await fetchShellScreenText()
+        if (r.text?.trim()) text = r.text
+      } catch {}
     }
     setCopied('')
+    setSelectedText('')
     setSelectText(text.replace(/\n{3,}/g, '\n\n') || '(nothing on screen yet)')
     requestAnimationFrame(() => { if (selectBody) selectBody.scrollTop = selectBody.scrollHeight })
   }
 
   function closeSelect() {
     window.getSelection()?.removeAllRanges()
+    setSelectedText('')
     setSelectText(null)
   }
 
-  async function copyText(text: string, label: string) {
-    let ok = false
-    try { await navigator.clipboard.writeText(text); ok = true } catch {}
-    if (!ok) {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      ta.setAttribute('readonly', '')
-      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px'
-      document.body.appendChild(ta)
-      ta.select()
-      ta.setSelectionRange(0, text.length)
-      try { ok = document.execCommand('copy') } catch {}
-      ta.remove()
+  async function handleCopyButton() {
+    if (selectText() !== null) { closeSelect(); return }
+    let directSel = ''
+    try { if (term?.hasSelection()) directSel = term.getSelection() } catch {}
+    if (!directSel) directSel = pendingTermSelection
+    pendingTermSelection = ''
+    if (directSel) {
+      const ok = await writeClipboardText(directSel, navigator.clipboard)
+      showToast(ok ? 'Copied selection' : 'Copy failed')
+      return
     }
-    setCopied(ok ? label : 'Copy failed')
-    setTimeout(() => setCopied(''), 1600)
+    await openSelect()
+  }
+
+  async function copySelected() {
+    const text = extractSelectionIn(selectBody, window.getSelection()) || selectedText()
+    if (!text) return
+    const ok = await writeClipboardText(text, navigator.clipboard)
+    showCopied(ok ? 'Copied selection' : 'Copy failed')
+  }
+
+  async function copyAll() {
+    const text = selectText() || ''
+    if (!text) return
+    const ok = await writeClipboardText(text, navigator.clipboard)
+    showCopied(ok ? 'Copied all' : 'Copy failed')
+  }
+
+  function openPaste(hint = 'Tap and hold below to paste') {
+    stopRepeat()
+    closeSelect()
+    setPasteHint(hint)
+    setPasteOpen(true)
+    requestAnimationFrame(() => pasteInput?.focus())
+  }
+
+  function closePaste() {
+    setPasteOpen(false)
+    setPasteDraft('')
+    setPasteHint('')
+  }
+
+  // Must run from `onClick` (not pointerdown) so iOS Safari grants clipboard user activation.
+  async function handlePasteButton() {
+    stopRepeat()
+    if (pasteOpen()) { closePaste(); return }
+    closeSelect()
+    const res = await readClipboardText(navigator.clipboard)
+    if (res.ok) {
+      if (sendPaste(res.text)) showToast('Pasted')
+      return
+    }
+    openPaste(res.reason === 'empty' ? 'Clipboard is empty — paste or type here' : 'Tap and hold below to paste')
+  }
+
+  function submitPasteDraft() {
+    const text = pasteDraft()
+    if (!text) return
+    if (sendPaste(text)) {
+      closePaste()
+      showToast('Pasted')
+    }
   }
 
   const keyButton = (q: QuickKey) => (
     <button
       type="button"
       class="btn term-key"
-      classList={{ 'term-key-arrow': !!q.repeat }}
+      classList={{ 'term-key-arrow': !!q.repeat, 'term-key-wide': !!q.wide }}
       title={q.title}
       aria-label={q.title}
       onPointerDown={e => onKeyDown(q, e)}
@@ -287,15 +362,23 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
           onKeyPress={e => e.stopPropagation()}
           onKeyUp={e => e.stopPropagation()}
         />
-        <Show when={selectText() !== null}>
-          <div class="terminal-select" role="dialog" aria-label="Select terminal text">
-            <div class="terminal-select-bar">
-              <span class="terminal-select-hint">{copied() || 'Press and hold text to select it'}</span>
-              <button type="button" class="btn" onClick={() => void copyText(selectText() || '', 'Copied all')}>Copy all</button>
-            </div>
-            <pre class="terminal-select-text" ref={selectBody}>{selectText()}</pre>
-          </div>
-        </Show>
+        <TerminalOverlays
+          toast={toast()}
+          selectText={selectText()}
+          selectedText={selectedText()}
+          copied={copied()}
+          onSelectBodyRef={el => { selectBody = el }}
+          onCopySelected={() => void copySelected()}
+          onCopyAll={() => void copyAll()}
+          onCloseSelect={closeSelect}
+          pasteOpen={pasteOpen()}
+          pasteDraft={pasteDraft()}
+          pasteHint={pasteHint()}
+          onPasteInputRef={el => { pasteInput = el }}
+          onPasteDraftChange={setPasteDraft}
+          onSubmitPaste={submitPasteDraft}
+          onClosePaste={closePaste}
+        />
       </div>
       <div class="terminal-keys">
         {TOP_ROW.map(keyButton)}
@@ -304,10 +387,24 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
           class="btn term-key term-key-select"
           classList={{ active: selectText() !== null }}
           title="Select and copy text"
-          onClick={() => (selectText() === null ? void openSelect() : closeSelect())}
-        >{selectText() === null ? 'Select' : 'Done'}</button>
+          aria-label="Select and copy text"
+          onPointerDown={() => {
+            try { pendingTermSelection = term?.hasSelection() ? term.getSelection() : '' } catch { pendingTermSelection = '' }
+          }}
+          onClick={() => void handleCopyButton()}
+        >{selectText() === null ? 'Copy' : 'Done'}</button>
+        <button
+          type="button"
+          class="btn term-key term-key-paste"
+          classList={{ active: pasteOpen() }}
+          title="Paste from clipboard"
+          aria-label="Paste from clipboard"
+          onClick={() => void handlePasteButton()}
+        >{pasteOpen() ? 'Done' : 'Paste'}</button>
         {ARROW_ROW.map(keyButton)}
-        <Show when={props.mode === 'shell'}>{TAB_ROW.map(keyButton)}</Show>
+        <Show when={props.mode === 'shell'}>
+          <div class="terminal-keys-tabs">{TAB_ROW.map(keyButton)}</div>
+        </Show>
       </div>
     </div>
   )

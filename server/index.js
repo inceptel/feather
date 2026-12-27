@@ -6,10 +6,10 @@ import compression from 'compression'
 import { loadConfig } from './config.js'
 import { createJsonState, isRecord } from './state.js'
 import { listAgents } from './harnesses/index.js'
-import { killTmux, sendTerminalKeys, tmuxCaptureText, tmuxIsActive } from './tmux.js'
+import { killTmux, sendTerminalKeys, tmuxCapturePaneText, tmuxCaptureText, tmuxIsActive, tmuxSessionExists } from './tmux.js'
 import { installTyping } from './core/typing.js'
 import { createOriginGuard } from './security.js'
-import { attachTerminalWebSocket } from './ws-terminal.js'
+import { attachTerminalWebSocket, SHELL_SESSION } from './ws-terminal.js'
 import { installWorkspaceRoutes } from './routes-workspace.js'
 import { createLlmClient } from './core/llm.js'
 import { createStreamHub } from './core/stream.js'
@@ -281,6 +281,10 @@ export function createFeatherServer(env = process.env) {
   app.get('/api/sessions/:id/screen', wrap(req => {
     if (!tmuxIsActive(req.params.id)) throw Object.assign(new Error('session not active'), { status: 404 })
     return { text: tmuxCaptureText(req.params.id, req.query.lines ?? 2000) }
+  }))
+  app.get('/api/shell/screen', wrap(req => {
+    if (!tmuxSessionExists(SHELL_SESSION)) throw Object.assign(new Error('shell not active'), { status: 404 })
+    return { text: tmuxCapturePaneText(`=${SHELL_SESSION}:`, req.query.lines ?? 2000) }
   }))
   app.post('/api/sessions/:id/rename', wrap(req => chats.rename(req.params.id, req.body?.title)))
   app.post('/api/sessions/:id/delete', wrap(req => chats.deleteChat(req.params.id)))
