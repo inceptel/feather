@@ -3,21 +3,28 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { httpError } from '../config.js'
 
-const MAX_AUDIO_BYTES = 25 * 1024 * 1024
+export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 function expandTilde(p, home) {
   if (p === '~') return home
   return typeof p === 'string' && p.startsWith('~/') ? path.join(home, p.slice(2)) : p
 }
 
-async function readBounded(req, maxBytes, message) {
+// Reads a request body up to maxBytes. With drain, an oversized body is read to its end and
+// discarded (never buffered) before the 413 is thrown: answering mid-upload breaks keep-alive
+// connections. A body past DRAIN_FACTOR x the limit is cut off instead (err.closeConnection).
+const DRAIN_FACTOR = 4
+export async function readBounded(req, maxBytes, message, { drain = false } = {}) {
   const chunks = []
   let total = 0
   for await (const chunk of req) {
     total += chunk.length
-    if (total > maxBytes) throw httpError(413, message)
-    chunks.push(chunk)
+    if (total <= maxBytes) { chunks.push(chunk); continue }
+    if (!drain) throw httpError(413, message)
+    chunks.length = 0
+    if (total > maxBytes * DRAIN_FACTOR) throw Object.assign(httpError(413, message), { closeConnection: true })
   }
+  if (total > maxBytes) throw httpError(413, message)
   return Buffer.concat(chunks)
 }
 
@@ -64,6 +71,20 @@ async function hashFile(fpath) {
   const hash = createHash('sha256')
   for await (const chunk of fs.createReadStream(fpath)) hash.update(chunk)
   return hash.digest('hex')
+}
+
+// Deepgram speech-to-text for one bounded audio buffer; returns the transcript ('' when no speech).
+export async function deepgramTranscribe({ key, audio, contentType, fetchImpl = globalThis.fetch }) {
+  if (!key) throw httpError(503, 'FEATHER_DEEPGRAM_API_KEY not configured')
+  const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true', {
+    method: 'POST',
+    headers: { Authorization: `Token ${key}`, 'Content-Type': contentType || 'audio/webm' },
+    body: audio,
+    signal: AbortSignal.timeout(120_000),
+  })
+  if (!dg.ok) throw httpError(dg.status >= 400 && dg.status < 600 ? dg.status : 502, `Deepgram HTTP ${dg.status}`)
+  const data = await dg.json()
+  return data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || ''
 }
 
 export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch }) {
@@ -190,18 +211,9 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
   // Deepgram voice memo transcription
   app.post('/api/transcribe', async (req, res) => {
     try {
-      if (!config.deepgramKey) return res.status(503).json({ error: 'FEATHER_DEEPGRAM_API_KEY not configured' })
+      if (!config.deepgramKey) throw httpError(503, 'FEATHER_DEEPGRAM_API_KEY not configured')
       const audio = await readBounded(req, MAX_AUDIO_BYTES, 'audio exceeds 25 MB limit')
-      const contentType = req.headers['content-type'] || 'audio/webm'
-      const dg = await fetchImpl('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true', {
-        method: 'POST',
-        headers: { Authorization: `Token ${config.deepgramKey}`, 'Content-Type': contentType },
-        body: audio,
-        signal: AbortSignal.timeout(120_000),
-      })
-      if (!dg.ok) return res.status(dg.status >= 400 && dg.status < 600 ? dg.status : 502).json({ error: `Deepgram HTTP ${dg.status}` })
-      const data = await dg.json()
-      const transcript = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() || ''
+      const transcript = await deepgramTranscribe({ key: config.deepgramKey, audio, contentType: req.headers['content-type'], fetchImpl })
       res.json({ text: transcript, transcript })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })

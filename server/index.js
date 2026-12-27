@@ -29,6 +29,7 @@ import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
 import { ensureCliLinks } from './core/cli-install.js'
 import { installFileRoutes } from './core/files.js'
+import { installShortcutIntake } from './core/shortcut.js'
 import { installStaticRoutes } from './routes-static.js'
 import { startVoiceProcess } from './core/voice-process.js'
 import { createPersonalServices } from './core/personal.js'
@@ -216,6 +217,7 @@ export function createFeatherServer(env = process.env) {
       return compression.filter(req, res)
     },
   }))
+  installShortcutIntake(app, { config, intake, chats, inbox }) // before express.json: this public route checks its key before it reads a body
   app.use(express.json({ limit: '512kb' }))
   app.use('/uploads', express.static(config.uploadsDir))
 

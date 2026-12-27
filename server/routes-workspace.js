@@ -165,9 +165,4 @@ export function installWorkspaceRoutes(app, {
   })))
   app.post('/api/intake/rotate', wrap(() => ({ token: intake.rotateToken() })))
   app.post('/api/intake', wrap(req => intake.capture(req.body || {})))
-  app.post('/api/public/intake', wrap(req => {
-    const provided = req.get('X-Feather-Intake-Token') || req.get('Authorization') || ''
-    if (!intake.validateToken(provided)) throw Object.assign(new Error('invalid intake token'), { status: 401 })
-    return intake.capture(req.body || {})
-  }))
 }
