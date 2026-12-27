@@ -295,6 +295,8 @@ const post = <T>(path: string, body?: any, headers?: Record<string, string>) =>
 
 export const fetchHealth = () => req<{ status: string; version: string; uptime: number; capabilities?: Record<string, boolean> }>('/api/health')
 export const fetchAgents = () => req<{ agents: AgentInfo[]; defaultAgent: string }>('/api/agents')
+export const fetchSession = (id: string, signal?: AbortSignal) =>
+  req<{ sessions: SessionItem[] }>(`/api/sessions?id=${encodeURIComponent(id)}`, { signal })
 export const fetchSessions = (q = '', limit = 300, { includeArchived = false, signal }: { includeArchived?: boolean; signal?: AbortSignal } = {}) =>
   req<{ sessions: SessionItem[] }>(
     `/api/sessions?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}${includeArchived ? '&includeArchived=1' : ''}`,
@@ -472,14 +474,14 @@ export async function uploadFile(
   })
 }
 
-export async function transcribeAudio(blob: Blob, onAttempt?: (attempt: number) => void): Promise<string> {
+export async function transcribeAudio(blob: Blob, onAttempt?: (attempt: number) => void, signal?: AbortSignal): Promise<string> {
   return retryMediaOperation(async (attempt) => {
     onAttempt?.(attempt)
     const res = await fetch(apiUrl('/api/transcribe'), {
       method: 'POST',
       headers: { 'Content-Type': blob.type || 'audio/webm' },
       body: blob,
-      signal: AbortSignal.timeout(120_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(120_000),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new MediaHttpError(res.status, data.error || `Transcribe HTTP ${res.status}`)

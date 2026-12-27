@@ -301,6 +301,8 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 
 /* Message polish: attachments, actions, copy button, scroll FAB, working dots */
 .msg-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* The chat compensates for layout changes itself, including on WebKit. */
+.msg-wrap > .scroll-body { overflow-anchor: none; }
 .msg-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .msg-img { max-width: min(280px, 100%); max-height: 240px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; object-fit: cover; }
 .msg-actions { margin-left: auto; display: inline-flex; gap: 4px; opacity: 0.72; }

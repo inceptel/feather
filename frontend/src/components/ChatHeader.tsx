@@ -1,4 +1,5 @@
-import { Show } from 'solid-js'
+import { Show, createSignal, createEffect } from 'solid-js'
+import { ChatHelpers } from '../replies/ChatHelpers'
 import type { PinMeta, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import type { RouteView } from './Sidebar'
@@ -34,6 +35,8 @@ export function ChatHeader(props: {
   onCaptureBug: () => void
   onOpenMenu: () => void
   onToggleOverflow: () => void
+  onAsk: () => void
+  askBlocked: boolean
   onCloseOverflow: () => void
   onTogglePromptsOnly: () => void
   onToggleAutopilot: () => Promise<void>
@@ -43,6 +46,8 @@ export function ChatHeader(props: {
   onResume: () => Promise<void>
   onArchive: () => Promise<void>
 }) {
+  const [helpersFor, openHelpers] = createSignal<string>()
+  createEffect(() => { if (helpersFor() !== props.currentChatId) openHelpers(undefined) })
   return (
     <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
       <button
@@ -74,13 +79,15 @@ export function ChatHeader(props: {
           <strong>{props.currentSession?.title || props.currentChatId?.slice(0, 8)}</strong>
           <span>{props.currentSession?.agent || 'chat'} · {props.currentSession?.cwd || ''}</span>
         </div>
-        <button class={`btn ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
-          {props.currentSession?.autopilot?.enabled ? 'Stop auto' : 'Keep working'}
+        <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
+          <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">
+            Stop<span class="auto-label"> auto</span>
+          </Show>
         </button>
         <div class="overflow-wrap">
           <button class="btn btn-icon" aria-label="Chat actions" title="More actions" onClick={props.onToggleOverflow}>⋯</button>
           <Show when={props.menuOpen}>
-            <div class="overflow-backdrop" onClick={props.onCloseOverflow} />
+            <button type="button" class="overflow-backdrop" aria-label="Close chat actions" onClick={props.onCloseOverflow} />
             <div class="overflow-menu" role="menu">
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onTogglePin() }}>
                 {props.pins[props.currentChatId || '']?.pinned ? '★ Unpin chat' : '☆ Pin chat'}
@@ -94,6 +101,12 @@ export function ChatHeader(props: {
                 <span style={{ flex: '1' }}>💬 Prompts only</span>
                 <span class="overflow-state">{props.promptsOnly ? 'On' : 'Off'}</span>
               </button>
+              <Show when={!props.currentSession?.autopilot?.enabled}>
+                <button class="overflow-item compact-auto" onClick={() => { props.onCloseOverflow(); void props.onToggleAutopilot() }}>Keep working</button>
+              </Show>
+              <Show when={props.currentSession}>
+                <button class="overflow-item" onClick={() => { props.onCloseOverflow(); openHelpers(props.currentSession?.id) }}>Chat helpers</button>
+              </Show>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onRename() }}>✎ Rename chat</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); window.open(apiUrl(`/api/sessions/${props.currentChatId}/export`), '_blank') }}>⬇ Export Markdown</button>
               <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onInterrupt() }}>⏹ Interrupt (Ctrl+C)</button>
@@ -106,6 +119,8 @@ export function ChatHeader(props: {
           </Show>
         </div>
       </Show>
+      <button type="button" class="btn ask-toggle" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog"
+        title="Ask (Ctrl or ⌘ K)" disabled={props.askBlocked} onClick={props.onAsk}>Ask</button>
       <button
         type="button"
         class="btn btn-icon bug-capture-btn"
@@ -116,6 +131,9 @@ export function ChatHeader(props: {
       >
         {props.capturingBug ? '…' : '📸'}
       </button>
+      <Show when={helpersFor() && helpersFor() === props.currentSession?.id}>
+        <ChatHelpers session={props.currentSession} close={() => openHelpers(undefined)}/>
+      </Show>
     </header>
   )
 }

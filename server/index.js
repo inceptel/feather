@@ -7,6 +7,7 @@ import { loadConfig } from './config.js'
 import { createJsonState, isRecord } from './state.js'
 import { listAgents } from './harnesses/index.js'
 import { killTmux, sendTerminalKeys, tmuxCaptureText, tmuxIsActive } from './tmux.js'
+import { installTyping } from './core/typing.js'
 import { createOriginGuard } from './security.js'
 import { attachTerminalWebSocket } from './ws-terminal.js'
 import { installWorkspaceRoutes } from './routes-workspace.js'
@@ -218,6 +219,9 @@ export function createFeatherServer(env = process.env) {
     },
   }))
   installShortcutIntake(app, { config, intake, chats, inbox }) // before express.json: this public route checks its key before it reads a body
+  const typing = installTyping(app, {
+    model: String(env.FEATHER_TYPING_MODEL || '').trim(), stateDir: config.stateDir, readOnly: config.readOnly,
+  })
   app.use(express.json({ limit: '512kb' }))
   app.use('/uploads', express.static(config.uploadsDir))
 
@@ -234,7 +238,7 @@ export function createFeatherServer(env = process.env) {
     status: 'ok',
     version: buildVersion,
     uptime: process.uptime(),
-    capabilities: { readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0 },
+    capabilities: { typing: typing.enabled, readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0 },
     gateways: llm.listGateways(),
   }))
   app.get('/api/agents', wrap(() => listAgents().then(agents => ({ agents, defaultAgent: config.defaultAgent }))))
@@ -372,6 +376,7 @@ export function createFeatherServer(env = process.env) {
   }
 
   function close() {
+    typing.close()
     if (searchDebounce) clearTimeout(searchDebounce)
     for (const t of timers) { clearTimeout(t); clearInterval(t) }
     try { voiceProc?.stop() } catch {}

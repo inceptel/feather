@@ -1,0 +1,10 @@
+.typing-tools {
+  display:flex; align-items:center; gap:8px; min-width:0; color:var(--text-secondary);
+  font-size:13px; font-variant-numeric:tabular-nums;
+}
+.typing-tools button {
+  min-height:44px; min-width:44px; padding:0 7px; color:var(--accent); background:none; border:none;
+  display:flex; align-items:center; justify-content:center; gap:4px; cursor:pointer; font:inherit; font-weight:600; flex:none;
+}
+.typing-tools button:active { background:var(--bg-hover); }
+.typing-tools span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

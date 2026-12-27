@@ -172,7 +172,17 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
       return Boolean(img && img.complete && img.naturalWidth > 0 && img.getAttribute('src')?.includes('media_snap1.png'))
     }, { timeout: 5000 })
     assert.match(await recoveredGal.locator('.img-gal-counter').textContent(), /1 \/ 2/)
-    await recoveredGal.locator('.img-gal-next').click()
+    // Wait for the previous resize before clicking the next control. On a
+    // moving target Playwright can retry with scrollIntoView({block:'end'}),
+    // scrolling the chat up and deliberately leaving follow mode.
+    async function clickWhileFollowing(control) {
+      await page.waitForFunction(() => {
+        const feed = document.querySelector('.msg-wrap > .scroll-body')
+        return feed && feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 2
+      }, null, { timeout: 5000 })
+      await control.click()
+    }
+    await clickWhileFollowing(recoveredGal.locator('.img-gal-next'))
     await page.waitForFunction(() => {
       const gal = document.querySelectorAll('[data-testid="image-gallery"]')[4]
       const img = gal?.querySelector('.img-gal-img')
@@ -181,21 +191,21 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
 
     // Expand deleted-on-disk Read ToolBlock (with media snapshot) -> renders recovered fallback image instead of broken icon
     const secondActivity = page.locator('.activity-wrap').nth(1)
-    await secondActivity.locator('summary.activity-summary').click()
-    await secondActivity.locator('.tool-card summary').first().click()
+    await clickWhileFollowing(secondActivity.locator('summary.activity-summary'))
+    await clickWhileFollowing(secondActivity.locator('.tool-card summary').first())
     await page.waitForFunction(() => {
       const act = document.querySelectorAll('.activity-wrap')[1]
       const img = act?.querySelector('.tool-card img.msg-img')
       return Boolean(img && img.complete && img.naturalWidth > 0 && img.getAttribute('src')?.includes('media_snap1.png'))
     }, { timeout: 5000 })
-    await secondActivity.locator('summary.activity-summary').click()
+    await clickWhileFollowing(secondActivity.locator('summary.activity-summary'))
 
     // Expand deleted-on-disk Read ToolBlock (WITHOUT fallback) -> shows clean unavailable notice, not broken img
     const thirdActivity = page.locator('.activity-wrap').nth(2)
-    await thirdActivity.locator('summary.activity-summary').click()
-    await thirdActivity.locator('.tool-card summary').first().click()
+    await clickWhileFollowing(thirdActivity.locator('summary.activity-summary'))
+    await clickWhileFollowing(thirdActivity.locator('.tool-card summary').first())
     await thirdActivity.locator('[data-testid="tool-img-unavailable"]').waitFor({ state: 'visible', timeout: 5000 })
-    await thirdActivity.locator('summary.activity-summary').click()
+    await clickWhileFollowing(thirdActivity.locator('summary.activity-summary'))
 
     // Verify chat stays pinned at the bottom after images finish loading (never stranded on carousel)
     const bottomGap = await page.evaluate(() => {
