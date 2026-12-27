@@ -13,10 +13,10 @@ import { installWorkspaceRoutes } from './routes-workspace.js'
 import { createLlmClient } from './core/llm.js'
 import { createStreamHub } from './core/stream.js'
 import { createLinksService } from './core/links.js'
-import { createAutopilot } from './core/autopilot.js'
-import { createSidecarService } from './core/sidecar.js'
+import { createAutopilot, lastAssistantText } from './core/autopilot.js'
+import { createSidecarStack } from './core/sidecar-setup.js'
 import { createInboxService } from './core/inbox.js'
-import { createInboxActions, renderInboxPwaHtml } from './core/inbox-actions.js'
+import { createInboxActions } from './core/inbox-actions.js'
 import { createAutoSwipeService } from './core/inbox-autoswipe.js'
 import { createInboxVoiceService } from './core/inbox-voice.js'
 import { createInboxVoiceProviders } from './core/inbox-voice-providers.js'
@@ -29,6 +29,7 @@ import { createUsageService } from './core/usage.js'
 import { createChatService } from './core/chats.js'
 import { ensureCliLinks } from './core/cli-install.js'
 import { installFileRoutes } from './core/files.js'
+import { installStaticRoutes } from './routes-static.js'
 import { startVoiceProcess } from './core/voice-process.js'
 import { createPersonalServices } from './core/personal.js'
 
@@ -55,7 +56,7 @@ export function createFeatherServer(env = process.env) {
   const searchIndex = createSearchIndex({ dbPath: config.files.searchDb })
   const wiki = createWikiService({ wikiDir: config.wikiDir })
 
-  let chats, autopilot, inbox, links, scheduler, memory, sidecar
+  let chats, autopilot, inbox, links, scheduler, memory, sidecar, sidecarDeliveries
   let searchDirty = true
   let searchSyncPromise = null
   let searchDebounce = null
@@ -160,14 +161,7 @@ export function createFeatherServer(env = process.env) {
     port: config.port,
   })
 
-  sidecar = createSidecarService({
-    dir: config.sidecarsDir,
-    defaultAgent: config.defaultAgent,
-    spawnPeer: (opts) => chats.createChat(opts),
-    sendToChat: (id, text) => chats.sendToChat(id, text),
-    killPeer: (id) => chats.deleteChat(id),
-    isDriverAlive: (id) => tmuxIsActive(id),
-  })
+  ;({ sidecar, deliveries: sidecarDeliveries } = createSidecarStack({ config, chats, isTmuxActive: tmuxIsActive }))
 
   scheduler = createScheduler({
     file: config.files.scheduler,
@@ -327,24 +321,7 @@ export function createFeatherServer(env = process.env) {
   // API 404 guard (never fall through to SPA HTML for unknown /api/* paths)
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }))
 
-  // Static built frontend: immutable assets (404 if missing!), no-store HTML, dot-dir safe root
-  if (fs.existsSync(config.staticDir)) {
-    app.use('/assets', express.static(path.join(config.staticDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
-    app.use('/assets', (_err, _req, res, _next) => res.status(404).type('text/plain').send('Asset not found'))
-    app.use(express.static(config.staticDir, {
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-      },
-    }))
-    app.get('/inbox', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-      res.type('html').send(renderInboxPwaHtml(config.staticDir))
-    })
-    app.get('{*spa}', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-      res.sendFile('index.html', { root: config.staticDir })
-    })
-  }
+  installStaticRoutes(app, { config })
 
   // ── HTTP + WebSocket Terminal ─────────────────────────────────────────────
   const server = http.createServer(app)
@@ -353,26 +330,12 @@ export function createFeatherServer(env = process.env) {
 
   // Background intervals with per-tick error boundaries + boot recovery
   const timers = []
-  function readLastAssistantText(id) {
-    const { messages } = chats.getMessages(id, 10, 0)
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i]
-      // Stop at a real user turn: never replay a stale DONE/BLOCKED from an earlier turn!
-      const isUserPrompt = m.role === 'user' && !(m.content || []).every(b => b.type === 'tool_result')
-      if (isUserPrompt) return ''
-      if (m.role === 'assistant') {
-        const text = (m.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
-        if (text) return text
-      }
-    }
-    return ''
-  }
-
   let voiceProc = null
   function startBackgroundLoops() {
     try { chats.recoverActiveWatchers() } catch (e) { console.warn('[boot] watcher recovery failed:', e.message) }
-    try { autopilot.recoverOnBoot(readLastAssistantText) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
+    try { autopilot.recoverOnBoot(id => lastAssistantText(chats.getMessages(id, 10, 0).messages)) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
     try { chats.initStandbyPool() } catch (e) { console.warn('[boot] standby pool failed:', e.message) }
+    sidecarDeliveries.start()
     if (config.voiceEnabled && !config.readOnly) {
       try {
         voiceProc = startVoiceProcess({
@@ -410,6 +373,7 @@ export function createFeatherServer(env = process.env) {
     if (searchDebounce) clearTimeout(searchDebounce)
     for (const t of timers) { clearTimeout(t); clearInterval(t) }
     try { voiceProc?.stop() } catch {}
+    sidecarDeliveries.stop()
     chats.closeStandbyPool()
     chats.flushFactsCache()
     autopilot.closeAll()

@@ -137,3 +137,18 @@ export function createAutopilot({ chatsState, sendToChat, onStateChange = () => 
 
   return { getState, start, stop, recoverOnBoot, onTurnEnd, closeAll }
 }
+
+// The assistant's last text in the current turn, from a chat's latest messages.
+export function lastAssistantText(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    // Stop at a real user turn: never replay a stale DONE/BLOCKED from an earlier turn!
+    const isUserPrompt = m.role === 'user' && !(m.content || []).every(b => b.type === 'tool_result')
+    if (isUserPrompt) return ''
+    if (m.role === 'assistant') {
+      const text = (m.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n').trim()
+      if (text) return text
+    }
+  }
+  return ''
+}

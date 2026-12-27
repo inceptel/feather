@@ -79,7 +79,7 @@ export function installWorkspaceRoutes(app, {
 
   // Sidecars
   app.get('/api/sidecar', wrap(() => ({ groups: sidecar.listGroups() })))
-  app.get('/api/sidecar/:id', wrap(req => ({ group: sidecar.getGroup(req.params.id), thread: sidecar.readThread(req.params.id) })))
+  app.get('/api/sidecar/:id', wrap(req => ({ group: sidecar.getGroup(req.params.id), thread: sidecar.readThread(req.params.id), openings: sidecar.openingStatus(req.params.id) })))
   app.get('/api/sidecar/:id/stream', (req, res) => sidecar.handleStream(req, res))
   app.post('/api/sidecar', wrap(req => sidecar.createGroup(req.body || {})))
   app.post('/api/sidecar/post', wrap(req => sidecar.postMessage(req.body || {})))

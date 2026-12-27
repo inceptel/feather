@@ -125,6 +125,7 @@ export function readLatestMessages(fpath, adapter, count = 100, before = 0) {
     cursor,
     nextBefore: Math.max(0, before) + (sliceEnd - sliceStart),
     working,
+    turnEnded: Boolean(tailEvent?.turnEnd), // the transcript ends on a finished turn
     activeToolIntent,
     workingSince,
   }

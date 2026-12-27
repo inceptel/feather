@@ -255,6 +255,10 @@ export default {
           internal: true,
         }
       }
+      // A new turn began. Not shown in chat; it makes an earlier task_complete no longer the last word.
+      if (d.type === 'event_msg' && d.payload?.type === 'task_started') {
+        return { uuid: `${d.payload.turn_id || ts}:start`, role: 'assistant', timestamp: ts, content: [], internal: true }
+      }
       if (d.type !== 'response_item' || !d.payload?.type) return null
       const p = d.payload
       if (p.type === 'message') {
@@ -288,6 +292,17 @@ export default {
       }
       return null
     } catch { return null }
+  },
+
+  // Text that was typed into this chat, for delivery receipts.
+  userInputTexts(line) {
+    let d
+    try { d = JSON.parse(line) } catch { return [] }
+    const p = d?.payload
+    if (d?.type === 'event_msg' && p?.type === 'user_message') return typeof p.message === 'string' && p.message ? [p.message] : []
+    if (d?.type !== 'response_item' || p?.type !== 'message' || p.role !== 'user') return []
+    const text = codexExtractText(p.content)
+    return text && !CODEX_META_PREFIXES.some(pre => text.startsWith(pre)) ? [text] : []
   },
 
   messageTimestampMs(d) {

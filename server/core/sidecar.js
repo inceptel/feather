@@ -3,11 +3,12 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createJsonState, isRecord } from '../state.js'
 import { httpError } from '../config.js'
+import { postEnvelope } from './sidecar-delivery.js'
 
 const ROLE_RE = /^[A-Za-z0-9._-]{1,40}$/
 const MAX_MSG_CHARS = 16_000
 
-export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isDriverAlive = () => true, defaultAgent = 'claude' }) {
+export function createSidecarService({ dir, spawnPeer, deliveries, killPeer, isDriverAlive = () => true, defaultAgent = 'claude' }) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const groupsState = createJsonState({
     file: path.join(dir, 'groups.json'),
@@ -32,12 +33,35 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     return groupsState.read()[id] || null
   }
 
+  // Each post carries the delivery state of its recipients, when Feather tracked it.
   function readThread(id) {
-    try {
-      return fs.readFileSync(chatFile(id), 'utf8').split('\n').filter(Boolean)
-        .map(l => { try { return JSON.parse(l) } catch { return null } })
-        .filter(m => m && Number.isSafeInteger(m.seq) && typeof m.to === 'string')
-    } catch { return [] }
+    let raw
+    try { raw = fs.readFileSync(chatFile(id), 'utf8') }
+    catch (err) {
+      if (err.code !== 'ENOENT') console.warn(`[sidecar] could not read thread ${id}: ${err.message}`)
+      return []
+    }
+    const { posts } = deliveries.statusFor(id)
+    return raw.split('\n').filter(Boolean)
+      .map(l => { try { return JSON.parse(l) } catch { return null } })
+      .filter(m => m && Number.isSafeInteger(m.seq) && typeof m.to === 'string')
+      .map(m => posts.has(m.seq) ? { ...m, delivery: posts.get(m.seq) } : m)
+  }
+
+  const openingStatus = (id) => deliveries.statusFor(id).openings
+
+  // True when the thread holds post `seq`. It throws when the thread cannot be read.
+  function hasPost(groupId, seq) {
+    let raw
+    try { raw = fs.readFileSync(chatFile(groupId), 'utf8') }
+    catch (err) { if (err.code === 'ENOENT') return false; throw err }
+    return raw.split('\n').some(l => { try { return JSON.parse(l).seq === seq } catch { return false } })
+  }
+
+  function membership(groupId, sessionId) {
+    const g = getGroup(groupId)
+    if (!g || g.status !== 'active') return 'closed'
+    return g.members.some(m => m.sessionId === sessionId) ? 'member' : 'left'
   }
 
   function driverForPeer(sessionId) {
@@ -88,6 +112,25 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     ].filter(Boolean).join('\n')
   }
 
+  // Record each peer's opening prompt before the group is saved. Returns the receipt ids.
+  function trackOpenings({ groupId, driver, peers, roster }) {
+    return deliveries.track(peers.map(p => ({
+      kind: 'opening', groupId, seq: 0, from: driver.role, senderId: driver.sessionId, to: p.role, sessionId: p.id,
+      text: primingPrompt({ groupId, selfRole: p.role, roster, task: p.task }),
+    })))
+  }
+
+  // Start a peer, then send its opening prompt through the tracked delivery path.
+  function launchPeer({ groupId, peer, roster, cwd, receiptId }) {
+    void spawnPeer({
+      id: peer.id, cwd, agent: peer.agent, model: peer.model, title: `Sidecar: ${peer.role}`,
+      sidecar: { groupId, role: peer.role, peers: roster.filter(r => r !== peer.role) },
+    }).then(
+      () => deliveries.send(receiptId),
+      err => deliveries.fail(receiptId, `the peer did not start: ${err.message}`),
+    )
+  }
+
   async function createGroup({ driverSessionId, driverRole = 'driver', cwd, task = '', agent = defaultAgent, peers: rawPeers }) {
     if (!driverSessionId) throw httpError(400, 'driverSessionId is required')
     const specs = Array.isArray(rawPeers) && rawPeers.length ? rawPeers : [{ role: 'peer', agent, task }]
@@ -106,16 +149,11 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     fs.mkdirSync(path.join(dir, groupId), { recursive: true, mode: 0o700 })
     fs.closeSync(fs.openSync(chatFile(groupId), 'a'))
     const group = { id: groupId, members, task, status: 'active', seq: 0, createdAt: Date.now() }
-    groupsState.update(all => ({ ...all, [groupId]: group }))
-
     const roster = members.map(m => m.role)
-    for (const p of peers) {
-      void spawnPeer({
-        id: p.id, cwd, agent: p.agent, model: p.model, title: `Sidecar: ${p.role}`,
-        sidecar: { groupId, role: p.role, peers: roster.filter(r => r !== p.role) },
-        openingPrompt: primingPrompt({ groupId, selfRole: p.role, roster, task: p.task }),
-      }).catch(err => console.warn(`[sidecar] peer ${p.role} launch failed: ${err.message}`))
-    }
+    const receiptIds = trackOpenings({ groupId, driver: members[0], peers, roster })
+    try { groupsState.update(all => ({ ...all, [groupId]: group })) }
+    catch (err) { deliveries.drop(receiptIds); throw err }
+    peers.forEach((peer, i) => launchPeer({ groupId, peer, roster, cwd, receiptId: receiptIds[i] }))
     return { group, peers: peers.map(p => ({ role: p.role, sessionId: p.id, agent: p.agent })) }
   }
 
@@ -123,20 +161,17 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     const group = getGroup(groupId)
     if (!group || group.status !== 'active') throw httpError(404, 'active sidecar group not found')
     assertRole(role, group.members.map(m => m.role))
-    const pid = randomUUID()
-    let updated
-    groupsState.update(all => {
-      const g = all[groupId]
-      updated = { ...g, members: [...g.members, { sessionId: pid, role, agent, spawned: true }] }
-      return { ...all, [groupId]: updated }
-    })
-    const roster = updated.members.map(m => m.role)
-    void spawnPeer({
-      id: pid, cwd, agent, model, title: `Sidecar: ${role}`,
-      sidecar: { groupId, role, peers: roster.filter(r => r !== role) },
-      openingPrompt: primingPrompt({ groupId, selfRole: role, roster, task }),
-    }).catch(err => console.warn(`[sidecar] addPeer ${role} failed: ${err.message}`))
-    return { ok: true, role, sessionId: pid, agent }
+    const peer = { id: randomUUID(), role, agent, model, task }
+    const roster = [...group.members.map(m => m.role), role]
+    const [receiptId] = trackOpenings({ groupId, driver: group.members.find(m => !m.spawned), peers: [peer], roster })
+    try {
+      groupsState.update(all => {
+        const g = all[groupId]
+        return { ...all, [groupId]: { ...g, members: [...g.members, { sessionId: peer.id, role, agent, spawned: true }] } }
+      })
+    } catch (err) { deliveries.drop([receiptId]); throw err }
+    launchPeer({ groupId, peer, roster, cwd, receiptId })
+    return { ok: true, role, sessionId: peer.id, agent }
   }
 
   function removePeer(groupId, role) {
@@ -199,13 +234,16 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
       return { ...all, [group.id]: { ...g, seq } }
     })
     const record = { ts: Date.now(), seq, from: fromRole, to, text }
-    fs.appendFileSync(chatFile(group.id), JSON.stringify(record) + '\n')
+    const senderId = group.members.find(m => m.role === fromRole)?.sessionId || null
+    // The recipients go on record before the post is accepted, so a restart cannot forget them.
+    const receiptIds = deliveries.track(targets.map(t => ({
+      kind: 'post', groupId: group.id, seq, from: fromRole, senderId, to: t.role, sessionId: t.sessionId,
+      text: postEnvelope(group.id, seq, fromRole, text),
+    })))
+    try { fs.appendFileSync(chatFile(group.id), JSON.stringify(record) + '\n') }
+    catch (err) { deliveries.drop(receiptIds); throw err }
     broadcast(group.id, record)
-
-    const envelope = `[feather-sidecar ${group.id} ${seq} ${fromRole}] ${JSON.stringify(text)}`
-    for (const t of targets) {
-      void sendToChat(t.sessionId, envelope).catch(err => console.warn(`[sidecar] deliver to ${t.role} failed: ${err.message}`))
-    }
+    for (const id of receiptIds) void deliveries.send(id)
     return { ok: true, group: group.id, seq, message: record }
   }
 
@@ -226,5 +264,5 @@ export function createSidecarService({ dir, spawnPeer, sendToChat, killPeer, isD
     res.on('error', () => { clearInterval(hb); clients.delete(res) })
   }
 
-  return { listGroups, getGroup, readThread, createGroup, addPeer, removePeer, deleteGroup, postMessage, handleStream, driverForPeer, gcIfDriverGone }
+  return { listGroups, getGroup, readThread, openingStatus, hasPost, membership, createGroup, addPeer, removePeer, deleteGroup, postMessage, handleStream, driverForPeer, gcIfDriverGone }
 }

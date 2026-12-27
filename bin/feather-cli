@@ -50,6 +50,13 @@ function parseFlags(argv) {
   return { pos, flags }
 }
 
+// " · delivered", " · waiting", " · failed", or one state per recipient when they differ.
+export function deliveryLabel(delivery) {
+  if (!Array.isArray(delivery) || !delivery.length) return ''
+  const states = [...new Set(delivery.map(d => d.status))]
+  return ' · ' + (states.length === 1 ? states[0] : delivery.map(d => `${d.to} ${d.status}`).join(', '))
+}
+
 function messageText(m) {
   const c = m?.content
   if (typeof c === 'string') return c
@@ -263,7 +270,10 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
           const since = Number(sp.flags.since) || 0
           const data = await api(`/api/sidecar/${encodeURIComponent(gid)}`)
           for (const m of (data.thread || []).filter(x => (x.seq || 0) > since)) {
-            out(`#${m.seq} [${m.from} → ${m.to}] ${m.text}`)
+            out(`#${m.seq} [${m.from} → ${m.to}${deliveryLabel(m.delivery)}] ${m.text}`)
+          }
+          for (const o of (data.openings || []).filter(x => x.status !== 'delivered')) {
+            out(`opening prompt → ${o.to}: ${o.status}`)
           }
           return 0
         }

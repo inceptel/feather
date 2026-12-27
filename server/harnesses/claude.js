@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { launchInTmux, shellQuote } from '../tmux.js'
-import { isBootstrapPrompt, sanitizeModel } from './common.js'
+import { isBootstrapPrompt, sanitizeModel, textParts } from './common.js'
 
 const STRIP_TAGS = ['local-command-caveat', 'command-name', 'command-message', 'command-args', 'persisted-output']
 
@@ -148,6 +148,19 @@ export default {
       const turnEnd = d.type === 'assistant' && d.message.stop_reason === 'end_turn'
       return { uuid: d.uuid, role: d.message.role, timestamp: d.timestamp, content: blocks, ...(turnEnd ? { turnEnd: true } : {}) }
     } catch { return null }
+  },
+
+  // Text that was typed into this chat, for delivery receipts. It includes a
+  // message queued while Claude was mid-turn, which parseLine does not show.
+  // Tool output, subagent lines and model text are not input.
+  userInputTexts(line) {
+    let d
+    try { d = JSON.parse(line) } catch { return [] }
+    if (!d || d.isSidechain) return []
+    if (d.type === 'queue-operation') return d.operation === 'enqueue' ? textParts(d.content) : []
+    if (d.type === 'attachment') return d.attachment?.type === 'queued_command' ? textParts(d.attachment.prompt) : []
+    if (d.type === 'user' && !d.isMeta && !d.isCompactSummary) return textParts(d.message?.content)
+    return []
   },
 
   messageTimestampMs(d) {

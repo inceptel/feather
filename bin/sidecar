@@ -135,9 +135,15 @@ case "$cmd" in
       esac
     done
     prefix=$(self_prefix); gid=$(resolve_group "$prefix" "$group")
+    # Each line shows the delivery state when Feather tracked it: delivered, waiting or failed.
     curl -fsS "$BASE/api/sidecar/$gid" \
-      | jq -r --argjson since "$since" --arg from "$from" \
-        '.thread[] | select(.seq > $since) | select($from=="" or .from==$from) | "[\(.seq)] \(.from) → \(.to): \(.text)"'
+      | jq -r --argjson since "$since" --arg from "$from" '
+        def state: (.delivery // []) as $d
+          | if ($d | length) == 0 then ""
+            elif ([$d[].status] | unique | length) == 1 then " · " + $d[0].status
+            else " · " + ([$d[] | "\(.to) \(.status)"] | join(", ")) end;
+        (.thread[] | select(.seq > $since) | select($from=="" or .from==$from) | "[\(.seq)] \(.from) → \(.to)\(state): \(.text)"),
+        ((.openings // [])[] | select(.status != "delivered") | "opening prompt → \(.to): \(.status)")'
     ;;
   wait)
     from=""; count=1; timeout=60; group=""; since=""

@@ -245,6 +245,16 @@ export default {
     } catch { return null }
   },
 
+  // Text that was typed into this chat, for delivery receipts. AGY can put
+  // several queued messages into one USER_INPUT, one per line.
+  userInputTexts(line) {
+    let d
+    try { d = JSON.parse(line) } catch { return [] }
+    if (d?.type !== 'USER_INPUT') return []
+    const text = agyUserText(d.content)
+    return text && !agyIsInstructions(text) ? [text] : []
+  },
+
   messageTimestampMs(d) {
     if ((d?.type === 'USER_INPUT' || d?.type === 'PLANNER_RESPONSE') && d.created_at) {
       const t = Date.parse(d.created_at)

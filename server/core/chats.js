@@ -1,8 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
-import { createKeyedLock } from '../sendlock.js'
-import { isRecord } from '../state.js'
+import { randomUUID } from 'node:crypto'
 import { httpError } from '../config.js'
 import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
 import { detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
@@ -12,10 +10,9 @@ import { readLatestMessages } from './stream.js'
 import { createChatDiscovery } from './chat-discovery.js'
 import { createChatPool } from './chat-pool.js'
 import { createBridgeTokenStore } from './bridge-tokens.js'
+import { createChatSender } from './chat-send.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const RECEIPT_TTL_MS = 14 * 24 * 60 * 60 * 1000
-const MAX_RECEIPTS_PER_CHAT = 200
 
 export function chatFolderSlug(name) {
   return String(name || 'new-chat').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -38,13 +35,17 @@ export function createChatService({
   listSidecarGroups = () => [], readUserPrefs = () => '', readMemorySummary = () => '',
   tmuxIsActiveImpl = tmuxIsActive, deliverToTmuxImpl = deliverToTmux, waitForPaneSettledImpl = waitForPaneSettled,
 }) {
-  const sendLock = createKeyedLock()
   const bridgeTokens = createBridgeTokenStore({ tokensDir: path.join(config.stateDir, 'tokens'), port: config.port })
   const promptsDir = path.join(config.stateDir, 'prompts')
   const discoveryTimers = new Map()
   const readyPromises = new Map()
 
   fs.mkdirSync(promptsDir, { recursive: true, mode: 0o700 })
+
+  const { sendToChat, pruneReceipts } = createChatSender({
+    config, chatsState, receiptsState, readyPromises, resolveAdapter, resumeChatProcess, watchWhenReady,
+    tmuxIsActiveImpl, deliverToTmuxImpl, waitForPaneSettledImpl,
+  })
 
   const issueBridgeEnv = (id) => bridgeTokens.issueEnv(id)
   const revokeBridgeToken = (id) => bridgeTokens.revoke(id)
@@ -201,7 +202,7 @@ export function createChatService({
     void standbyPool.refill()
   }
 
-  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false, openingPrompt = null } = {}) {
+  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false } = {}) {
     const chosenAgent = agent || config.defaultAgent
     if (!isSupportedAgent(chosenAgent)) throw httpError(400, `unsupported agent: ${chosenAgent}`)
     if (requestedId != null && !UUID_RE.test(String(requestedId))) throw httpError(400, 'invalid chat id (UUID required)')
@@ -227,7 +228,7 @@ export function createChatService({
           ...(requestId ? { requestId } : {}),
         },
       }))
-      const firstPrompt = openingPrompt || prompt
+      const firstPrompt = prompt
       if (firstPrompt && firstPrompt.trim()) {
         void sendToChat(warm.id, firstPrompt.trim()).catch(err => console.warn(`[chats] opening prompt failed for ${warm.id.slice(0, 8)}: ${err.message}`))
       }
@@ -254,77 +255,13 @@ export function createChatService({
     chatsState.update(meta => ({ ...meta, [id]: entry }))
     spawnChatProcess(id, { sidecar })
 
-    const firstPrompt = openingPrompt || prompt
+    const firstPrompt = prompt
     if (firstPrompt && firstPrompt.trim()) {
       void sendToChat(id, firstPrompt.trim()).catch(err => console.warn(`[chats] opening prompt failed for ${id.slice(0, 8)}: ${err.message}`))
     }
 
     streamHub.broadcastGlobal('sessions_changed', { id })
     return { id, cwd: folder, agent: chosenAgent, title, status: 'ready' }
-  }
-
-  async function sendToChat(id, text, { messageId = null, maySend = null, resume = true } = {}) {
-    const clean = String(text ?? '')
-    if (!clean.trim()) throw httpError(400, 'message text is required')
-    return sendLock(id, async () => {
-      const hash = createHash('sha256').update(clean).digest('hex')
-      if (messageId) {
-        const prev = receiptsState.read()[id]?.[messageId]
-        if (prev) {
-          if (prev.hash !== hash) throw httpError(409, 'message id already used with different text')
-          return prev.response
-        }
-      }
-      if (maySend && !maySend()) return { ok: false, cancelled: true }
-      if (!tmuxIsActiveImpl(id)) {
-        if (!resume) return { ok: false, cancelled: true, dormant: true }
-        readyPromises.delete(id)
-        resumeChatProcess(id)
-        const ra = resolveAdapter(id)
-        await (ra?.waitUntilReady ? ra.waitUntilReady({ id, entry: chatsState.read()[id], config }) : waitForPaneSettledImpl(tmuxName(id)))
-      } else if (readyPromises.has(id)) {
-        const readyOk = await readyPromises.get(id)
-        if (!readyOk || !tmuxIsActiveImpl(id)) {
-          throw httpError(503, 'Chat agent did not finish starting — please retry')
-        }
-        if (maySend && !maySend()) return { ok: false, cancelled: true }
-      }
-      const adapter = resolveAdapter(id)
-      if (adapter?.ensureInputReady && !(await adapter.ensureInputReady(id))) throw httpError(503, 'Chat agent is waiting on a startup prompt — please retry')
-      if (maySend && !maySend()) return { ok: false, cancelled: true }
-      watchWhenReady(id, { fromEnd: true })
-      const res = await deliverToTmuxImpl(id, clean, { maySend })
-      if (res.cancelled) return { ok: false, cancelled: true }
-      const response = { ok: true, submitted: true, sentAt: new Date().toISOString(), observed: res.observed }
-      if (messageId) {
-        receiptsState.update(all => {
-          const perChat = isRecord(all[id]) ? { ...all[id] } : {}
-          perChat[messageId] = { hash, response, at: Date.now() }
-          return { ...all, [id]: perChat }
-        })
-      }
-      chatsState.update(meta => meta[id] ? ({ ...meta, [id]: { ...meta[id], updatedAt: response.sentAt } }) : meta)
-      return response
-    })
-  }
-
-  function pruneReceipts() {
-    const cutoff = Date.now() - RECEIPT_TTL_MS
-    let pruned = 0
-    receiptsState.update(all => {
-      const next = {}
-      for (const [sid, map] of Object.entries(all || {})) {
-        if (!isRecord(map)) continue
-        const kept = Object.entries(map)
-          .filter(([, rec]) => (rec?.at || Date.parse(rec?.response?.sentAt || '') || 0) >= cutoff)
-          .sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0))
-          .slice(0, MAX_RECEIPTS_PER_CHAT)
-        pruned += Object.keys(map).length - kept.length
-        if (kept.length) next[sid] = Object.fromEntries(kept)
-      }
-      return next
-    })
-    return pruned
   }
 
   function recoverActiveWatchers() {

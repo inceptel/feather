@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { httpError } from '../config.js'
 import { launchInTmux, pause, shellQuote, tmuxCapture, tmuxIsActive } from '../tmux.js'
-import { sanitizeModel } from './common.js'
+import { sanitizeModel, textParts } from './common.js'
 
 const OMP_VISIBLE_ROLES = new Set(['user', 'assistant', 'toolResult'])
 const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto'])
@@ -193,6 +193,13 @@ export default {
       const turnEnd = msg.role === 'assistant' && msg.stopReason === 'stop' && !blocks.some(x => x.type === 'tool_use')
       return { uuid: d.id, role: msg.role, timestamp: ts, content: blocks, ...(turnEnd ? { turnEnd: true } : {}) }
     } catch { return null }
+  },
+
+  // Text that was typed into this chat, for delivery receipts.
+  userInputTexts(line) {
+    let d
+    try { d = JSON.parse(line) } catch { return [] }
+    return d?.type === 'message' && d.message?.role === 'user' ? textParts(d.message.content) : []
   },
 
   messageTimestampMs(d) {
