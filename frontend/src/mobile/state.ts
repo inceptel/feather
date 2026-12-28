@@ -1,47 +1,21 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
 import { apiUrl } from '../lib/path'
-import { createChatModels } from '../lib/chatModels'
+import { createChatModel } from '../lib/chatModels'
 import { createMailbox } from '../lib/inboxMailbox'
 import { fetchSessions, fetchPins, setPin, type SessionItem, type PinMeta } from '../api'
 import { createChatIcons } from './chatIconState'
 import { readRoute, routeHash, type Route, type ChatPage } from './routes'
-import { blankWorkspace, closeChild, compactWorkspace, latestChild, openChild, parseWorkspace, persistable, resourceKey, visit, type Resource, type Workspace, type Group } from './workspace'
-
-const STORAGE = 'feather.mobile.workspace.1'
+import { closeChild, latestChild, openChild, resourceKey, visit, type Resource, type Group } from './workspace'
+import { createWorkspace } from '../lib/workspaceStore'
 
 export function createDesk(notify: (text: string, undo?: () => void) => void) {
-  function read() {
-    try { return parseWorkspace(localStorage.getItem(STORAGE)) }
-    catch (error) {
-      console.warn('[workspace] cannot load saved tabs', error)
-      notify('Saved tabs couldn’t be read on this device.')
-      return blankWorkspace()
-    }
-  }
-  const [ws, setWs] = createSignal<Workspace>(read())
+  const { ws, update, markSeen } = createWorkspace(notify)
   const [route, setRoute] = createSignal<Route>(readRoute(location.hash))
   const sid = createMemo(() => route().sid || null)
   const fromInbox = createMemo(() => !!route().sid && !!history.state?.fromInbox)
   const group = createMemo(() => ws().groups.find(g => g.id === sid()))
   const child = createMemo(() => group()?.tabs.find(t => t.id === route().child))
-  let failed = false
 
-  function update(fn: (old: Workspace) => Workspace) {
-    // Sync other windows via storage events. Keep temporary, signed URLs
-    // only in this window.
-    const current = untrack(ws)
-    const next = fn(current)
-    if (next === current) return
-    setWs(next)
-    try { localStorage.setItem(STORAGE, JSON.stringify(compactWorkspace(next))) }
-    catch (error) {
-      if (!failed) {
-        console.warn('[workspace] unable to save', error)
-        notify('Tab changes only last until you close this window.')
-      }
-      failed = true
-    }
-  }
   const edit = (id: string, fn: (g: Group) => Group) => update(v => ({
     ...v, groups: v.groups.map(g => g.id === id ? fn(g) : g),
   }))
@@ -71,10 +45,6 @@ export function createDesk(notify: (text: string, undo?: () => void) => void) {
       update(() => ({ ...active, groups: [group, ...active.groups.slice(1)] }))
       chat(id, 'read', tab.id)
     })
-  }
-  function markSeen(id: string, stamp: number) {
-    if (!stamp || untrack(ws).seen[id] === stamp) return
-    update(v => ({ ...v, seen: { ...v.seen, [id]: stamp } }))
   }
   function savePosition(id: string, tabId: string, position: number) {
     if (!Number.isFinite(position) || position < 0) return
@@ -115,25 +85,11 @@ export function createDesk(notify: (text: string, undo?: () => void) => void) {
       const next = readRoute(location.hash)
       if (routeHash(route()) !== routeHash(next)) setRoute(next)
     }
-    const storage = (e: StorageEvent) => {
-      if (e.key !== STORAGE || failed) return
-      const next = read()
-      for (const g of ws().groups) {
-        const ephemeral = g.tabs.filter(t => !persistable(t))
-        if (!ephemeral.length) continue
-        const saved = next.groups.find(x => x.id === g.id)
-        if (saved) saved.tabs.push(...ephemeral)
-        else next.groups.push({ ...g, tabs: ephemeral })
-      }
-      setWs(next)
-    }
     window.addEventListener('hashchange', sync)
     window.addEventListener('popstate', sync)
-    window.addEventListener('storage', storage)
     onCleanup(() => {
       window.removeEventListener('hashchange', sync)
       window.removeEventListener('popstate', sync)
-      window.removeEventListener('storage', storage)
     })
   })
   return { ws, route, sid, fromInbox, group, child, go, chat, show, close, closeAll, selectTab, markSeen, savePosition }
@@ -152,10 +108,7 @@ export function createDirectory(desk: Desk) {
   const [clock, setClock] = createSignal(Date.now())
   const byId = createMemo(() => new Map(sessions().map(s => [s.id, s])))
   const get = (id?: string) => id ? byId().get(id) : undefined
-  const modelFor = createChatModels(() => {
-    const current = get(desk.sid() || undefined)
-    return current ? [current] : []
-  }, desk.sid, () => desk.route().page || 'chats', leaving)
+  const model = createChatModel(() => get(desk.sid() || undefined), desk.sid, () => desk.route().page || 'chats', leaving)
   const pinned = (id: string) => !!pins()[id]?.pinned
   let active: AbortController | undefined
   let pinsVersion = 0
@@ -245,7 +198,7 @@ export function createDirectory(desk: Desk) {
       pinsVersion++
     })
   })
-  return { sessions, icons, modelFor, pinned, get, inbox, error, pinsError, pending, clock,
+  return { sessions, icons, model, pinned, get, inbox, error, pinsError, pending, clock,
     refresh, schedule, updatePins, include, reload }
 }
 export type Directory = ReturnType<typeof createDirectory>

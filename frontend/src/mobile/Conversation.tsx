@@ -149,7 +149,7 @@ export function Conversation(props: {
               <Show when={status()}><i/>{status()}</Show>
               <Show when={session()?.autopilot?.enabled}><i/>Auto on</Show>
             </span>
-            <Show when={dir.modelFor(id)}>{info=><ModelLabel info={info()}/>}</Show>
+            <Show when={dir.model()}>{info=><ModelLabel info={info()}/>}</Show>
           </small>
         </div>
         <Round label="Chat actions" press={() => setMenu(true)}><Ellipsis size={22}/></Round>

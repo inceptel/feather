@@ -10,7 +10,8 @@ import { checkStaleBuildVersion, hashForRoute, routeFromHash } from './lib/shell
 import { setTabIcon } from './lib/featherMark'
 import { SIDEBAR_COLLAPSED_KEY, readBoolPref, writeBoolPref } from './lib/sidebarPrefs'
 import { createDesktopDirectory } from './lib/desktopDirectory'
-import { createChatModels } from './lib/chatModels'
+import { createChatModel } from './lib/chatModels'
+import { createWorkspace } from './lib/workspaceStore'
 import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
 import { createChatLauncher } from './lib/chatWindow'
@@ -66,7 +67,8 @@ export default function App() {
     createDesktopDirectory(currentChatId)
   const inbox = createMailbox(currentChatId)
   const icons = createChatIcons(sessions)
-  const modelFor = createChatModels(sessions,currentChatId,currentTab)
+  const model = createChatModel(currentSession, currentChatId, currentTab)
+  const { ws, markSeen } = createWorkspace()
 
   function navigate(next: RouteView) {
     if (next.kind === 'chat' && next.id === currentChatId() && (!next.tab || next.tab === 'chat')) chat.reload()
@@ -136,6 +138,12 @@ export default function App() {
   })
   createEffect(() => { currentChatId(); setPromptsOnly(false) })
 
+  createEffect(() => {
+    const s = currentSession()
+    if (s && s.id === currentChatId() && currentTab() === 'chat' && chat.historyStatus() === 'ready') {
+      markSeen(s.id, Date.parse(s.updatedAt))
+    }
+  })
   createEffect(() => setTabIcon(!!currentSession() && (chat.working() || !!currentSession()!.isActive)))
 
   onMount(() => {
@@ -223,7 +231,7 @@ export default function App() {
         agents={agents}
         onOpenAgentMenu={refreshAgents}
         sessions={sessions()}
-        modelFor={modelFor}
+        seen={ws().seen}
         pins={pins()}
         quickLinks={quickLinks()}
         inboxUnread={inbox.count()}
@@ -257,7 +265,7 @@ export default function App() {
         <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
         <ChatHeader
-          model={modelFor(currentChatId())}
+          model={model()}
           route={route()}
           currentChatId={currentChatId()}
           currentSession={currentSession()}

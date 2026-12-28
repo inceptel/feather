@@ -1,8 +1,7 @@
 import { For, Show, createMemo, createSignal, type JSX } from 'solid-js'
 import { COLLAPSED_SECTIONS_KEY, readStringSetPref, toggleInSet, writeStringSetPref } from '../lib/sidebarPrefs'
 import { glide } from '../lib/glide'
-import type { AgentInfo, ChatModel, PinMeta, QuickLink, SessionItem } from '../api'
-import { ChatLink } from './ChatLink'
+import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
 import { FeatherMark } from './FeatherMark'
 import { Fold } from './Fold'
 import { Count, Icon } from './Icon'
@@ -34,7 +33,7 @@ function dateBucket(iso: string): 'Today' | 'Yesterday' | 'This Week' | 'Older' 
 }
 
 export function Sidebar(props: {
-  modelFor: (id:string) => ChatModel | undefined
+  seen: Record<string, number>
   open: boolean
   desktopCollapsed?: boolean
   onClose: () => void
@@ -112,8 +111,8 @@ export function Sidebar(props: {
     props.onClose()
   }
   const openChat = (s: SessionItem) => go({ kind: 'chat', id: s.id, tab: frontFirst(s) ? 'page' : 'chat' })
-  const row = (s: SessionItem) => <SidebarChatRow chat={s} active={props.route.kind === 'chat' && props.route.id === s.id} frontFirst={frontFirst(s)} model={props.modelFor(s.id)}
-    onOpen={() => openChat(s)} onOpenSidecar={() => go({ kind: 'chat', id: s.id, tab: 'sidecar' })}/>
+  const row = (s: SessionItem) => <SidebarChatRow chat={s} seen={props.seen[s.id]}
+    active={props.route.kind === 'chat' && props.route.id === s.id} frontFirst={frontFirst(s)} onOpen={() => openChat(s)}/>
   const section = (label: string, count: () => number, rows: () => JSX.Element) => <>
     <button type="button" class="section-toggle" aria-expanded={!isSectionCollapsed(label)} onClick={() => toggleSection(label)}>
       <span><Icon name="chevron-down" size={14} class="turn"/>{label}</span>
@@ -187,12 +186,7 @@ export function Sidebar(props: {
               <Show when={props.showArchived}>
                 <For each={archivedList()} fallback={<div class="sidebar-empty">No archived chats.</div>}>{(s) => (
                   <div class="archived-row">
-                    <ChatLink chatId={s.id} class="chat-row" open={() => openChat(s)}>
-                      <div class="chat-row-top">
-                        <span class="chat-row-title">{s.title}</span>
-                        <span class={`badge badge-${s.agent}`}>{s.agent}</span>
-                      </div>
-                    </ChatLink>
+                    {row(s)}
                     <button class="btn" onClick={() => props.onRestoreChat(s.id)}>Restore</button>
                   </div>
                 )}</For>

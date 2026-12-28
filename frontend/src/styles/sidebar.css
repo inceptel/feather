@@ -91,16 +91,23 @@
 
 .chat-row-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .chat-row-time { min-width: 27px; text-align: right; font-size: 11.5px; color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums lining-nums; }
-.chat-row-mark { display: grid; color: var(--text-muted); }
+.chat-choice .chat-row-top { align-items: flex-start; }
+.chat-choice .chat-row-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.32;
+}
+.chat-choice .chat-row-time .dot { display: block; margin: 7px 0 0 auto; }
 .dot-live { background: var(--accent); }
-.badge-auto { background: rgba(240, 180, 76, .2); color: var(--warn); }
-.sidebar-sidecar-badge { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--text-muted); cursor: pointer; border-radius: 10px; }
-.sidebar-sidecar-badge:hover { color: var(--accent); }
+.chat-choice .chat-details {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; color: var(--text-muted); font-size: 11.5px;
+}
+.chat-choice .chat-details span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.chat-choice .chat-details :is(.badge, svg) { flex: none; }
+.chat-choice .chat-details i { display: none; }
 .sidebar-empty { margin: 0; padding: 16px; color: var(--text-muted); font-size: 13px; }
 .sidebar-archive { margin-top: 8px; padding: 10px 12px; }
 .sidebar-archive > .btn { width: 100%; font-size: 12.5px; color: var(--text-muted); }
 .archived-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
-.archived-row .chat-row { flex: 1; min-width: 0; opacity: .75; }
+.archived-row .chat-choice { flex: 1; min-width: 0; opacity: .75; }
 .archived-row .btn { min-height: 34px; padding: 4px 10px; font-size: 12px; }
 .sidebar-links { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
 .sidebar-link { display: flex; align-items: center; gap: 6px; }

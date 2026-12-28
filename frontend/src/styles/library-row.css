@@ -1,3 +1,4 @@
+.chat-details b { color:#efc38e; }
 .find-field { display:flex; align-items:center; gap:9px; color:var(--text-muted); padding:0 6px 0 14px; min-height:46px;
   background:var(--bg-elevated); border:1px solid transparent; border-radius:calc(15px * var(--sq)); }
 .find-field:focus-within { border-color:var(--accent); }

@@ -1,3 +1,4 @@
+import { createStore } from 'solid-js/store'
 import { mountPrefix } from './path.ts'
 import { draftKey } from './typeAhead.ts'
 
@@ -11,10 +12,20 @@ export function readDraft(id: string) {
   try { return localStorage.getItem(draftKey(id)) || '' }
   catch (error) { warnStorage(error); return '' }
 }
+// The desktop list stays mounted while a draft changes here or in a second tab.
+// Track only whether a draft exists, not its contents or every keystroke.
+const [drafts, setDraft] = createStore<Record<string, boolean>>({})
+export const hasDraft = (id: string) => drafts[id] ?? !!readDraft(id).trim()
+if (typeof window !== 'undefined') window.addEventListener('storage', e => {
+  const prefix = draftKey('')
+  if (e.key?.startsWith(prefix)) setDraft(e.key.slice(prefix.length), !!e.newValue?.trim())
+})
+
 export function writeDraft(id: string, value: string) {
   try {
     if (value) localStorage.setItem(draftKey(id), value)
     else localStorage.removeItem(draftKey(id))
+    setDraft(id, !!value.trim())
     return true
   } catch (error) { warnStorage(error); return false }
 }

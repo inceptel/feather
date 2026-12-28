@@ -1,60 +1,35 @@
 import { For, Show } from 'solid-js'
-import type { ChatModel, SessionItem } from '../api'
+import type { SessionItem } from '../api'
+import { shortTime, titleFor } from '../mobile/library'
 import { ChatLink } from './ChatLink'
-import { Count, Icon } from './Icon'
-import { ModelLabel } from './ModelLabel'
-import { agyName } from '../lib/agentLabel'
-
-function relTime(iso: string): string {
-  const m = Math.floor((Date.now() - Date.parse(iso)) / 60_000)
-  if (m < 1) return 'now'
-  if (m < 60) return `${m}m`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h`
-  return `${Math.floor(h / 24)}d`
-}
+import { Icon } from './Icon'
+import { ChatDetails } from './LibraryRow'
 
 export function SidebarChatRow(props: {
   chat: SessionItem
   active: boolean
   frontFirst: boolean
-  model?: ChatModel
+  seen?: number
   onOpen: () => void
-  onOpenSidecar: () => void
 }) {
   const s = props.chat
-  const sidecars = () => (s.sidecars || []).reduce((sum, g) => sum + (g.peers?.length || 0), 0)
-
-  function openSidecar(e: Event) {
-    e.preventDefault()
-    e.stopPropagation()
-    props.onOpenSidecar()
-  }
-
-  return <div class="chat-row-shell" classList={{ active: props.active }}>
-    <div class="chat-choice">
-      <ChatLink chatId={s.id} suffix={props.frontFirst ? '/files' : ''} class={`chat-row ${props.active ? 'active' : ''}`} open={props.onOpen}>
-        <div class="chat-row-top">
-          <Show when={s.isActive}><span class="dot dot-live"/></Show>
-          <span class="chat-row-title">{s.title}</span>
-          <Show when={s.hasFrontPage}><span class="chat-row-mark" title="Has Front Page"><Icon name="page" size={14}/></span></Show>
-          <Show when={s.autopilot?.enabled}><span class="badge badge-auto">auto</span></Show>
-          <Show when={sidecars() > 0}>
-            <span role="button" tabIndex={0} class="sidebar-sidecar-badge" data-testid="sidebar-sidecar-count"
-              title={`${sidecars()} ${sidecars() === 1 ? 'sidecar' : 'sidecars'} — open Sidecar tab`}
-              onClick={openSidecar} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openSidecar(e) }}>
-              <Icon name="sidecar" size={13}/><Count n={sidecars()}/>
-            </span>
-          </Show>
-          <span class={`badge badge-${s.agent}`}>{s.agent === 'agy' ? agyName() : s.agent}</span>
-          <span class="chat-row-time">{relTime(s.updatedAt)}</span>
-        </div>
-        <Show when={!s.match && (s.hasTmux || s.isActive) && props.model}>{info => <ModelLabel info={info()}/>}</Show>
-        <Show when={s.match}>{m => (
-          <div class="chat-row-snippet"><For each={m().snippet}>{p => p.match ? <mark>{p.text}</mark> : p.text}</For></div>
-        )}</Show>
-      </ChatLink>
-      <a class="chat-new-tab" href={'#' + s.id} target="_blank" rel="noopener" title="Open chat in new tab" aria-label={'Open ' + s.title + ' in new tab'}><Icon name="open" size={17}/></a>
-    </div>
+  const title = titleFor(s)
+  const suffix = () => props.frontFirst ? '/files' : ''
+  return <div class="chat-choice">
+    <ChatLink chatId={s.id} suffix={suffix()} class={`chat-row ${props.active ? 'active' : ''}`} open={props.onOpen}>
+      <div class="chat-row-top">
+        <span class="chat-row-title" title={title}>{title}</span>
+        <span class="chat-row-time">{shortTime(s.updatedAt)}
+          <Show when={props.seen && Date.parse(s.updatedAt) > props.seen}><span class="dot dot-live" aria-label="Updated"/></Show>
+        </span>
+      </div>
+      <ChatDetails chat={s} desktop/>
+      <Show when={s.match}>{m =>
+        <div class="chat-row-snippet"><For each={m().snippet}>{p => p.match ? <mark>{p.text}</mark> : p.text}</For></div>
+      }</Show>
+    </ChatLink>
+    <Show when={!s.archived}>
+      <a class="chat-new-tab" href={'#' + s.id + suffix()} target="_blank" rel="noopener" title="Open chat in new tab" aria-label={'Open ' + title + ' in new tab'}><Icon name="open" size={17}/></a>
+    </Show>
   </div>
 }

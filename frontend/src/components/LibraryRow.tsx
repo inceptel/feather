@@ -1,9 +1,25 @@
 import { Show, type JSX } from 'solid-js'
-import { Pin } from 'lucide-solid'
+import { FolderOpen, Pin } from 'lucide-solid'
+import type { SessionItem } from '../api'
+import { hasDraft } from '../lib/drafts'
+import { agentName } from '../mobile/library'
 import { ChatGlyph } from '../mobile/ChatGlyph'
 import type { ChatIcon } from '../mobile/chatIcons'
 import { ChatLink } from './ChatLink'
 import '../styles/library-row.css'
+
+export function ChatDetails(props: { chat: SessionItem; desktop?: boolean }) {
+  const s = props.chat
+  const project = s.cwd?.split('/').filter(Boolean).at(-1)
+  return <small class="chat-details">
+    <Show when={props.desktop && (s.hasTmux || s.isActive)}><span class="dot dot-live" aria-label="Live"/></Show>
+    <Show when={hasDraft(s.id)}><b>Draft</b><i/></Show>
+    <span class={props.desktop ? 'badge badge-' + s.agent : ''}>{agentName(s.agent)}</span>
+    <Show when={project && !/^(?:new-chat-|user$)/.test(project)}>
+      <i/><FolderOpen size={13}/><span>{project}</span>
+    </Show>
+  </small>
+}
 
 export function LibraryRow(props: {
   id?: string | null

@@ -1,17 +1,11 @@
-import { LibraryRow } from '../components/LibraryRow'
+import { ChatDetails, LibraryRow } from '../components/LibraryRow'
 import { createEffect, createMemo, createSignal, For, Show, onCleanup, onMount } from 'solid-js'
-import { FolderOpen, MessagesSquare, Search, SearchX, SquarePen, X } from 'lucide-solid'
-import { draftKey } from '../lib/typeAhead'
+import { MessagesSquare, Search, SearchX, SquarePen, X } from 'lucide-solid'
 import { fetchSessions, type SessionItem } from '../api'
 import { FeatherMark } from '../components/FeatherMark'
 import { Empty, Round, Warning } from './controls'
-import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor } from './library'
+import { dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor } from './library'
 import type { Desk, Directory } from './state'
-
-function hasDraft(id: string) {
-  try { return !!localStorage.getItem(draftKey(id))?.trim() }
-  catch (error) { console.warn('[library] drafts unavailable', error); return false }
-}
 
 export function createLibrary() {
   const [query, setQuery] = createSignal('')
@@ -100,22 +94,13 @@ export function Library(props: {
   }
   function row(s: SessionItem) {
     const name = titleFor(s)
-    const project = s.cwd?.split('/').filter(Boolean).at(-1)
     const seen = () => desk.ws().seen[s.id]
     const open = () => s.match?.snippet?.length && q() ? props.find(s.id, q(), s.match.messageId || undefined) : desk.chat(s.id)
     return <article class="library-item">
       <LibraryRow id={s.id} open={open} title={name} icon={dir.icons.icon(s.id, name)} agent={s.agent}
         live={s.hasTmux || s.isActive} pinned={dir.pinned(s.id)} age={shortTime(s.updatedAt, dir.clock())}
         unread={!!seen() && Date.parse(s.updatedAt) > seen()}>
-        <Show when={s.match?.snippet?.length && q()} fallback={
-          <small>
-            <Show when={hasDraft(s.id)}><b class="sand">Draft</b><i /></Show>
-            {agentName(s.agent)}
-            <Show when={project && !/^(?:new-chat-|user$)/.test(project)}>
-              <i /><FolderOpen size={13} /><span>{project}</span>
-            </Show>
-          </small>
-        }>
+        <Show when={s.match?.snippet?.length && q()} fallback={<ChatDetails chat={s}/>}>
           <span class="excerpt"><For each={s.match?.snippet}>{part => part.match ? <mark>{part.text}</mark> : part.text}</For></span>
         </Show>
       </LibraryRow>
