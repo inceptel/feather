@@ -15,6 +15,17 @@ async function viewer(t, engine, desktop = false) {
   return { ...ui, link }
 }
 
+// Keep the controls awake while a busy runner rotates the display.
+// PDF.js and the layout still need the browser's real animation frames.
+async function holdToolbar(page) {
+  const frames = await page.evaluateHandle(() => ({ requestAnimationFrame, cancelAnimationFrame }))
+  const now = new Date()
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(new Date(now.getTime() + 60_000))
+  await frames.evaluate(f => { Object.assign(window, f) })
+  await frames.dispose()
+}
+
 async function covers(page, selector) {
   await page.waitForFunction(sel => {
     const rect = document.querySelector(sel)?.getBoundingClientRect()
@@ -54,6 +65,7 @@ for (const engine of ['webkit','chromium']) {
     await atPage(page,4)
     const address = page.url()
     const history = await page.evaluate(()=>window.history.length)
+    await holdToolbar(page)
     await touch('Full screen')
     await covers(page,'.pdf-scroll')
     if (engine==='webkit') {
@@ -109,6 +121,7 @@ for (const engine of ['webkit','chromium']) {
     await video.evaluate(async el=>{el.muted=true;el.loop=true;await el.play()})
     const start = await video.evaluate(el=>el.currentTime)
     const original = await video.elementHandle()
+    await holdToolbar(page)
     await touch('Full screen')
     await covers(page,'.reader video')
     const restore = await shortScreen(page)
