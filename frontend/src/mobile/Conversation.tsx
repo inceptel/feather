@@ -6,7 +6,7 @@ import { resumeChat, type SessionItem } from '../api'
 import { Composer } from '../components/Composer'
 import { MessageView } from '../components/MessageView'
 import { ModelLabel } from '../components/ModelLabel'
-import { bookmarked } from '../lib/navigation'
+import { bookmarked, installedApp } from '../lib/navigation'
 import { deliverFile, fetchLocalFile } from '../lib/fileTransfer'
 import { apiUrl } from '../lib/path'
 import { createChatSession } from '../lib/useChatSession'
@@ -59,6 +59,7 @@ export function Conversation(props: {
   notify: (message: string) => void; back: () => void
 }) {
   const { desk, directory: dir, id } = props
+  const installed = installedApp()
   const replies = createReplies(() => id)
   const [menu, setMenu] = createSignal(false)
   const [promptsOnly, setPromptsOnly] = createSignal(false)
@@ -155,7 +156,7 @@ export function Conversation(props: {
         <Round label="Chat actions" press={() => setMenu(true)}><Ellipsis size={22}/></Round>
       </header>
     </Show>
-    <div class="conversation-stack">
+    <div class="conversation-stack" classList={{ 'installed-chat': installed && page() === 'chat' && !session()?.archived }}>
       <div class="thread" ref={thread} classList={{ under: page() !== 'chat' }} inert={page() !== 'chat'}>
         <Show when={unknown() && !session()}><Warning text="This chat isn’t available." retry={() => location.reload()} /></Show>
         <Show when={finding()}>{target =>

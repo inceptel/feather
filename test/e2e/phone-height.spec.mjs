@@ -60,4 +60,79 @@ for (const engine of ['webkit','chromium']) {
     assert.deepEqual(await bounds(),[0,844])
     assert.equal(await input.inputValue(),'Keep this line')
   })
+
+  test(engine + ' · the last reply and message box fit after returning from the computer layout', async t => {
+    const { page, base, a, b, touch } = await setup(t, engine, false, 'block')
+    const ios = engine === 'webkit'
+    const initial = ios ? [402, 874, 62, 34, 57] : [412, 915, 24, 0, 0]
+    for (const chat of [a, b]) {
+      chat.say('Details from the walk.\n\n'.repeat(30), 'user')
+      chat.say('Last note for ' + chat.id)
+    }
+    await page.setViewportSize({ width: initial[0], height: initial[1] - initial[4] })
+    await page.addInitScript(({ ios, initial: [, height, top, bottom] }) => {
+      if (ios) {
+        Object.defineProperty(navigator, 'standalone', { value: true })
+        Object.defineProperty(screen, 'height', { value: height, configurable: true })
+      } else Object.defineProperty(navigator, 'userAgent', { value: 'Android Mobile' })
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style')
+        style.id = 'insets'
+        style.textContent = ':root { --safe-top: ' + top + 'px } .phone { --bottom: ' + bottom + 'px }'
+        document.head.append(style)
+      })
+    }, { ios, initial })
+    await page.goto(base + '/?layout=desktop#' + a.id, { waitUntil: 'domcontentloaded' })
+    await page.locator('.main-pane .composer-input:enabled').waitFor()
+    await touch('Menu')
+    await page.getByRole('link', { name: 'Phone layout' }).tap()
+
+    async function check([width, height, top, bottom, short]) {
+      const label = width + '×' + height + ', viewport ' + (height - short)
+      const bounds = await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect()
+        const box = rect('.composer-row')
+        const pane = rect('.msg-wrap > .scroll-body')
+        return [innerWidth, innerHeight, rect('#root').bottom, rect('.conversation-head').top,
+          box.bottom, pane.top >= rect('.conversation-head').bottom && pane.bottom < box.top]
+      })
+      assert.deepEqual(bounds, [width, height - short, height, top, height - (bottom ? 23 : 10), true], label)
+    }
+    for (const [chat, next] of [[a, b], [b, a], [a]]) {
+      await page.getByText('Last note for ' + chat.id).waitFor()
+      await page.waitForFunction(() => {
+        const pane = document.querySelector('.msg-wrap > .scroll-body')
+        return pane.scrollHeight > pane.clientHeight && pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 2
+      })
+      await check(initial)
+      const note = await page.locator('.chat-column > :last-child').boundingBox()
+      const box = await page.locator('.composer-row').boundingBox()
+      assert.ok(note.y >= initial[2] && note.y + note.height < box.y, 'last reply clears the box')
+      if (next) {
+        await touch('Chats')
+        await page.locator('.hit-row[href="#' + next.id + '"]').tap()
+      }
+    }
+    if (!ios) return assert.equal(await page.evaluate(() => 'standalone' in navigator), false)
+
+    // Width, screen height, top and bottom insets. Resize the same open chat.
+    const sizes = [
+      [375, 667, 20, 0], [375, 812, 50, 34], [393, 852, 59, 34],
+      [402, 874, 62, 34], [430, 932, 59, 34], [440, 956, 62, 34],
+    ]
+    const cases = sizes.flatMap(size => [[...size, 0], [...size, size[2]]])
+    // Turn sideways, then return to portrait with a rounded status bar measurement.
+    cases.push([956, 440, 0, 21, 0], [440, 956, 61.5, 34, 62])
+    for (const size of cases) {
+      const [width, height, , , short] = size
+      await page.setViewportSize({ width, height: height - short })
+      await page.evaluate(([, height, top, bottom]) => {
+        Object.defineProperty(screen, 'height', { value: height, configurable: true })
+        document.getElementById('insets').textContent =
+          ':root { --safe-top: ' + top + 'px } .phone { --bottom: ' + bottom + 'px }'
+        window.dispatchEvent(new Event('resize'))
+      }, size)
+      await check(size)
+    }
+  })
 }

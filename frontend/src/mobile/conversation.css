@@ -6,7 +6,9 @@
 .phone .chat-info strong,.phone .crumb strong,.phone .crumb small { line-height:1.35; display:block; font-size:15.5px; max-width:100%;
   white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .phone .chat-info small,.phone .crumb small { display:flex; gap:4px; align-items:center; font-size:12px; color:var(--text-muted); }
-.conversation-stack { margin-bottom:var(--bottom); }
+.conversation-stack { --composer-inset:var(--bottom); margin-bottom:var(--composer-inset); }
+/* The composer already has 10px of padding below the box. */
+.conversation-stack.installed-chat { --composer-inset:min(13px,var(--bottom)); }
 .conversation-stack,.thread,.reader,.reading-area { position:relative; flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; }
 .thread { position:absolute; inset:0; }
 .thread.under { visibility:hidden; pointer-events:none; }
@@ -61,7 +63,7 @@
 .phone .composer-row .icon-btn.btn-danger { color:var(--text); font-weight:610; padding:0 9px; }
 .phone .composer-row .btn-primary { background:var(--accent); border-radius:var(--tile); padding:0; width:44px; height:44px; color:#0a2a20; }
 .phone .composer-row .btn-primary:disabled { color:var(--text-muted); opacity:1; background:var(--border); }
-.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(env(safe-area-inset-top) + 10px) 12px calc(10px + var(--bottom)); }
+.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(env(safe-area-inset-top) + 10px) 12px calc(10px + var(--composer-inset)); }
 .phone .composer-fullscreen .composer-input { max-height:none; font-size:17px; }
 .phone .attach-x,.phone .composer-status-bar .btn { min-height:44px!important; min-width:44px; }
 .phone .attach-strip { flex-wrap:nowrap; overflow-x:auto; }

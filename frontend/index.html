@@ -27,7 +27,7 @@
         if (navigator.standalone) {
           var gap = screen.height - page.clientHeight;
           var inset = parseFloat(getComputedStyle(page).getPropertyValue('--safe-top'));
-          if (!keyboard && page.clientWidth === screen.width && gap > 0 && gap <= inset) {
+          if (!keyboard && page.clientWidth === screen.width && gap > 0 && gap <= inset + 1) {
             page.style.setProperty('--installed-height', screen.height + 'px');
           } else page.style.removeProperty('--installed-height');
         }
