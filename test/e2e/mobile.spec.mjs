@@ -98,6 +98,14 @@ for (const engine of ['webkit','chromium']) {
     await page.routeWebSocket(/\/api\/terminal\?/, () => {})
     await open(a.id)
     await page.locator('.composer-input:enabled').fill('Still here')
+    // The title switches views. It never starts an idle agent by itself.
+    const heading = page.locator('.chat-info')
+    await heading.tap()
+    await page.getByText('Terminal is idle').waitFor()
+    assert.equal(resumes,0)
+    await heading.tap()
+    assert.equal(new URL(page.url()).hash,'#'+a.id)
+    assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
     for (let i=0; i<2; ++i) {
       await touch('Chat actions')
       assert.equal(await button('Interrupt').count(),0)
@@ -108,6 +116,12 @@ for (const engine of ['webkit','chromium']) {
       assert.equal(new URL(page.url()).hash,'#'+a.id)
       assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
     }
+    await heading.tap()
+    await page.locator('.terminal-host canvas').first().waitFor()
+    await heading.tap()
+    assert.equal(new URL(page.url()).hash,'#'+a.id)
+    assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
+    assert.equal(resumes,1)
   })
   test(engine + ' · shortcut, search hits, native back, and the complete library',async t => {
     const {page,open,touch,b} = await setup(t,engine)

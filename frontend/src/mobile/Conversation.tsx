@@ -142,7 +142,8 @@ export function Conversation(props: {
     <Show when={page() !== 'read'}>
       <header class="conversation-head">
         <button class="back-chats" aria-label={backLabel()} onClick={back}><ChevronLeft size={20}/><span>{backLabel()}</span></button>
-        <div class="chat-info">
+        <button class="chat-info" title={page() === 'chat' ? 'Show Terminal' : 'Show Chat'}
+          onClick={() => page() === 'chat' ? desk.chat(id, 'terminal') : back()}>
           <strong>{title()}</strong><small class="chat-summary">
             <span class="chat-harness">
               <Show when={session()}><ChatGlyph compact icon={dir.icons.icon(id,title())} agent={session()?.agent}/></Show>
@@ -152,7 +153,7 @@ export function Conversation(props: {
             </span>
             <Show when={dir.model()}>{info=><ModelLabel info={info()}/>}</Show>
           </small>
-        </div>
+        </button>
         <Round label="Chat actions" press={() => setMenu(true)}><Ellipsis size={22}/></Round>
       </header>
     </Show>
