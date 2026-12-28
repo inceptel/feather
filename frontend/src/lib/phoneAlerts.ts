@@ -24,8 +24,8 @@ export function unavailable() {
     return 'This browser can’t receive push notifications. Try a current browser outside private browsing.'
   }
   if (Notification.permission === 'denied') {
-    return appleMobile() ? 'Allow notifications for Feather in Settings, then reopen Phone alerts.'
-      : 'Notifications are blocked. Allow them for Feather in your browser’s site settings, then reopen Phone alerts.'
+    return appleMobile() ? 'Allow notifications for Feather in Settings, then return to Feather.'
+      : 'Notifications are blocked. Allow them for Feather in your browser’s site settings, then return to Feather.'
   }
   return ''
 }
@@ -75,18 +75,31 @@ async function worker() {
   } finally { clearTimeout(timer) }
 }
 
-export async function turnOn() {
+export async function turnOn(state: AlertSettings, replace?: LocalDevice) {
   // iOS requires the permission prompt to follow the tap directly.
   if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
     throw new Error(unavailable() || 'Choose Allow to turn on alerts.')
   }
   const [{ publicKey }, reg] = await Promise.all([post<{ publicKey: string }>(route + '/key'), worker()])
   const existing = await reg.pushManager.getSubscription()
-  if (existing && !compatible(existing, publicKey)) throw new Error('This browser already receives alerts from another service.')
-  // A local subscription can outlive a remote removal or a 410 from its
-  // push service. Renew only our own registration and only after opting in.
-  if (existing) await existing.unsubscribe()
-  const subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(publicKey) })
+  // A normal opt-in must never replace a different service, even if the
+  // subscription or the server key changed while this panel was open.
+  const switching = existing && !compatible(existing, publicKey)
+  if (switching && existing.endpoint !== replace?.subscription.endpoint) {
+    throw new Error('Alerts changed on this device. Check the settings below and try again.')
+  }
+  if (existing) {
+    await existing.unsubscribe()
+    // A key reset can leave this device on Feather's list under its old endpoint.
+    if (switching && replace && state.devices.some(d => d.id === replace.id)) await removeDevice(replace.id)
+  }
+  let subscription: PushSubscription
+  try {
+    subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(publicKey) })
+  } catch {
+    throw new Error(switching ? 'The earlier alerts stopped. Feather couldn’t start alerts. Try again.'
+      : 'Feather couldn’t start alerts on this device. Try again.')
+  }
   const data = await post<AlertSettings>(route + '/subscribe', {
     publicKey, subscription: subscription.toJSON(), name: deviceName(), scope: appUrl('/'),
   })

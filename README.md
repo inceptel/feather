@@ -37,7 +37,7 @@ Open Feather over HTTPS and choose **Add to Home Screen** in Safari or **Install
 - [Live replies](docs/live-replies.md) let you run a local page or review a video inside a message. Pin it while you type or attach a paused frame to your next message. Use **Full screen** in a video or PDF.
 - The open chat shows the model beside the agent when available. **Last** means the most recent recorded model. **Selected** means the launch choice is still unconfirmed.
 - Open [**More**](docs/examples/phone-alerts-more.png) for display and chat settings, archived chats and **Full layout**.
-- **Phone alerts** start off. On iPhone, open Feather from the Home Screen first. Choose **Phone alerts** in **More** or in desktop **Settings** to turn them on, [send a test or remove a device](docs/examples/phone-alerts-devices.png). Your lock screen may show the chat title and part of the reply.
+- **Phone alerts** start off. On iPhone, open Feather from the Home Screen first. Choose **Phone alerts** in **More** or in desktop **Settings** to turn them on, [send a test or remove a device](docs/examples/phone-alerts-devices.png). If an earlier service sends alerts to this phone, **Switch alerts to Feather** replaces it on this device. Your lock screen may show the chat title and part of the reply.
 - Chat snapshots, drafts and reading positions may persist in this browser profile. Sending and loading new content require a connection. The service worker provides a reconnect screen and does not cache API responses.
 
 ## Subpath Reverse Proxy (Caddy example)

@@ -14,7 +14,7 @@ export function subscription(name) {
   }
 }
 
-export async function setupAlerts(t) {
+export async function setupAlerts(t, engine = 'chromium') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alerts-'))
   const deliveries = []
   const webPush = createWebPush({
@@ -30,7 +30,7 @@ export async function setupAlerts(t) {
   t.after(() => { instance.close(); fs.rmSync(root, { recursive: true, force: true }) })
   await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
   const base = 'http://127.0.0.1:' + instance.server.address().port
-  const browser = await createRequire(import.meta.url)(process.env.FEATHER_PLAYWRIGHT || 'playwright').chromium.launch()
+  const browser = await createRequire(import.meta.url)(process.env.FEATHER_PLAYWRIGHT || 'playwright')[engine].launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   page.setDefaultTimeout(13_000)
@@ -39,24 +39,40 @@ export async function setupAlerts(t) {
   await page.addInitScript(sub => {
     const get = name => sessionStorage.getItem(name)
     const set = (name, value) => sessionStorage.setItem(name, value)
+    window.pushSteps = []
     Object.defineProperty(window, 'Notification', { value: {
       get permission() { return get('permission') || 'default' },
       async requestPermission() {
+        window.pushSteps.push('permission')
         set('permissionTap', String(navigator.userActivation.isActive))
-        set('permission', 'granted')
-        return 'granted'
+        set('permission', get('choice') || 'granted')
+        return get('permission')
       },
     } })
     function active() {
       const current = get('applicationKey')
       return current ? {
         ...sub,
+        endpoint: current === '[1,2,3]' ? sub.endpoint.replace('/phone', '/earlier') : sub.endpoint,
         options: { applicationServerKey: Uint8Array.from(JSON.parse(current)).buffer },
-        async unsubscribe() { sessionStorage.removeItem('applicationKey'); return true },
+        async unsubscribe() {
+          window.pushSteps.push('unsubscribe')
+          sessionStorage.removeItem('applicationKey')
+          return true
+        },
         toJSON() { return sub },
       } : null
     }
+    if (!window.PushManager) {
+      window.PushManager = class {}
+      Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { value: new PushManager() })
+    }
     PushManager.prototype.subscribe = async options => {
+      window.pushSteps.push('subscribe')
+      if (get('failSubscribe')) {
+        sessionStorage.removeItem('failSubscribe')
+        throw new DOMException('Fake service offline', 'AbortError')
+      }
       if (!options.userVisibleOnly || !options.applicationServerKey) throw new Error('Bad subscription')
       set('applicationKey', JSON.stringify([...options.applicationServerKey]))
       return active()

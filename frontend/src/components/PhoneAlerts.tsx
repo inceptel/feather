@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from 'solid-js'
+import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { Bell, BellRing, CircleCheck, Smartphone } from 'lucide-solid'
 import { compatible, localDevice, removeDevice, sendTest, settings, turnOn, unavailable, type AlertSettings, type LocalDevice } from '../lib/phoneAlerts'
 import '../styles/phone-alerts.css'
@@ -10,21 +10,22 @@ export function PhoneAlerts() {
   const [problem, setProblem] = createSignal('')
   const [feedback, setFeedback] = createSignal('')
   const devices = () => data()?.devices || []
-  const current = () => devices().find(d => d.id === local()?.id)
-  const reason = () => {
-    if (data()?.readOnly) return 'Feather is in read-only mode. Alerts are paused.'
-    const blocked = unavailable()
-    if (blocked) return blocked
-    const sub = local()?.subscription
-    if (sub && !compatible(sub, data()?.publicKey || null)) {
-      return 'This browser has an older subscription. Turn it off in the service that set it up, or use another browser. Your existing alerts are unchanged.'
-    }
-    return ''
+  const previous = () => {
+    const device = local()
+    return device && !compatible(device.subscription, data()?.publicKey || null) ? device : undefined
   }
+  const current = () => previous() ? undefined : devices().find(d => d.id === local()?.id)
+  const reason = () => data()?.readOnly ? 'Feather is in read-only mode. Alerts are paused.' : unavailable()
 
   async function load() {
-    setData(await settings())
-    setLocal(await localDevice())
+    const state = await settings()
+    setLocal(unavailable() ? undefined : await localDevice())
+    setData(state)
+  }
+
+  function message(error: unknown) {
+    if (error instanceof DOMException) return 'This browser couldn’t update alerts. Check notification permissions and try again.'
+    return error instanceof Error ? error.message : 'Couldn’t update phone alerts.'
   }
 
   async function run(action: () => Promise<void>) {
@@ -34,18 +35,20 @@ export function PhoneAlerts() {
     setFeedback('')
     try { await action() }
     catch (err) {
-      setProblem(err instanceof DOMException ? unavailable() || 'This browser couldn’t start alerts. Check notification permissions and try again.'
-        : err instanceof Error ? err.message : 'Couldn’t update phone alerts.')
+      if (action !== enable || !unavailable()) setProblem(message(err))
       if (action !== load) {
         try { await load() }
-        catch { setData(undefined) }
+        catch (error) {
+          setData(undefined)
+          setProblem(message(error))
+        }
       }
     } finally { setBusy(false) }
   }
 
   async function enable() {
-    const { data, device } = await turnOn()
-    setData(data)
+    const { data: state, device } = await turnOn(data()!, previous())
+    setData(state)
     setLocal(device)
   }
 
@@ -64,7 +67,18 @@ export function PhoneAlerts() {
     setFeedback(here?.id === id ? 'Alerts are off on this device.' : 'Device removed.')
   }
 
-  onMount(() => void run(load))
+  onMount(() => {
+    const refresh = () => { if (!document.hidden) void run(load) }
+    window.addEventListener('focus', refresh)
+    window.addEventListener('pageshow', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    onCleanup(() => {
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('pageshow', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    })
+    void run(load)
+  })
   return <div class="phone-alerts" aria-busy={busy()}>
     <p>Get a notification when a chat you wrote in needs an answer or finishes a longer reply. Read it within a minute to skip the alert.</p>
     <Show when={data()} fallback={<Show when={!busy()} fallback={<p>Checking this device…</p>}>
@@ -73,7 +87,10 @@ export function PhoneAlerts() {
       <Show when={reason()} fallback={
         <Show when={current()} fallback={<>
           <p class="alert-privacy">Your lock screen may show the chat title and part of the reply.</p>
-          <button class="alert-primary" disabled={busy()} onClick={() => void run(enable)}><Bell size={18}/>Turn on for this device</button>
+          <Show when={previous()}><p>Alerts from the earlier service on this phone will stop.</p></Show>
+          <button class="alert-primary" disabled={busy()} onClick={() => void run(enable)}>
+            <Bell size={18}/>{previous() ? 'Switch alerts to Feather' : 'Turn on for this device'}
+          </button>
         </>}>
           <div class="alerts-on"><CircleCheck size={18}/>On for this device</div>
           <div class="alert-actions">
