@@ -1,6 +1,5 @@
 import { For, Show, createMemo, createSignal, type JSX } from 'solid-js'
 import { COLLAPSED_SECTIONS_KEY, readStringSetPref, toggleInSet, writeStringSetPref } from '../lib/sidebarPrefs'
-import { hasEarlierApp } from '../lib/navigation'
 import { glide } from '../lib/glide'
 import type { AgentInfo, ChatModel, PinMeta, QuickLink, SessionItem } from '../api'
 import { ChatLink } from './ChatLink'
@@ -214,7 +213,6 @@ export function Sidebar(props: {
           </div>
         </Show>
         <div class="layout-access">
-          <Show when={hasEarlierApp()}><a href="/today/">Today</a><a href="/legacy/">Earlier chat history</a></Show>
           <a class="btn phone-link" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}><Icon name="phone"/>Phone layout</a>
           <button type="button" class="btn" onClick={props.onFonts}><Icon name="font"/>Font</button>
         </div>

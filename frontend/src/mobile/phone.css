@@ -71,9 +71,6 @@ html:has(.phone), body:has(.phone) { background: #101619; }
 .phone-dock button svg { width:22px; height:22px; }
 .phone-dock button[aria-current] { color:var(--accent); font-weight:650; }
 .phone-dock .count { position:absolute; left:calc(50% + 5px); top:-4px; min-width:19px; height:19px; font-size:11px; box-shadow:0 0 0 2px var(--bg-panel); }
-.today-view { flex:1; min-height:0; width:100%; border:0; background:var(--bg-base); }
-.today-view.away { position:absolute; width:100%; height:100%; visibility:hidden; pointer-events:none; }
-.today-full .phone-dock { display:none; }
 .keyboard .phone { --bottom:0px; }
 .keyboard .phone-dock { display:none; }
 @media (max-height:510px) and (orientation:landscape) {

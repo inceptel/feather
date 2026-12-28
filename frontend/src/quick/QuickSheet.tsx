@@ -231,7 +231,7 @@ export function QuickSheet(props: QuickProps & { voice: boolean }) {
 
       <form class="quick-entry" onSubmit={e=>{ e.preventDefault(); if (!dictating()) submit() }}>
         <textarea ref={input} rows={1} aria-label="Chat and message" enterkeyhint="send" autocomplete="off" autocapitalize="off"
-          placeholder={chosen()?'Message…':'4270 messages, go'} value={value()} hidden={dictating()}
+          placeholder={chosen()?'Message…':'Project: message, go'} value={value()} hidden={dictating()}
           onInput={e=>change(e.currentTarget.value)}
           onKeyDown={e=>{
             if (e.key==='Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) { e.preventDefault(); submit() }

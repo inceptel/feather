@@ -23,11 +23,11 @@ test('Only unique aliases resolve and a canonical bookmark always wins', () => {
   assert.equal(bookmarkId(null, { [id]: match }), null)
 })
 
-test('Outbox follows a promoted mount only, without mixing installations', () => {
-  assert.equal(mediaOutboxDatabaseName('/', '/v3'), mediaOutboxDatabaseName('/v3/'))
-  assert.equal(mediaOutboxDatabaseName('/index.html', '/v3'), 'feather-media-outbox:%2Fv3')
-  assert.equal(mediaOutboxDatabaseName('/', '/other'), 'feather-media-outbox')
-  assert.equal(mediaOutboxDatabaseName('/separate/', '/v3'), 'feather-media-outbox:%2Fseparate')
+test('Outbox namespaces IndexedDB per mount path without mixing installations', () => {
+  assert.equal(mediaOutboxDatabaseName('/'), 'feather-media-outbox')
+  assert.equal(mediaOutboxDatabaseName('/index.html'), 'feather-media-outbox')
+  assert.equal(mediaOutboxDatabaseName('/v3/'), 'feather-media-outbox:%2Fv3')
+  assert.equal(mediaOutboxDatabaseName('/separate/'), 'feather-media-outbox:%2Fseparate')
   assert.notEqual(mediaOutboxDatabaseName('/'), mediaOutboxDatabaseName('/v3/'))
 })
 

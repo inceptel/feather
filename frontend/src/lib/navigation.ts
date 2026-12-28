@@ -3,15 +3,6 @@ import { apiUrl } from './path.ts'
 
 export const sessionPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
-export function hasEarlierApp() {
-  return !!document.querySelector('meta[name="feather-previous-mount"][content="/v3"]')
-}
-
-// This installation also serves the Today page at /today/. The phone app shows it
-// in place of the Inbox, which stays in the full layout.
-// Never from inside a frame, so the app cannot end up holding itself.
-export const hasToday = () => window.parent === window && hasEarlierApp()
-
 export function isPhoneLayout() {
   const view = new URLSearchParams(location.search).get('layout')
   if (view === 'mobile' || view === 'desktop') return view === 'mobile'
@@ -37,7 +28,7 @@ async function lookup(base: string, id: string) {
     const response = await fetch(url, { signal: ac.signal, cache: 'no-store' })
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return undefined
     const list = (await response.json()).sessions
-    if (base !== '/legacy' && Array.isArray(list) && list[0]?.agent) initialChat = list[0]
+    if (Array.isArray(list) && list[0]?.agent) initialChat = list[0]
     return Array.isArray(list) ? list[0]?.id || null : undefined
   } catch (e) {
     console.warn('[bookmark] could not resolve chat link:', e)
@@ -45,24 +36,15 @@ async function lookup(base: string, id: string) {
   } finally { clearTimeout(timer) }
 }
 
-// A pre-upgrade bookmark may belong to a different transcript. No rewrites of
-// the stored chats, and no guessing from similar titles or shared directories.
+// Resolve canonical session IDs for direct chat bookmarks.
 export async function resolveBookmark(): Promise<boolean> {
   const original = location.hash
-  const hash = original.slice(1)
-  if (hasEarlierApp() && /^(?:rooms?|channels?|feed|updates)(?:\/|$)/.test(hash)) {
-    location.replace('/legacy/' + original)
-    return true
-  }
-  const id = hash.split('/')[0]
+  const id = original.slice(1).split('/')[0]
   if (!sessionPattern.test(id)) return false
   const match = await lookup(apiUrl('/').replace(/\/$/, ''), id)
   if (location.hash !== original) return false
   if (match && match !== id && sessionPattern.test(match)) {
     history.replaceState(null, '', original.replace(id, match))
-  } else if (match === null && hasEarlierApp() && await lookup('/legacy', id) === id && location.hash === original) {
-    location.replace('/legacy/#' + id)
-    return true
   }
   return false
 }

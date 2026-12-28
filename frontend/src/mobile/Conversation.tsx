@@ -1,6 +1,5 @@
 import { createReplies, Replies } from '../replies/desk'
 import { LiveThread } from '../live/LiveThread'
-import { hasToday } from '../lib/navigation'
 import { Bug } from 'lucide-solid'
 import { createEffect, createMemo, createSignal, ErrorBoundary, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack } from 'solid-js'
 import { ChevronLeft, Ellipsis, FolderOpen, MessageCircle, PanelsTopLeft, SquareTerminal } from 'lucide-solid'
@@ -165,7 +164,7 @@ export function Conversation(props: {
             <Show when={dir.modelFor(id)}>{info=><ModelLabel info={info()}/>}</Show>
           </small>
         </button>
-        <Show when={!hasToday()}><button class="phone-report" type="button" aria-label="Screenshot bug report" onClick={props.capture}><Bug size={19}/></button></Show>
+        <button class="phone-report" type="button" aria-label="Screenshot bug report" onClick={props.capture}><Bug size={19}/></button>
         <Round label="Chat actions" press={() => setMenu(true)}><Ellipsis size={22}/></Round>
       </header>
     </Show>
@@ -218,7 +217,7 @@ export function Conversation(props: {
     </Dock>
     <Show when={helpers()}><ChatHelpers session={session()} close={() => setHelpers(false)}/></Show>
     <Show when={menu()}>
-      <ChatMenu helpers={() => setHelpers(true)} capture={props.capture} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
+      <ChatMenu helpers={() => setHelpers(true)} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
         find={() => { go('chat'); setPromptsOnly(false); setFinding({ text: '' }) }}
         promptsOnly={promptsOnly()} prompts={() => { go('chat'); setFinding(undefined); setPromptsOnly(v => !v) }} refresh={refresh} notify={props.notify}/>
     </Show>

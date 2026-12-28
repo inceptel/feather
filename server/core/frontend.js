@@ -13,16 +13,6 @@ export function installFrontend(app, staticDir) {
   }
   mount('/assets', 'assets', { immutable: true, maxAge: '1y' })
   mount('/mobile', 'mobile')
-  app.get(['/', '/index.html'], (req, res, next) => {
-    if (req.get('X-Feather-Previous-Mount') !== '/v3') return next()
-    // The promoting proxy supplies a fixed marker. Never interpolate a request
-    // value. This lets root reuse this app's pending uploads, not another app's.
-    fs.readFile(path.join(staticDir, 'index.html'), 'utf8', (err, body) => {
-      if (err) return next(err)
-      res.set('Cache-Control', 'no-store').type('html')
-      res.send(body.replace('<head>', '<head><meta name="feather-previous-mount" content="/v3">'))
-    })
-  })
   app.use(express.static(staticDir, {
     setHeaders: (res, filePath) => {
       if (/\.html$|\/(?:sw\.js|manifest\.json)$/.test(filePath)) {

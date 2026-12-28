@@ -2,11 +2,10 @@ import { Bug } from 'lucide-solid'
 import { BugFiledToast, BugReportModal, createBugReporter } from '../components/BugReportModal'
 import { createAgentList } from '../lib/useAgents'
 import { createComputed, createEffect, createSignal, ErrorBoundary, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js'
-import { ChevronLeft, Ellipsis, Inbox as InboxIcon, MessagesSquare, PanelsTopLeft, Sun, WifiOff } from 'lucide-solid'
+import { ChevronLeft, Ellipsis, Inbox as InboxIcon, MessagesSquare, PanelsTopLeft, WifiOff } from 'lucide-solid'
 import { createQuickSend } from '../quick/send'
 import { QuickDock, QuickLayer } from '../quick/QuickSend'
 import { ChatGlyph } from './ChatGlyph'
-import { hasToday } from '../lib/navigation'
 import { setTabIcon } from '../lib/featherMark'
 import { pageTitle } from '../lib/pageTitle'
 import { Dock, DockItem, Empty, Round } from './controls'
@@ -21,7 +20,6 @@ import { NewChat } from './Menus'
 import type { Home } from './routes'
 import { createDesk, createDirectory } from './state'
 import { Tabs } from './Tabs'
-import { createToday, TodayView } from './Today'
 import './phone.css'
 import './library.css'
 import './conversation.css'
@@ -42,7 +40,6 @@ export default function MobileApp() {
   const library = createLibrary()
   const desk = createDesk(notify)
   const directory = createDirectory(desk)
-  const withToday = hasToday()
   const quick = createQuickSend(s => {
     target = undefined
     directory.include(s)
@@ -58,18 +55,13 @@ export default function MobileApp() {
   })
   const capture = () => void bugs.capture()
   const install = installState()
-  const today = withToday ? createToday() : undefined
-  const home = () => {
-    const view = desk.route().home
-    return view === 'inbox' || view === 'today' ? withToday ? 'today' : 'inbox' : view
-  }
+  const home = () => desk.route().home
   const [creating, setCreating] = createSignal(location.hash === '#new')
   let search = location.hash === '#search'
   let target: { id: string; search: SearchTarget } | undefined
   function select(view: Home) {
     target = undefined
     search = false
-    if (view === 'today' && home() === 'today') today?.show()
     if (view === 'chats' && home() === 'chats') {
       library.setArchive(false)
       library.setQuery('')
@@ -126,7 +118,6 @@ export default function MobileApp() {
   }, { defer: true }))
   return <main class="phone" data-arrive={arrive()}>
     <Show when={offline()}><div class="offline" role="status"><WifiOff size={16}/>Offline · waiting for connection</div></Show>
-    <Show when={today && (today.ready() || home() === 'today')}><TodayView today={today!} active={home() === 'today'}/></Show>
     <ErrorBoundary fallback={(error,reset) => {
       console.error('[mobile] view failed', error)
       return <Empty title="This view couldn’t load">
@@ -137,7 +128,6 @@ export default function MobileApp() {
       <Show keyed when={desk.sid()} fallback={
         <>
           <Switch fallback={<Library quick={quick} desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
-            <Match when={home() === 'today'}><></></Match>
             <Match when={home() === 'tabs'}><Tabs desk={desk} directory={directory}/></Match>
             <Match when={home() === 'inbox'}><InboxView refreshTick={directory.inboxTick()} onUnreadChange={directory.setUnread} onOpenChat={id => desk.chat(id)}/></Match>
             <Match when={home() === 'usage'}>
@@ -145,7 +135,7 @@ export default function MobileApp() {
                 head={<Round label="Back to More" press={() => select('more')}><ChevronLeft size={22}/></Round>}/>
             </Match>
             <Match when={home() === 'more'}>
-              <More install={install} capture={capture} alerts={() => { today?.show('alerts'); select('today') }} usage={() => select('usage')} archive={() => {
+              <More install={install} usage={() => select('usage')} archive={() => {
                 library.setQuery(''); library.setArchive(true); library.scroll = 0
                 select('chats')
               }} refresh={() => { directory.reload(); notify('Refreshing chats…') }}/>
@@ -153,16 +143,10 @@ export default function MobileApp() {
           </Switch>
           <Dock label="Feather">
             <DockItem label="Chats" active={home() === 'chats'} press={() => select('chats')}><MessagesSquare/></DockItem>
-            <Show when={!today} fallback={<>
-              <DockItem label="Today" active={home() === 'today'} count={today!.count()} press={() => select('today')}><Sun/></DockItem>
-              <QuickDock quick={quick}/>
-              {tabsItem()}
-            </>}>
-              {tabsItem()}
-              <QuickDock quick={quick}/>
-              <DockItem label="Inbox" active={home() === 'inbox'} count={directory.unread()} press={() => select('inbox')}><InboxIcon/></DockItem>
-              <button type="button" aria-label="Screenshot bug report" disabled={bugs.capturing()} onClick={capture}><span><Bug/></span>Report</button>
-            </Show>
+            {tabsItem()}
+            <QuickDock quick={quick}/>
+            <DockItem label="Inbox" active={home() === 'inbox'} count={directory.unread()} press={() => select('inbox')}><InboxIcon/></DockItem>
+            <button type="button" aria-label="Screenshot bug report" disabled={bugs.capturing()} onClick={capture}><span><Bug/></span>Report</button>
             <DockItem label="More" active={home() === 'more' || home() === 'usage'} press={() => select('more')}><Ellipsis/></DockItem>
           </Dock>
         </>

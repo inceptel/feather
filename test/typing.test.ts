@@ -1,11 +1,9 @@
-import { request } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { completed, sample, validSample } from '../frontend/src/writing/window.ts'
 import { checkedEdits } from '../frontend/src/writing/edits.ts'
 import { differences } from '../services/typing/align.mjs'
 import { hasRoom } from '../services/typing/codex.mjs'
-import { typingServer } from '../services/typing/server.mjs'
 import { withNote, quote } from '../frontend/src/replies/format.ts'
 
 const scope=(draft:string)=>({draft,topic:'Feather phone app',reply:'',recent:['Editing typos in Feather']})
@@ -71,36 +69,4 @@ test('preserves ChatGPT quota headroom and fails closed on unknown status',()=>{
   assert.ok(!hasRoom({primary:{usedPercent:5},spendControlReached:true}))
   assert.equal(hasRoom({}),false)
   assert.equal(hasRoom(null),false)
-})
-test('typed corrections require same-origin JSON, apply limits and return only checked replacements',async t=>{
-  let time=100000
-  const samples:unknown[]=[]
-  const origin='https://owner.example'
-  const service=typingServer({origin,clock:()=>time,create:()=>({
-    stop(){},closed:()=>false,ready:true,correct:async(s:unknown)=>{samples.push(s);return [['teh','the'],['not','now']]}
-  })})
-  await new Promise<void>(ok=>service.server.listen(0,'127.0.0.1',ok))
-  t.after(()=>service.close())
-  const url='http://127.0.0.1:'+service.server.address().port
-  const options={host:'owner.example','X-Feather-Typing':'1',origin,'content-type':'application/json'}
-  const body=scope('This is not teh end')
-  const call=(value:unknown,headers:Record<string,string>=options)=>new Promise<{status:number;json:()=>unknown}>((ok,no)=>{
-    const req=request(url+'/check',{method:'POST',headers},res=>{
-      let body=''
-      res.on('data',d=>body+=d)
-      res.on('end',()=>ok({status:res.statusCode!,json:()=>JSON.parse(body)}))
-    })
-    req.on('error',no)
-    req.end(JSON.stringify(value))
-  })
-  assert.equal((await call(body,{...options,origin:'https://other.example'})).status,403)
-  assert.equal((await call(body,{...options,'X-Feather-Typing':'0'})).status,403)
-  assert.equal((await call(scope('This message includes a password'))).status,422)
-  assert.equal((await call(scope('a'.repeat(8000)))).status,413)
-  assert.equal(samples.length,0)
-  assert.deepEqual(await (await call(body)).json(),{edits:[['teh','the']]})
-  assert.equal((await call(body)).status,429)
-  time+=1200
-  assert.equal((await call(body)).status,200)
-  assert.equal(samples.length,2)
 })

@@ -1,8 +1,9 @@
-import { serveArchivedVideo, isVideo, startPlaybackCleanup } from './archive-video.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { httpError } from '../config.js'
+
+const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv)$/i
 
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
@@ -89,7 +90,6 @@ export async function deepgramTranscribe({ key, audio, contentType, fetchImpl = 
 }
 
 export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch }) {
-  startPlaybackCleanup(config.home)
   fs.mkdirSync(config.uploadsDir, { recursive: true, mode: 0o700 })
 
   // List directory entries
@@ -125,7 +125,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     const raw = typeof req.query.path === 'string' ? expandTilde(req.query.path.replace(/:\d+(?::\d+)?$/, ''), config.home) : null
     if (!raw || !raw.startsWith('/') || raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
     const fpath = path.resolve(raw)
-    if (!fs.existsSync(fpath)) return serveArchivedVideo(req, res, fpath, config)
+    if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
     try {
       const stat = fs.statSync(fpath)
       if (stat.isDirectory()) return res.status(400).json({ error: 'path is a directory' })
@@ -175,7 +175,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
         fpath = idx
         stat = fs.statSync(fpath)
       }
-      if (!isVideo(fpath) && stat.size > 100 * 1024 * 1024) return res.status(413).send('file too large')
+      if (!VIDEO_RE.test(fpath) && stat.size > 100 * 1024 * 1024) return res.status(413).send('file too large')
       res.setHeader('Cache-Control', 'no-store')
       res.sendFile(fpath, { dotfiles: 'allow' })
     } catch (err) { res.status(500).json({ error: err.message }) }

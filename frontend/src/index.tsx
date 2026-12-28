@@ -11,7 +11,6 @@ import './styles/shape.css'
 import './styles/motion.css'
 import { startFonts } from './lib/fonts'
 import { installBugErrorCapture } from './lib/bugCapture'
-import { loadLiaison } from './replies/liaison'
 import { beginWindow } from './lib/chatWindow'
 import { isPhoneLayout, resolveBookmark } from './lib/navigation'
 
@@ -23,7 +22,6 @@ async function start() {
   const entry = phone ? import('./mobile/MobileApp') : import('./App')
   const [leaving, { default: App }, enter] = await Promise.all([resolveBookmark(), entry, beginWindow(root)])
   if (leaving || (enter && !enter())) return
-  loadLiaison()
   root.replaceChildren()
   render(() => <App />, root)
   if (enter) requestAnimationFrame(() => {

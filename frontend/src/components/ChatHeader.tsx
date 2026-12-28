@@ -1,5 +1,4 @@
 import { QuickBar } from '../quick/QuickSend'
-import { hasToday } from '../lib/navigation'
 import { ModelLabel } from './ModelLabel'
 import { agentName } from '../mobile/library'
 import type { QuickSend } from '../quick/send'
@@ -91,9 +90,7 @@ export function ChatHeader(props: {
         </div>
       </Show>
       <div class="topbar-actions">
-        <Show when={hasToday()} fallback={<QuickBar quick={props.quick}/>}>
-          <a class="btn" href="/friend/" target="feather-friend">Friend</a>
-        </Show>
+        <QuickBar quick={props.quick}/>
         <Show when={props.route.kind === 'chat'}>
           <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
             <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">

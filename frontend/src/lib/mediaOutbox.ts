@@ -29,11 +29,8 @@ export interface MediaOutboxRecord {
   claimUntil?: number
 }
 
-export function mediaOutboxDatabaseName(
-  pathname = globalThis.location?.pathname || '/',
-  previous = globalThis.document?.querySelector<HTMLMetaElement>('meta[name="feather-previous-mount"]')?.content,
-): string {
-  const base = appBasePath(pathname) || (previous === '/v3' ? previous : '')
+export function mediaOutboxDatabaseName(pathname = globalThis.location?.pathname || '/'): string {
+  const base = appBasePath(pathname)
   return base ? `${ROOT_DB_NAME}:${encodeURIComponent(base)}` : ROOT_DB_NAME
 }
 

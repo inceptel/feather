@@ -1,9 +1,9 @@
 import { MocapMenuItem } from '../components/VoiceMotionBar'
 import { KeyboardBumpControl } from '../components/KeyboardBumpControl'
 import { createSignal, For, onMount, Show } from 'solid-js'
-import { Settings2, Bug, Ellipsis, Archive, ArrowUpRight, Check, ChevronRight, CircleStop, Copy, FileDown, LoaderCircle, Monitor, MessageSquareText, PencilLine, Pin, PinOff, Play, RefreshCw, Repeat, Search } from 'lucide-solid'
+import { Settings2, Archive, ArrowUpRight, Check, ChevronRight, CircleStop, Copy, FileDown, LoaderCircle, Monitor, MessageSquareText, PencilLine, Pin, PinOff, Play, RefreshCw, Repeat, Search } from 'lucide-solid'
 import { createChat, deleteChat, fetchAgents, interruptChat, renameChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
-import { desktopUrl, hasToday } from '../lib/navigation'
+import { desktopUrl } from '../lib/navigation'
 import { apiUrl } from '../lib/path'
 import { AgentIcon } from '../components/AgentIcon'
 import { rememberAgentNames, splitAgentLabel } from '../lib/agentLabel'
@@ -79,12 +79,10 @@ export function NewChat(props: Shared) {
 }
 
 export function ChatMenu(props: Shared & {
-  id: string; helpers: () => void; refresh: () => void; find: () => void; promptsOnly: boolean; prompts: () => void; notify: (text: string) => void; capture: () => void
+  id: string; helpers: () => void; refresh: () => void; find: () => void; promptsOnly: boolean; prompts: () => void; notify: (text: string) => void
 }) {
   const { directory, id } = props
   const [picking,setPicking] = createSignal(false)
-  // The short menu holds what is used while working. The rest is one tap further.
-  const [all,setAll] = createSignal(!hasToday())
   const [editing, setEditing] = createSignal(false)
   const [name, setName] = createSignal(titleFor(directory.get(id)))
   const [error, setError] = createSignal('')
@@ -152,7 +150,6 @@ export function ChatMenu(props: Shared & {
         </button>
         <Show when={session()}><button class="menu-line" onClick={() => { props.dismiss(); props.helpers() }}><Settings2/>Chat helpers</button></Show>
         <button class="menu-line" onClick={() => setEditing(true)}><PencilLine/>Rename chat</button>
-        <Show when={all()}>
         <button class="menu-line" onClick={() => setPicking(true)}>
           <ChatGlyph compact icon={directory.icons.icon(id,name())} agent={directory.get(id)?.agent}/>Change icon
         </button>
@@ -163,9 +160,6 @@ export function ChatMenu(props: Shared & {
         <KeyboardBumpControl/>
         <a class="menu-line" href={apiUrl(`/api/sessions/${id}/export`)} target="_blank" rel="noopener" onClick={props.dismiss}><FileDown/>Export Markdown</a>
         <a class="menu-line" href={desktopUrl(id)}><Monitor/><span>Full layout</span><ArrowUpRight size={16}/></a>
-        <Show when={hasToday()}><button class="menu-line" onClick={() => { props.dismiss(); setTimeout(props.capture, 250) }}><Bug/>Report a problem</button></Show>
-        </Show>
-        <Show when={!all()}><button class="menu-line" onClick={() => setAll(true)}><Ellipsis/>More options</button></Show>
         <Show when={session() && !session()?.archived}>
           <button class="menu-line rose" onClick={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}>
             <Archive/>{confirming() ? 'Tap again to archive. The transcript is kept.' : 'Archive chat'}

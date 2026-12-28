@@ -2,7 +2,6 @@ import { Show, createSignal, onCleanup, onMount } from 'solid-js'
 import { fetchHealth, type SessionItem } from '../api'
 import { directChat } from './format'
 import { helperPreference } from './liaison'
-import { personalTypingActive } from '../writing/typing'
 import './replies.css'
 
 export function ChatHelpers(props:{session?:SessionItem|null; close:()=>void}) {
@@ -31,20 +30,16 @@ export function ChatHelpers(props:{session?:SessionItem|null; close:()=>void}) {
           </span>
         </label>
       </Show>
-      <Show when={!personalTypingActive()} fallback={
-        <p>Use the AI button beside the message box to switch autocorrect on or off for this browser.</p>
+      <Show when={available() || typing.enabled()} fallback={
+        <Show when={available()===false}><p>Live typing is unavailable on this server.</p></Show>
       }>
-        <Show when={available() || typing.enabled()} fallback={
-          <Show when={available()===false}><p>Live typing is unavailable on this server.</p></Show>
-        }>
-          <label>
-            <input type="checkbox" checked={typing.enabled()} disabled={typing.unavailable()}
-              onChange={e=>typing.change(e.currentTarget.checked)} />
-            <span><strong>Live AI autocorrect</strong>
-              While you type, send up to 250 characters of unfinished text, this chat’s title, a reply excerpt and up to three recent snippets to Codex through this server’s account. Uses model allowance. You can undo changes.
-            </span>
-          </label>
-        </Show>
+        <label>
+          <input type="checkbox" checked={typing.enabled()} disabled={typing.unavailable()}
+            onChange={e=>typing.change(e.currentTarget.checked)} />
+          <span><strong>Live AI autocorrect</strong>
+            While you type, send up to 250 characters of unfinished text, this chat’s title, a reply excerpt and up to three recent snippets to Codex through this server’s account. Uses model allowance. You can undo changes.
+          </span>
+        </label>
       </Show>
       <Show when={jobs.unavailable() || typing.unavailable()}><p role="alert">Couldn’t save changes in this browser.</p></Show>
       <button class="btn btn-primary" type="button" onClick={props.close}>Done</button>
