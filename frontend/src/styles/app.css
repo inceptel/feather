@@ -246,9 +246,6 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .conn-offline { background: rgba(239, 111, 108, 0.16); color: #ffb4b2; border-bottom-color: rgba(239, 111, 108, 0.35); }
 .conn-reconnecting { background: rgba(240, 180, 76, 0.15); color: var(--warn); border-bottom-color: rgba(240, 180, 76, 0.35); }
 .conn-recovered { background: rgba(74, 186, 106, 0.16); color: #8ee5a4; border-bottom-color: rgba(74, 186, 106, 0.35); }
-.conn-daylight.conn-offline { background: #fee2e2; color: #b91c1c; border-bottom-color: #fecaca; }
-.conn-daylight.conn-reconnecting { background: #fef3c7; color: #92400e; border-bottom-color: #fde68a; }
-.conn-daylight.conn-recovered { background: #dcfce7; color: #15803d; border-bottom-color: #bbf7d0; }
 .conn-retry-btn {
   min-height: 36px; min-width: 56px; padding: 0 12px; border-radius: var(--pill);
   border: 1px solid currentColor; background: transparent; color: inherit;

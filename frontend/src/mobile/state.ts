@@ -1,7 +1,8 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
 import { apiUrl } from '../lib/path'
 import { createChatModels } from '../lib/chatModels'
-import { clearInboxForChat, fetchSessions, fetchInbox, fetchPins, setPin, type SessionItem, type InboxCard, type PinMeta } from '../api'
+import { createMailbox } from '../lib/inboxMailbox'
+import { fetchSessions, fetchPins, setPin, type SessionItem, type PinMeta } from '../api'
 import { createChatIcons } from './chatIconState'
 import { readRoute, routeHash, type Route, type ChatPage } from './routes'
 import { blankWorkspace, closeChild, compactWorkspace, openChild, parseWorkspace, persistable, visit, type Resource, type Workspace, type Group } from './workspace'
@@ -20,6 +21,7 @@ export function createDesk(notify: (text: string) => void) {
   const [ws, setWs] = createSignal<Workspace>(read())
   const [route, setRoute] = createSignal<Route>(readRoute(location.hash))
   const sid = createMemo(() => route().sid || null)
+  const fromInbox = createMemo(() => !!route().sid && !!history.state?.fromInbox)
   const group = createMemo(() => ws().groups.find(g => g.id === sid()))
   const child = createMemo(() => group()?.tabs.find(t => t.id === route().child))
   let failed = false
@@ -47,8 +49,11 @@ export function createDesk(notify: (text: string) => void) {
   function go(next: Route, replace = false) {
     const hash = routeHash(next)
     if (location.hash !== hash) {
-      if (replace) history.replaceState(null, '', hash)
-      else history.pushState(null, '', hash)
+      const previous = untrack(route)
+      const state = next.sid && (previous.home === 'inbox' || previous.sid === next.sid && untrack(fromInbox))
+        ? { fromInbox: true } : null
+      if (replace) history.replaceState(state, '', hash)
+      else history.pushState(state, '', hash)
     }
     setRoute(next)
   }
@@ -117,25 +122,18 @@ export function createDesk(notify: (text: string) => void) {
       window.removeEventListener('storage', storage)
     })
   })
-  return { ws, route, sid, group, child, go, chat, show, close, selectTab, markSeen, savePosition }
+  return { ws, route, sid, fromInbox, group, child, go, chat, show, close, selectTab, markSeen, savePosition }
 }
 export type Desk = ReturnType<typeof createDesk>
 
 export function createDirectory(desk: Desk) {
   const [sessions, setSessions] = createSignal<SessionItem[]>([])
-  createEffect(() => {
-    const id = desk.sid()
-    if (id) void clearInboxForChat(id).catch(e => console.warn('[inbox] clear failed',e))
-  })
+  const inbox = createMailbox(desk.sid)
   const [leaving, setLeaving] = createSignal(false)
   const modelFor = createChatModels(sessions, desk.sid, () => desk.route().page || 'chats', leaving)
   const icons = createChatIcons(sessions)
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
-  const [inboxTick,setInboxTick] = createSignal(0)
-  const [inbox, setInbox] = createSignal<InboxCard[]>([])
-  const [unread, setUnread] = createSignal(0)
   const [error, setError] = createSignal('')
-  const [inboxError, setInboxError] = createSignal('')
   const [pinsError, setPinsError] = createSignal('')
   const [pending, setPending] = createSignal(true)
   const [clock, setClock] = createSignal(Date.now())
@@ -143,7 +141,7 @@ export function createDirectory(desk: Desk) {
   const get = (id?: string) => id ? byId().get(id) : undefined
   const pinned = (id: string) => !!pins()[id]?.pinned
   let active: AbortController | undefined
-  let inboxVersion = 0, pinsVersion = 0
+  let pinsVersion = 0
   let scheduled: ReturnType<typeof setTimeout> | undefined
   async function refresh() {
     if (leaving()) return
@@ -170,23 +168,6 @@ export function createDirectory(desk: Desk) {
     if (scheduled || document.hidden || leaving()) return
     scheduled = setTimeout(() => { scheduled = undefined; if (!document.hidden) void refresh() }, 500)
   }
-  async function refreshInbox() {
-    const version = ++inboxVersion
-    try {
-      const res = await fetchInbox()
-      if (version !== inboxVersion) return
-      if (!Array.isArray(res.cards)) throw new Error('Invalid inbox')
-      setInbox(res.cards)
-      setInboxTick(n => n+1)
-      setUnread(res.actionCount ?? res.unread ?? 0)
-      setInboxError('')
-    } catch (e) {
-      if (version === inboxVersion) {
-        console.warn('[library] inbox unavailable', e)
-        setInboxError('Couldn’t load the inbox.')
-      }
-    }
-  }
   async function updatePins(id?: string) {
     const version = ++pinsVersion
     try {
@@ -203,9 +184,10 @@ export function createDirectory(desk: Desk) {
   function include(session: SessionItem) {
     setSessions(prev => [session, ...prev.filter(s => s.id !== session.id)])
   }
-  function reload() { void refresh(); void refreshInbox(); void updatePins() }
+  function reload() { void refresh(); void inbox.refresh(); void updatePins() }
   onMount(() => {
-    reload()
+    void refresh()
+    void updatePins()
     // WebKit can reject a delayed fetch between beforeunload and pagehide.
     // Stop both the post-send refresh and its follow-up model lookup.
     const leave = () => {
@@ -221,9 +203,9 @@ export function createDirectory(desk: Desk) {
       setLeaving(false)
       wake()
     }
-    const poll = setInterval(() => { if (!document.hidden && !leaving()) { void refresh(); void refreshInbox() } }, 60_000)
+    const poll = setInterval(() => { if (!document.hidden && !leaving()) { void refresh(); void inbox.refresh() } }, 60_000)
     const events = new EventSource(apiUrl('/api/events'))
-    events.addEventListener('inbox_updated', () => void refreshInbox())
+    events.addEventListener('inbox_updated', () => void inbox.refresh())
     events.addEventListener('sessions_changed', schedule)
     window.addEventListener('beforeunload', leave)
     window.addEventListener('pagehide', leave)
@@ -243,11 +225,10 @@ export function createDirectory(desk: Desk) {
       events.close()
       active?.abort()
       active = undefined
-      inboxVersion++
       pinsVersion++
     })
   })
-  return { sessions, icons, modelFor, pinned, get, inbox, inboxTick, unread, setUnread, error, inboxError, pinsError, pending, clock,
-    refresh, refreshInbox, schedule, updatePins, include, reload }
+  return { sessions, icons, modelFor, pinned, get, inbox, error, pinsError, pending, clock,
+    refresh, schedule, updatePins, include, reload }
 }
 export type Directory = ReturnType<typeof createDirectory>

@@ -203,3 +203,18 @@ test('search indexes both sides of a snapshot, wide messages and later-completed
   await sync()
   assert.equal(index.search('thirdberry').get('fixture')?.messageId, 'three')
 })
+
+test('readLatestMessages exposes workingSince and latest tool intent while a chat is working', t => {
+  const fpath = fixture(t)
+  const startIso = '2026-12-16T02:00:00.000Z'
+  const lines = [
+    JSON.stringify({ role: 'user', timestamp: startIso, content: [{ type: 'text', text: 'check HOA dues' }] }),
+    JSON.stringify({ role: 'assistant', timestamp: '2026-12-16T02:00:05.000Z', content: [{ type: 'tool_use', name: 'read_file', intent: 'Reading HOA email' }] }),
+  ]
+  fs.writeFileSync(fpath, `${lines.join('\n')}\n`)
+  const adapter = { parseLine: (l) => JSON.parse(l) }
+  const snap = readLatestMessages(fpath, adapter, 10, 0)
+  assert.equal(snap.working, true)
+  assert.equal(snap.activeToolIntent, 'Reading HOA email')
+  assert.equal(snap.workingSince, Date.parse(startIso))
+})

@@ -129,8 +129,7 @@ a.overflow-item { text-decoration: none; }
 .kb-bump-state { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Icons beside words */
-.tool-name, .tool-state, .tool-step-mark, .activity-dot, .activity-count, .msg-delivery, .prompts-only-bar > span, .tool-file-link, .tool-card summary, .imsg-copilot-banner > span, .imsg-tab-sweep > span,
-.imsg-sweep-btn, .imsg-chip-btn, .imsg-copilot-go, .imsg-hotmic-pill, .imsg-walkie-tx, .imsg-swipe-cue, .imsg-expand-btn, .imsg-router-ok, .imsg-sug-lbl, .imsg-copilot-head strong, .imsg-tag.ack, .md-img-ref {
+.tool-name, .tool-state, .tool-step-mark, .activity-dot, .activity-count, .msg-delivery, .prompts-only-bar > span, .tool-file-link, .tool-card summary, .md-img-ref {
   display: inline-flex; align-items: center; gap: 5px;
 }
 .tool-name { flex: none; font-weight: 600; white-space: nowrap; }

@@ -52,7 +52,7 @@ export function ChatHeader(props: {
   onArchive: () => Promise<void>
 }) {
   return (
-    <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
+    <header class="topbar">
       <button
         type="button"
         class={`btn btn-icon menu-btn ${props.sidebarCollapsed ? 'is-collapsed' : ''}`}

@@ -136,7 +136,7 @@ export function Conversation(props: {
     desk.chat(id)
     if (chat.historyStatus() !== 'loading') chat.reload()
   }
-  const backLabel = () => page() === 'chat' ? 'Chats' : 'Chat'
+  const backLabel = () => page() !== 'chat' ? 'Chat' : desk.fromInbox() ? 'Inbox' : 'Chats'
   return <>
     <Show when={page() !== 'read'}>
       <header class="conversation-head">

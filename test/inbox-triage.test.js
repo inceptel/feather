@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService, inferCardSource } from '../server/core/inbox.js'
+import { renderInboxPwaHtml } from '../server/routes-static.js'
 import { createFeatherServer } from '../server/index.js'
 import { buildActionCards } from '../scripts/mail-digest.mjs'
 
@@ -23,8 +24,6 @@ test('inbox skips foreground updates, auto-archives on reply and clearForSession
       file: path.join(dir, 'inbox.json'),
       llm,
       chatsState,
-      sendToChat: async () => ({ ok: true }),
-      createChat: async () => ({ id: 'new-1' }),
     })
 
     // Foreground routine update is skipped
@@ -51,8 +50,7 @@ test('inbox skips foreground updates, auto-archives on reply and clearForSession
     assert.equal(inbox.counts().updates, 0)
 
     // Replying to blocker archives it immediately
-    const rep = await inbox.reply(blocker.id, 'Yes order it')
-    assert.equal(rep.card.archived, true)
+    assert.deepEqual(inbox.clearForSession(blocker.sessionId).ids, [blocker.id])
     assert.equal(inbox.actionCount(), 0)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
@@ -101,8 +99,6 @@ test('inbox auto-expires stale updates (>48h), preserves needs_you, snoozes and 
       file: path.join(dir, 'inbox.json'),
       llm: createLlmClient({ gateways: [] }),
       chatsState,
-      sendToChat: async () => ({ ok: true }),
-      createChat: async () => ({ id: 'new-1' }),
       staleUpdateMs: 48 * 3600_000,
       nowFn: () => now,
     })
@@ -144,8 +140,6 @@ test('inbox dedupeKey, bulk clear + undo, and mail-digest individual action card
       file: path.join(dir, 'inbox.json'),
       llm: createLlmClient({ gateways: [] }),
       chatsState,
-      sendToChat: async () => ({ ok: true }),
-      createChat: async () => ({ id: 'new-1' }),
       staleUpdateMs: 0,
       nowFn: () => now,
     })
@@ -242,8 +236,43 @@ test('HTTP inbox bulk and session clear endpoints work end to end', async () => 
     }).then(r => r.json())
     assert.equal(bulk.count, 1)
     assert.equal(bulk.actionCount, 0)
+
+    // The real chat now takes replies. Only a successful send clears the question.
+    const chat = 'sess-2'
+    const question = await instance.services.inbox.addDigest({ title: 'Review?', kind: 'needs_you', sessionId: chat })
+    const send = () => fetch(`${base}/api/sessions/${chat}/send`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Looks good' }),
+    })
+    instance.services.chats.sendToChat = async () => { throw Object.assign(new Error('busy'), { status: 409 }) }
+    assert.equal((await send()).status, 409)
+    assert.equal(instance.services.inbox.list()[0].id, question.id)
+    const delivered = []
+    instance.services.chats.sendToChat = async (id, text) => { delivered.push({ id, text }); return { ok: true } }
+    assert.equal((await send()).status, 200)
+    assert.deepEqual(delivered, [{ id: chat, text: 'Looks good' }])
+    assert.equal(instance.services.inbox.list().length, 0)
   } finally {
     instance.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('renderInboxPwaHtml uses the Inbox manifest and title with the shared dark theme', () => {
+  const dir = tmpDir()
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'), `<!doctype html><html><head>
+      <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+      <meta name="apple-mobile-web-app-title" content="Feather" />
+      <meta name="theme-color" content="#0b0f14" />
+      <link rel="manifest" href="./manifest.json" />
+      <title>Feather v3</title>
+    </head><body></body></html>`)
+    const out = renderInboxPwaHtml(dir)
+    assert.match(out, /inbox-manifest\.json/)
+    assert.match(out, /content="#0b0f14"/)
+    assert.match(out, /content="Feather Inbox"/)
+    assert.match(out, /content="black-translucent"/)
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

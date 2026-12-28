@@ -23,7 +23,6 @@ function normalizeCard(card) {
   return {
     ...card,
     source: inferCardSource(card),
-    ...(card.suggestion?.action === 'list' ? { suggestion: null } : {}),
     snoozedUntil: typeof card.snoozedUntil === 'number' && Number.isFinite(card.snoozedUntil) ? card.snoozedUntil : null,
   }
 }
@@ -32,8 +31,6 @@ export function createInboxService({
   file,
   llm,
   chatsState,
-  sendToChat,
-  createChat,
   onUpdate = () => {},
   staleUpdateMs = DEFAULT_STALE_UPDATE_MS,
   nowFn = () => Date.now(),
@@ -148,7 +145,6 @@ export function createInboxService({
           unread: true,
           archived: false,
           snoozedUntil: null,
-          suggestion: null,
         })
         cards[idx] = saved
       } else {
@@ -254,48 +250,9 @@ export function createInboxService({
     })
   }
 
-  async function reply(cardId, text, { keepOpen = false } = {}) {
-    const clean = String(text || '').trim()
-    if (!clean) throw httpError(400, 'reply text is required')
-    const card = state.read().cards.find(c => c.id === cardId)
-    if (!card) throw httpError(404, 'inbox card not found')
-
-    let targetSessionId = card.sessionId
-    if (targetSessionId) {
-      await sendToChat(targetSessionId, clean)
-    } else {
-      const created = await createChat({
-        title: card.headline || 'Inbox reply',
-        prompt: `Context from Inbox card "${card.headline}":\n${card.summary}\n\nUser reply:\n${clean}`,
-      })
-      targetSessionId = created.id
-    }
-
-    const now = nowFn()
-    let updated
-    state.update(doc => ({
-      cards: doc.cards.map(c => {
-        if (c.id !== cardId) return c
-        updated = normalizeCard({
-          ...c,
-          sessionId: targetSessionId,
-          unread: false,
-          archived: keepOpen ? false : true,
-          snoozedUntil: null,
-          lastReply: { text: clean, at: now },
-          updatedAt: now,
-        })
-        return updated
-      }),
-    }))
-    emitUpdate('reply', { card: updated })
-    return { ok: true, sessionId: targetSessionId, card: updated }
-  }
-
   function applyPatch(card, patch) {
     const next = { ...card }
     if (typeof patch.unread === 'boolean') next.unread = patch.unread
-    if (typeof patch.lastHuhAt === 'number' && Number.isFinite(patch.lastHuhAt)) next.lastHuhAt = patch.lastHuhAt
     if (typeof patch.archived === 'boolean') {
       next.archived = patch.archived
       if (patch.archived) {
@@ -309,9 +266,6 @@ export function createInboxService({
       next.snoozedUntil = patch.snoozedUntil
       next.archived = false
       next.unread = false
-    }
-    if ('suggestion' in patch) {
-      next.suggestion = patch.suggestion || null
     }
     return normalizeCard(next)
   }
@@ -389,7 +343,6 @@ export function createInboxService({
     upsertCard,
     recordTurnEnd,
     addDigest,
-    reply,
     mark,
     clearForSession,
     bulkMark,

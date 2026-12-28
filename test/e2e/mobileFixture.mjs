@@ -33,7 +33,15 @@ function makePdf(count) {
   return pdf+'trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n'
 }
 
-export async function setup(t, engine, desktop = false, serviceWorkers = 'allow', expectedPopups = 0) {
+export function setup(t, engine, desktop = false, serviceWorkers = 'allow', expectedPopups = 0) {
+  return fixture(t, engine, desktop, serviceWorkers, expectedPopups)
+}
+
+export function setupInbox(t, engine, desktop, seed) {
+  return fixture(t, engine, desktop, 'block', 0, seed)
+}
+
+async function fixture(t, engine, desktop, serviceWorkers, expectedPopups, seed) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-'))
   const dir = path.join(root,'.codex','sessions')
   const state = path.join(root,'state')
@@ -63,7 +71,8 @@ export async function setup(t, engine, desktop = false, serviceWorkers = 'allow'
   fs.writeFileSync(path.join(root,'notes.md'), '# Field notes\n\n[Appendix](book.pdf)\n\n[Return](index.html)\n\n'+'Evidence.  \n'.repeat(300))
   fs.writeFileSync(path.join(root,'book.pdf'),makePdf(7))
 
-  const instance = createFeatherServer({ HOME: root, FEATHER_STATE_DIR: state, FEATHER_READ_ONLY:'1', FEATHER_LLM_GATEWAYS:'[]' })
+  if (seed) fs.writeFileSync(path.join(state,'inbox.json'), JSON.stringify({cards:seed(a,b)}))
+  const instance = createFeatherServer({ HOME: root, FEATHER_STATE_DIR: state, FEATHER_READ_ONLY:seed?'0':'1', FEATHER_LLM_GATEWAYS:'[]' })
   await new Promise(resolve => instance.server.listen(0,'127.0.0.1',resolve))
   const base = 'http://127.0.0.1:'+instance.server.address().port
   const browser = await playwright()[engine].launch()
@@ -74,6 +83,9 @@ export async function setup(t, engine, desktop = false, serviceWorkers = 'allow'
   page.on('popup', p => popups.push(p.url()))
   await page.route('**/*', route => {
     const req = route.request()
+    if (seed && req.method() === 'POST' && req.url().startsWith(base+'/api/inbox/') &&
+        /^\/api\/inbox\/(bulk|session\/[a-f0-9-]{36}\/clear|[\w-]+\/mark)$/.test(new URL(req.url()).pathname))
+      return route.continue()
     if (req.method() === 'POST' && req.url().startsWith(base+'/api/inbox/session/') &&
         /^\/api\/inbox\/session\/[a-f0-9-]{36}\/clear$/.test(new URL(req.url()).pathname))
       return route.fulfill({ json: { ok:true, cleared:0, ids:[] } })

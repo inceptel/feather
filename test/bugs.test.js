@@ -59,8 +59,6 @@ test('createBugService creates a separate bug chat in appDir and an Inbox card w
       file: path.join(root, 'inbox.json'),
       llm: { summarizeForInbox: async () => ({ headline: 'x', summary: 'x', needsYou: false, question: null }) },
       chatsState: createJsonState({ file: path.join(root, 'chats.json'), defaultValue: {} }),
-      sendToChat: async () => {},
-      createChat: chats.createChat,
     })
 
     const bugs = createBugService({

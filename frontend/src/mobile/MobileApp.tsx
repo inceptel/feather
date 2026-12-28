@@ -122,7 +122,7 @@ export default function MobileApp() {
         <>
           <div class="home-page" hidden={home() === 'more'}>
             <Switch fallback={<Library desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
-              <Match when={page() === 'inbox'}><InboxView refreshTick={directory.inboxTick()} onUnreadChange={directory.setUnread} onOpenChat={id => desk.chat(id)}/></Match>
+              <Match when={page() === 'inbox'}><InboxView model={directory.inbox} sessions={directory.sessions()} icon={directory.icons.icon} phone onOpenChat={id => desk.chat(id)}/></Match>
               <Match when={page() === 'usage'}>
                 <CostsView onOpenChat={id => desk.chat(id)}
                   head={<Round label="Back to More" press={() => select('more')}><ChevronLeft size={22}/></Round>}/>
@@ -137,17 +137,17 @@ export default function MobileApp() {
           </Show>
           <Dock label="Feather">
             <DockItem label="Chats" active={home() === 'chats'} press={() => select('chats')}><MessagesSquare/></DockItem>
-            <DockItem label="Inbox" active={home() === 'inbox'} count={directory.unread()} press={() => select('inbox')}><InboxIcon/></DockItem>
+            <DockItem label="Inbox" active={home() === 'inbox'} count={directory.inbox.count()} press={() => select('inbox')}><InboxIcon/></DockItem>
             <DockItem label="More" active={home() === 'more' || home() === 'usage'} press={() => select('more')}><Ellipsis/></DockItem>
           </Dock>
         </>
       }>{id =>
-        <Conversation capture={capture} id={id} desk={desk} directory={directory} notify={notify} back={() => select('chats')} search={consumeTarget(id)}/>
+        <Conversation capture={capture} id={id} desk={desk} directory={directory} notify={notify} back={() => select(desk.fromInbox() ? 'inbox' : 'chats')} search={consumeTarget(id)}/>
       }</Show>
       <Show when={creating()}><NewChat desk={desk} directory={directory} dismiss={() => setCreating(false)}/></Show>
     </ErrorBoundary>
     <BugReportModal draft={bugs.draft()} agents={agents} onClose={bugs.close} onFiled={bugs.handleFiled} />
-    <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => select('inbox')} onDismiss={bugs.dismissNotice} />
+    <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => { directory.inbox.showLatest(); select('inbox') }} onDismiss={bugs.dismissNotice} />
     <Show when={toast()}><div class="phone-toast" role="status">{toast()}</div></Show>
   </main>
 }

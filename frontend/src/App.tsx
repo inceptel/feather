@@ -1,7 +1,7 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { createAgentList } from './lib/useAgents'
 import {
-  clearInboxForChat, deleteChat, fetchInbox, fetchPins, fetchQuickLinks,
+  deleteChat, fetchPins, fetchQuickLinks,
   interruptChat, renameChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
   type PinMeta, type QuickLink,
 } from './api'
@@ -20,6 +20,8 @@ import { attachBrowserNetworkListeners, createNetworkMonitor, type NetworkPhase 
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { ConnectionBar } from './components/ConnectionBar'
+import { createMailbox } from './lib/inboxMailbox'
+import { createChatIcons } from './mobile/chatIconState'
 import { InboxView } from './components/InboxView'
 import { WikiView } from './components/WikiView'
 import { DesktopSession, Terminal } from './components/DesktopSession'
@@ -40,8 +42,6 @@ export default function App() {
   const { agents, refreshAgents } = createAgentList()
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
   const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>()
-  const [inboxUnread, setInboxUnread] = createSignal(0)
-  const [inboxTick, setInboxTick] = createSignal(0)
   const [frontTick, setFrontTick] = createSignal(0)
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
   const [modalSpec, setModalSpec] = createSignal<ModalSpec | null>(null)
@@ -64,6 +64,8 @@ export default function App() {
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
   const { sessions, currentSession, refreshSessions, searchQuery, searching, onSearch, showArchived, setShowArchived } =
     createDesktopDirectory(currentChatId)
+  const inbox = createMailbox(currentChatId)
+  const icons = createChatIcons(sessions)
   const modelFor = createChatModels(sessions,currentChatId,currentTab)
 
   function navigate(next: RouteView) {
@@ -76,17 +78,10 @@ export default function App() {
   const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
   const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
-  function inboxBadgeCount(r: { counts?: { action?: number; updates?: number }; actionCount?: number; unread?: number }): number {
-    if (r.counts && (r.counts.action !== undefined || r.counts.updates !== undefined)) {
-      return (r.counts.action || 0) + (r.counts.updates || 0)
-    }
-    return r.actionCount ?? r.unread ?? 0
-  }
-
   function openGlobalEvents() {
     if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
     const es = new EventSource(apiUrl('/api/events'))
-    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(inboxBadgeCount(r))).catch(() => {}) })
+    es.addEventListener('inbox_updated', () => void inbox.refresh())
     es.addEventListener('sessions_changed', () => void refreshSessions())
     es.onerror = () => {
       if (es === globalEvents && typeof navigator !== 'undefined' && navigator.onLine === false) net.handleOffline()
@@ -112,7 +107,7 @@ export default function App() {
     onRecovered: () => {
       void refreshSessions()
       void checkBuildVersion()
-      setInboxTick(t => t + 1)
+      void inbox.refresh()
     },
   })
 
@@ -130,7 +125,7 @@ export default function App() {
     getSessionId: currentChatId,
     getSessionTitle: () => currentSession()?.title || null,
     buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
-    onFiled: () => { void refreshSessions(); setInboxTick(t => t + 1) },
+    onFiled: () => { void refreshSessions(); void inbox.refresh() },
   })
 
   createEffect(() => { if (currentTab() === 'sidecar') void refreshAgents() })
@@ -138,10 +133,8 @@ export default function App() {
 
   createEffect(() => {
     document.title = route().kind === 'inbox' ? 'Feather Inbox' : pageTitle(currentSession()?.title)
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (meta) meta.content = route().kind === 'inbox' ? '#fafbfc' : '#0b0f14'
   })
-  createEffect(() => { const cid = currentChatId(); setPromptsOnly(false); if (cid) void clearInboxForChat(cid).catch(() => {}) })
+  createEffect(() => { currentChatId(); setPromptsOnly(false) })
 
   createEffect(() => setTabIcon(!!currentSession() && (chat.working() || !!currentSession()!.isActive)))
 
@@ -155,11 +148,9 @@ export default function App() {
     void Promise.all([
       fetchPins().catch(() => ({})),
       fetchQuickLinks().catch(error => { console.warn('[sidebar] could not load quick links', error); return undefined }),
-      fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
-    ]).then(([pl,ql,ib]) => {
+    ]).then(([pl,ql]) => {
       setPins(pl)
       setQuickLinks(ql)
-      setInboxUnread(inboxBadgeCount(ib))
     })
     void refreshSessions('')
 
@@ -235,7 +226,7 @@ export default function App() {
         modelFor={modelFor}
         pins={pins()}
         quickLinks={quickLinks()}
-        inboxUnread={inboxUnread()}
+        inboxUnread={inbox.count()}
         searchQuery={searchQuery()}
         searching={searching()}
         onSearch={onSearch}
@@ -310,7 +301,6 @@ export default function App() {
 
         <ConnectionBar
           phase={netPhase()}
-          daylight={route().kind === 'inbox'}
           onRetry={() => net.retryNow()}
         />
 
@@ -322,7 +312,7 @@ export default function App() {
         />
 
         <Show when={route().kind === 'inbox'}>
-          <InboxView refreshTick={inboxTick()} onUnreadChange={setInboxUnread} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
+          <InboxView model={inbox} sessions={sessions()} icon={icons.icon} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
         </Show>
         <Show when={route().kind === 'wiki'}><WikiView confirm={askConfirm} /></Show>
         <Show when={route().kind === 'files'}>
@@ -364,7 +354,7 @@ export default function App() {
       <FontDialog open={fontsOpen()} onClose={() => setFontsOpen(false)}/>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
       <BugReportModal draft={bugReporter.draft()} agents={agents} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
-      <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => navigate({ kind: 'inbox' })} onDismiss={bugReporter.dismissNotice} />
+      <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => { inbox.showLatest(); navigate({ kind: 'inbox' }) }} onDismiss={bugReporter.dismissNotice} />
     </div>
   )
 }

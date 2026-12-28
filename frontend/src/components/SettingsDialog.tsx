@@ -15,7 +15,7 @@ export function SettingsRows(props: { alerts: () => void; fonts: () => void; chi
   </>
 }
 
-export function SettingsDialog(props: { title: string; dismiss: () => void; children: JSX.Element }) {
+export function SettingsDialog(props: { title: string; closeLabel?: string; dismiss: () => void; children: JSX.Element }) {
   let dialog!: HTMLDialogElement
   onMount(() => {
     dialog.showModal()
@@ -26,7 +26,7 @@ export function SettingsDialog(props: { title: string; dismiss: () => void; chil
     onCancel={e => { e.preventDefault(); props.dismiss() }}>
     <div>
       <header><strong>{props.title}</strong>
-        <button class="btn btn-ghost btn-icon" aria-label="Close settings" onClick={props.dismiss}><X size={20}/></button>
+        <button class="btn btn-ghost btn-icon" aria-label={props.closeLabel || 'Close settings'} onClick={props.dismiss}><X size={20}/></button>
       </header>
       {props.children}
     </div>

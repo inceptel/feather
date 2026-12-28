@@ -1,6 +1,6 @@
 /* Keep the desktop badge palette, using the phone's softer tones. */
-.phone .orange { color:#ffb170; --tint:#412d22; }
-.phone .gold { color:#f6d85b; --tint:#393523; }
+:is(.phone,.mailbox) .orange { color:#ffb170; --tint:#412d22; }
+:is(.phone,.mailbox) .gold { color:#f6d85b; --tint:#393523; }
 .phone .chat-symbol { display:inline-grid; place-items:center; flex:none; }
 .phone .chat-info .chat-symbol svg { width:15px; height:15px; stroke-width:2.1; }
 .phone .menu-line > .chat-symbol svg { color:inherit; }

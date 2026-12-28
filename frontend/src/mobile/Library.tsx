@@ -1,11 +1,10 @@
 import { ModelLabel } from '../components/ModelLabel'
-import { ChatLink } from '../components/ChatLink'
+import { LibraryRow } from '../components/LibraryRow'
 import { createEffect, createMemo, createSignal, For, Show, onCleanup, onMount } from 'solid-js'
-import { FolderOpen, MessagesSquare, PanelsTopLeft, Pin, Search, SearchX, SquarePen, X } from 'lucide-solid'
+import { FolderOpen, MessagesSquare, PanelsTopLeft, Search, SearchX, SquarePen, X } from 'lucide-solid'
 import { draftKey } from '../lib/typeAhead'
 import { fetchSessions, type SessionItem } from '../api'
 import { FeatherMark } from '../components/FeatherMark'
-import { ChatGlyph } from './ChatGlyph'
 import { Empty, Round, Warning } from './controls'
 import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor } from './library'
 import type { Desk, Directory } from './state'
@@ -108,35 +107,27 @@ export function Library(props: {
     const seen = () => desk.ws().seen[s.id]
     const open = () => s.match?.snippet?.length && q() ? props.find(s.id, q(), s.match.messageId || undefined) : desk.chat(s.id)
     return <article class="library-item">
-      <ChatLink chatId={s.id} open={open} class="hit-row">
-        <ChatGlyph icon={dir.icons.icon(s.id,name)} agent={s.agent} live={s.hasTmux || s.isActive} />
-        <span class="hit-body">
-          <span class="hit-title">
-            <Show when={dir.pinned(s.id)}><Pin class="mint" size={13} aria-label="Pinned" /></Show>
-            <strong>{name}</strong>
-          </span>
-          <Show when={s.match?.snippet?.length && q()} fallback={
-            <small>
-              <Show when={draft}><b class="sand">Draft</b><i /></Show>
-              {agentName(s.agent)}
-              <Show when={tabs().length}><i /><PanelsTopLeft size={13} />{tabs().length} {tabs().length === 1 ? 'open file' : 'open files'}</Show>
-              <Show when={!tabs().length && s.hasFrontPage}><i />Front page</Show>
-              <Show when={!tabs().length && !s.hasFrontPage && project && !/^(?:new-chat-|user$)/.test(project!)}>
-                <i /><FolderOpen size={13} /><span>{project}</span>
-              </Show>
-              <Show when={(s.hasTmux || s.isActive) && !(draft && tabs().length)}><i /><span class="mint">Live</span></Show>
-              <Show when={(s.hasTmux || s.isActive) && dir.modelFor(s.id)}>{info=>
-                <ModelLabel info={info()}/>
-              }</Show>
-            </small>
-          }>
-            <span class="excerpt"><For each={s.match?.snippet}>{part => part.match ? <mark>{part.text}</mark> : part.text}</For></span>
-          </Show>
-        </span>
-        <span class="age">{shortTime(s.updatedAt, dir.clock())}
-          <Show when={seen() && Date.parse(s.updatedAt) > seen()}><i aria-label="Updated" /></Show>
-        </span>
-      </ChatLink>
+      <LibraryRow id={s.id} open={open} title={name} icon={dir.icons.icon(s.id, name)} agent={s.agent}
+        live={s.hasTmux || s.isActive} pinned={dir.pinned(s.id)} age={shortTime(s.updatedAt, dir.clock())}
+        unread={!!seen() && Date.parse(s.updatedAt) > seen()}>
+        <Show when={s.match?.snippet?.length && q()} fallback={
+          <small>
+            <Show when={draft}><b class="sand">Draft</b><i /></Show>
+            {agentName(s.agent)}
+            <Show when={tabs().length}><i /><PanelsTopLeft size={13} />{tabs().length} {tabs().length === 1 ? 'open file' : 'open files'}</Show>
+            <Show when={!tabs().length && s.hasFrontPage}><i />Front page</Show>
+            <Show when={!tabs().length && !s.hasFrontPage && project && !/^(?:new-chat-|user$)/.test(project!)}>
+              <i /><FolderOpen size={13} /><span>{project}</span>
+            </Show>
+            <Show when={(s.hasTmux || s.isActive) && !(draft && tabs().length)}><i /><span class="mint">Live</span></Show>
+            <Show when={(s.hasTmux || s.isActive) && dir.modelFor(s.id)}>{info=>
+              <ModelLabel info={info()}/>
+            }</Show>
+          </small>
+        }>
+          <span class="excerpt"><For each={s.match?.snippet}>{part => part.match ? <mark>{part.text}</mark> : part.text}</For></span>
+        </Show>
+      </LibraryRow>
     </article>
   }
 

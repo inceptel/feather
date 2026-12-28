@@ -7,10 +7,6 @@ export function installWorkspaceRoutes(app, {
   wrap,
   config,
   inbox,
-  inboxActions,
-  inboxVoice,
-  inboxVoiceProviders,
-  inboxCopilot,
   sidecar,
   wiki,
   memory,
@@ -51,20 +47,7 @@ export function installWorkspaceRoutes(app, {
   }))
   app.post('/api/inbox/digest', wrap(req => inbox.addDigest(req.body || {})))
   app.post('/api/inbox/bulk', wrap(req => inbox.bulkMark(req.body || {})))
-  app.post('/api/inbox/huh-all', wrap(req => inboxActions.huhAll(req.body || {})))
-  app.post('/api/inbox/route', wrap(req => inboxActions.routeMessage(req.body || {})))
-  app.post('/api/inbox/reroute', wrap(req => inboxActions.rerouteOmpTurn(req.body || {})))
-  app.get('/api/inbox/tabs', wrap(req => inboxVoice.getAutoTabs({ force: req.query.refresh === '1' })))
-  app.get('/api/inbox/voice/providers', wrap(() => inboxVoiceProviders.listProviders()))
-  app.post('/api/inbox/voice/session', wrap(req => inboxVoiceProviders.startLiveSession(req.body || {})))
-  app.post('/api/inbox/voice-command', wrap(req => inboxVoice.executeVoiceCommand(req.body || {})))
-  app.get('/api/inbox/copilot/status', wrap(() => inboxCopilot.status()))
-  app.post('/api/inbox/copilot/run', wrap(req => inboxCopilot.triggerRun(req.body || {})))
-  app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
-  app.get('/api/inbox/copilot/feedback', wrap(req => ({ feedback: inboxCopilot.readRecentFeedback(Number(req.query.limit) || 30) })))
-  app.post('/api/inbox/copilot/feedback', wrap(req => inboxCopilot.recordFeedback(req.body || {})))
   app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id, { opened: true })))
-  app.post('/api/inbox/:id/reply', wrap(req => inbox.reply(req.params.id, req.body?.text, { keepOpen: Boolean(req.body?.keepOpen) })))
   app.post('/api/inbox/:id/mark', wrap(req => inbox.mark(req.params.id, req.body || {})))
 
   // One-tap screenshot bug filing -> separate bug chat + Inbox card

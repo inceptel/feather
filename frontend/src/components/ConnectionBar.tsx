@@ -3,13 +3,12 @@ import type { NetworkPhase } from '../lib/networkStatus'
 
 export function ConnectionBar(props: {
   phase: NetworkPhase
-  daylight?: boolean
   onRetry: () => void
 }) {
   return (
     <Show when={props.phase !== 'online'}>
       <div
-        class={`conn-bar conn-${props.phase} ${props.daylight ? 'conn-daylight' : ''}`}
+        class={`conn-bar conn-${props.phase}`}
         role="status"
         aria-live={props.phase === 'offline' ? 'assertive' : 'polite'}
         data-testid="connection-bar"

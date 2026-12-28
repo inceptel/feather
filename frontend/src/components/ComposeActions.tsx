@@ -4,14 +4,13 @@ import type { createVoiceRecorder } from '../lib/useVoiceRecorder'
 
 type Recorder = ReturnType<typeof createVoiceRecorder>
 
-export function VoiceButton(props: { voice: Recorder; inbox?: string; time?: string }) {
+function VoiceButton(props: { voice: Recorder; time?: string }) {
   const { voice } = props
-  const label = () => voice.recording() ? 'Stop recording' : props.inbox || 'Record voice memo'
+  const label = () => voice.recording() ? 'Stop recording' : 'Record voice memo'
   return <Show when={voice.available() || voice.recording()}>
     <button type="button" title={label()} aria-label={label()} onClick={() => void voice.toggleMic()}
-      class={props.inbox ? 'imsg-mic-btn' : 'icon-btn'}
-      classList={{ 'btn-danger': !props.inbox && voice.recording(), recording: !!props.inbox && voice.recording() }}
-      style={!props.inbox && voice.recording() ? { background: `rgba(248, 81, 73, ${0.22 + voice.audioLevel() * 0.55})` } : undefined}>
+      class="icon-btn" classList={{ 'btn-danger': voice.recording() }}
+      style={voice.recording() ? { background: `rgba(248, 81, 73, ${0.22 + voice.audioLevel() * 0.55})` } : undefined}>
       {voice.recording() ? props.time || voice.recSec() + 's' : <Mic size={20}/>}
     </button>
   </Show>

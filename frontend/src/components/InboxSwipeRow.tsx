@@ -1,163 +1,75 @@
-import { Show, createSignal } from 'solid-js'
-import { plainLabel } from '../lib/plainLabel'
-import { Icon } from './Icon'
+import { Show, createSignal, type JSX } from 'solid-js'
+import { Archive, ArchiveRestore, Clock, Paperclip } from 'lucide-solid'
 import type { InboxCard } from '../api'
-import {
-  ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
-  previewLine, resolveSwipeAction, snoozeLabel, tightBubbleText,
-  type InboxFilter, type SwipeAction,
-} from '../lib/inboxTriage'
+import { resolveSwipeAction } from '../lib/inboxTriage'
+import { InboxRichCard } from './InboxRichCard'
 
 export function InboxSwipeRow(props: {
   card: InboxCard
-  now: number
-  index: number
-  selected: boolean
-  filter: InboxFilter
-  onSelect: (card: InboxCard) => void
-  onArchive: (card: InboxCard) => void
-  onDismiss: (card: InboxCard) => void
-  onSnooze: (card: InboxCard) => void
-  onApplySuggestion?: (card: InboxCard) => void
+  expanded: boolean
+  expand: () => void
+  archive: () => void
+  snooze: () => void
+  children: JSX.Element
 }) {
   const [dx, setDx] = createSignal(0)
-  const [swiping, setSwiping] = createSignal(false)
+  const action = () => resolveSwipeAction(dx())
+  const archiveLabel = () => props.card.archived ? 'Restore' : 'Archive'
+  let start: Touch | undefined
+  let suppressUntil = 0
 
-  let touch: { x0: number; y0: number; locked: 'h' | 'v' | null } | null = null
-  let suppressClick = false
-
-  const action = (): SwipeAction => resolveSwipeAction(dx(), props.card.archived)
-
-  function onTouchStart(e: TouchEvent) {
-    if (e.touches.length !== 1) return
-    const t = e.touches[0]
-    if (t.clientX < 28) return // preserve edge swipe for sidebar
-    touch = { x0: t.clientX, y0: t.clientY, locked: null }
-  }
-
-  function onTouchMove(e: TouchEvent) {
-    if (!touch || !e.touches.length) return
-    const curX = e.touches[0].clientX - touch.x0
-    const curY = e.touches[0].clientY - touch.y0
-    if (!touch.locked) {
-      if (Math.abs(curY) > 10 && Math.abs(curY) >= Math.abs(curX)) {
-        touch.locked = 'v'
-        return
-      }
-      if (Math.abs(curX) > 12 && Math.abs(curX) > Math.abs(curY) * 1.25) {
-        touch.locked = 'h'
-        setSwiping(true)
-      }
-    }
-    if (touch.locked === 'h') {
-      e.preventDefault()
-      setDx(Math.max(-230, Math.min(230, curX)))
-    }
-  }
-
-  function onTouchEnd() {
-    if (!touch) return
-    const wasH = touch.locked === 'h'
-    const act = action()
-    touch = null
-    setSwiping(false)
+  function begin(e: TouchEvent) {
+    start = e.touches.length === 1 && e.touches[0].clientX > 28 ? e.touches[0] : undefined
     setDx(0)
-    if (!wasH) return
-    suppressClick = true
-    setTimeout(() => { suppressClick = false }, 220)
-    if (act === 'archive') props.onArchive(props.card)
-    else if (act === 'dismiss') props.onDismiss(props.card)
-    else if (act === 'snooze') props.onSnooze(props.card)
+  }
+  function move(e: TouchEvent) {
+    if (!start) return
+    const x = e.touches[0].clientX - start.clientX
+    const y = e.touches[0].clientY - start.clientY
+    if (!dx()) {
+      if (Math.abs(y) > 10 && Math.abs(y) >= Math.abs(x)) { start = undefined; return }
+      if (Math.abs(x) < 12 || Math.abs(x) < 1.25 * Math.abs(y)) return
+    }
+    setDx(Math.max(props.card.archived ? 0 : -116, Math.min(116, x)))
+  }
+  function end(e: TouchEvent) {
+    const gesture = action()
+    if (dx()) suppressUntil = performance.now() + 300
+    start = undefined
+    setDx(0)
+    if (e.type === 'touchcancel') return
+    if (gesture === 'archive') props.archive()
+    if (gesture === 'snooze') props.snooze()
   }
 
-  const ack = () => hasArchiveAck(props.card)
-  const bgTone = () => {
-    const a = action()
-    if (a === 'archive') return 'tone-archive'
-    if (a === 'dismiss') return 'tone-dismiss'
-    if (a === 'snooze') return 'tone-snooze'
-    return dx() > 0 ? 'tone-hint-right' : dx() < 0 ? 'tone-hint-left' : ''
-  }
-
-  const leftCue = () => {
-    const a = action()
-    if (a === 'dismiss') return <><Icon name="close" size={18}/>Dismiss</>
-    return props.card.archived ? <><Icon name="undo" size={18}/>Restore</> : <><Icon name="check" size={18}/>Archive</>
-  }
-
-  return (
-    <div class="imsg-swipe-shell" data-testid="inbox-card" data-card-id={props.card.id}>
-      <Show when={swiping() || dx() !== 0}>
-        <div class={`imsg-swipe-bg ${bgTone()}`}>
-          <span class={`imsg-swipe-cue ${dx() > 0 ? 'show' : ''}`}>{leftCue()}</span>
-          <span class={`imsg-swipe-cue ${dx() < 0 ? 'show' : ''}`}><Icon name="alarm" size={18}/>Snooze</span>
-        </div>
+  return <article class="library-item" data-testid="inbox-card" data-card-id={props.card.id}>
+    <div class="inbox-swipe">
+      <Show when={dx()}>
+        <span class="swipe-hint" aria-hidden="true" classList={{ left: dx() < 0, ready: action() !== 'none' }}>
+          {dx() > 0 ? archiveLabel() : 'Snooze'}
+        </span>
       </Show>
-
-      <div
-        class={`imsg-row ${props.selected ? 'on' : ''} ${swiping() ? 'swiping' : ''}`}
-        style={dx() !== 0 ? { transform: `translateX(${dx()}px)` } : undefined}
-        role="button"
-        tabIndex={0}
-        onClick={() => { if (!suppressClick) props.onSelect(props.card) }}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); props.onSelect(props.card) } }}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={onTouchEnd}
-      >
-        <i class={`imsg-dot ${props.card.unread ? 'unread' : ''}`} aria-hidden="true" />
-        <div class="imsg-av">{cardInitials(props.card)}</div>
-        <div class="imsg-rcopy">
-          <div class="imsg-rtop">
-            <span class="imsg-rname">{props.card.chatTitle || props.card.headline}</span>
-            <time class="imsg-rtime">{ageLabel(props.card.updatedAt)}</time>
-          </div>
-          <div class="imsg-rtxt">
-            {props.card.snoozedUntil && props.filter === 'snoozed'
-              ? `Returns ${snoozeLabel(props.card.snoozedUntil)} · ${previewLine(props.card)}`
-              : tightBubbleText(props.card)}
-          </div>
-          <div class="imsg-rtags">
-            <span class="imsg-tag">{cardBadgeLabel(props.card)}</span>
-            <Show when={props.card.liveActivity?.working}>
-              <span class="imsg-tag working" data-testid="row-working-pill">
-                <i class="imsg-work-dot" aria-hidden="true" />
-                Working · {formatElapsedDuration(props.card.liveActivity?.since, props.now)}
-              </span>
-            </Show>
-            <Show when={(props.card.attachments?.length || 0) > 0}><span class="imsg-tag vis">Visual</span></Show>
-            <Show when={ack()}><span class="imsg-tag ack"><Icon name="check" size={12}/>Archive OK</span></Show>
-          </div>
-          <Show when={!props.card.archived && props.card.suggestion ? props.card.suggestion : null} keyed>{(sug) => (
-            <div class={`imsg-sug-row act-${sug.action}`} onClick={e => e.stopPropagation()}>
-              <span class="imsg-sug-lbl" title={sug.reason}><Icon name="sparkles" size={14}/><span>{plainLabel(sug.label)}</span></span>
-              <Show when={props.onApplySuggestion}>
-                <button
-                  type="button"
-                  class="imsg-sug-do"
-                  data-testid="row-apply-suggestion"
-                  onClick={() => props.onApplySuggestion?.(props.card)}
-                >
-                  {sug.action === 'reply' ? 'Draft' : 'Do it'}
-                </button>
-              </Show>
-            </div>
-          )}</Show>
-        </div>
-        <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
+      <div class="inbox-line" classList={{ swiping: !!dx() }} style={{ transform: dx() ? 'translateX(' + dx() + 'px)' : undefined }}
+        onTouchStart={begin} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}
+        on:click={e => {
+          if (e.detail && performance.now() < suppressUntil) { e.preventDefault(); e.stopPropagation() }
+        }}>
+        {props.children}
+        <Show when={props.card.sessionId && props.card.attachments?.length}>
+          <button aria-label="View attachments" title="View attachments" aria-expanded={props.expanded} onClick={props.expand}>
+            <Paperclip size={18}/>
+          </button>
+        </Show>
+        <div class="inbox-actions">
           <Show when={!props.card.archived}>
-            <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}><Icon name="alarm" size={16}/></button>
+            <button aria-label="Snooze" title="Snooze" onClick={props.snooze}><Clock size={18}/></button>
           </Show>
-          <button
-            type="button"
-            class="imsg-mini-act arch"
-            title={props.card.archived ? 'Restore to Inbox' : 'Archive (e)'}
-            aria-label={props.card.archived ? 'Restore' : 'Archive'}
-            onClick={() => props.onArchive(props.card)}
-          ><Icon name={props.card.archived ? 'undo' : 'check'}/></button>
+          <button aria-label={archiveLabel()} title={archiveLabel()} onClick={props.archive}>
+            <Show when={props.card.archived} fallback={<Archive size={18}/>}><ArchiveRestore size={18}/></Show>
+          </button>
         </div>
       </div>
     </div>
-  )
+    <Show when={props.expanded}><InboxRichCard card={props.card}/></Show>
+  </article>
 }

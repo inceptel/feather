@@ -104,27 +104,23 @@ test('autopilot single generation cancels stale continuation and detects BLOCKED
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('inbox service records turnEnd and sends direct reply into owning chat', async () => {
+test('inbox service records a question in the owning chat and clears it on a successful send', async () => {
   const dir = tmpDir()
   const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
   chatsState.write({ c1: { agent: 'agy', title: 'Boat' } })
   const llm = createLlmClient({ gateways: [] }) // uses clean fallback
-  const delivered = []
   const inbox = createInboxService({
     file: path.join(dir, 'inbox.json'),
     llm,
     chatsState,
-    sendToChat: async (id, text) => { delivered.push({ id, text }); return { ok: true } },
-    createChat: async () => ({ id: 'new-1' }),
   })
 
   const card = await inbox.recordTurnEnd('c1', 'Ready to order the Honda kit?')
   assert.equal(card.kind, 'needs_you')
   assert.equal(inbox.unreadCount(), 1)
 
-  const res = await inbox.reply(card.id, 'Yes order it')
-  assert.equal(res.sessionId, 'c1')
-  assert.deepEqual(delivered, [{ id: 'c1', text: 'Yes order it' }])
+  assert.equal(card.sessionId, 'c1')
+  assert.deepEqual(inbox.clearForSession(card.sessionId).ids, [card.id])
   assert.equal(inbox.unreadCount(), 0)
   fs.rmSync(dir, { recursive: true, force: true })
 })

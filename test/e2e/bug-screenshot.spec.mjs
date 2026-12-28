@@ -141,19 +141,18 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
 
     // Jump to Inbox from toast and confirm screenshot renders on the card
     await page.locator('.bug-toast button', { hasText: 'Inbox' }).click()
-    await page.waitForSelector('.imsg-row', { timeout: 10000 })
-    await page.locator('.imsg-row', { hasText: 'Bug: Header spacing looks off on phone' }).click()
-    await page.waitForSelector('.imsg-rich-img', { timeout: 10000 })
+    const row = page.getByTestId('inbox-card').filter({ hasText: 'Bug: Header spacing looks off on phone' })
+    await row.getByRole('button', {name:'View attachments'}).tap()
+    await row.getByRole('img', { name:'Bug screenshot' }).waitFor()
+    await row.getByRole('link').tap()
+    await page.locator('.composer-input:enabled').waitFor()
+    assert.equal(new URL(page.url()).hash, '#'+createdBugChatId)
 
-    // Direct image paste and a single tap on + both work from an Inbox reply.
-    await pasteImage('.imsg-bar-input')
-    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value.includes('[Attached image:'))
-    await page.locator('.imsg-bar-input').fill('')
+    // The real chat handles both pasted images and file selection after opening from Inbox.
+    await pasteImage('.composer-input')
+    await page.locator('.attach-chip').waitFor()
     await choose('Attach files', [picture, {name:'note.txt', mimeType:'text/plain', buffer:Buffer.from('A note')}])
-    await page.waitForFunction(() => {
-      const value = document.querySelector('.imsg-bar-input')?.value
-      return value?.includes('[Attached image:') && value.includes('[Attached file:')
-    })
+    await page.locator('.attach-chip').nth(2).waitFor()
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
     await page.locator('.composer-input:enabled').waitFor()
     await choose('Attach files', [picture])

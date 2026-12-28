@@ -15,7 +15,7 @@ import {
 } from '../frontend/src/lib/delivery.ts'
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
-import { ageLabel, computeSnoozeUntil, countStaleActive, filterInboxCards, previewLine, resolveSwipeAction, snoozeLabel, SOMEDAY_MS } from '../frontend/src/lib/inboxTriage.ts'
+import { computeSnoozeUntil, filterInboxCards, previewLine, resolveSwipeAction, snoozeLabel, SOMEDAY_MS } from '../frontend/src/lib/inboxTriage.ts'
 import { createChatSnapshotCache } from '../frontend/src/lib/chatCache.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
@@ -290,7 +290,7 @@ test('pageTitle uses the open chat title and falls back to the app name', () => 
   assert.equal(pageTitle(undefined), DEFAULT_PAGE_TITLE)
 })
 
-test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews', () => {
+test('inboxTriage filters active, snoozed and archived cards, snooze presets, swipes and clean previews', () => {
   const now = new Date('2026-12-05T14:00:00Z').getTime()
   const cards = [
     { id: '1', kind: 'needs_you' as const, source: 'email' as const, sessionId: null, chatTitle: 'Juliette', headline: 'Zelle $300', summary: '**Juliette** — requested $300', question: 'Confirm & pay', unread: true, archived: false, snoozedUntil: null, updatedAt: now - 3600_000 },
@@ -298,16 +298,11 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
     { id: '3', kind: 'needs_you' as const, source: 'chat' as const, sessionId: 's2', chatTitle: 'Pool', headline: 'Confirm pad', summary: 'Pick pad', question: null, unread: false, archived: false, snoozedUntil: now + 3600_000, updatedAt: now - 1000 },
     { id: '4', kind: 'needs_you' as const, source: 'email' as const, sessionId: null, chatTitle: 'Done', headline: 'Old bill', summary: 'Paid', question: null, unread: false, archived: true, snoozedUntil: null, updatedAt: now - 200 * 3600_000 },
   ]
-  assert.deepEqual(filterInboxCards(cards, 'action', now).map(c => c.id), ['1'])
-  assert.deepEqual(filterInboxCards(cards, 'updates', now).map(c => c.id), ['2'])
-  assert.deepEqual(filterInboxCards(cards, 'email', now).map(c => c.id), ['1'])
-  assert.deepEqual(filterInboxCards(cards, 'chat', now).map(c => c.id), ['2'])
+  assert.deepEqual(filterInboxCards(cards, 'inbox', now).map(c => c.id), ['1', '2'])
   assert.deepEqual(filterInboxCards(cards, 'snoozed', now).map(c => c.id), ['3'])
-  assert.deepEqual(filterInboxCards(cards, 'done', now).map(c => c.id), ['4'])
-  assert.equal(countStaleActive(cards, 72, now), 1)
+  assert.deepEqual(filterInboxCards(cards, 'archive', now).map(c => c.id), ['4'])
   assert.equal(previewLine(cards[0]), 'Confirm & pay')
   assert.equal(previewLine(cards[1]), 'All 5 renders finished')
-  assert.equal(ageLabel(now - 3600_000, now), '1h')
   assert.equal(computeSnoozeUntil('4h', now), now + 4 * 3600_000)
   assert.ok(computeSnoozeUntil('evening', now) > now)
   assert.ok(computeSnoozeUntil('weekend', now) > now)
@@ -316,7 +311,7 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
   assert.equal(snoozeLabel(SOMEDAY_MS, now), 'Someday')
   assert.equal(resolveSwipeAction(30), 'none')
   assert.equal(resolveSwipeAction(90), 'archive')
-  assert.equal(resolveSwipeAction(190), 'dismiss')
+  assert.equal(resolveSwipeAction(190), 'archive')
   assert.equal(resolveSwipeAction(-90), 'snooze')
   assert.equal(resolveSwipeAction(-190), 'snooze')
   assert.ok(computeSnoozeUntil('tomorrow', now) > now)
