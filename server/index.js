@@ -16,12 +16,8 @@ import { createStreamHub } from './core/stream.js'
 import { createLinksService } from './core/links.js'
 import { createAutopilot, lastAssistantText } from './core/autopilot.js'
 import { createSidecarStack } from './core/sidecar-setup.js'
-import { createInboxService } from './core/inbox.js'
-import { createInboxActions } from './core/inbox-actions.js'
-import { createAutoSwipeService } from './core/inbox-autoswipe.js'
-import { createInboxVoiceService } from './core/inbox-voice.js'
-import { createInboxVoiceProviders } from './core/inbox-voice-providers.js'
-import { createInboxCopilotService } from './core/inbox-copilot.js'
+import { createInboxStack } from './core/inbox-setup.js'
+import { installPhoneAlertRoutes } from './core/phone-alerts.js'
 import { createWikiService } from './core/wiki.js'
 import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
@@ -35,7 +31,7 @@ import { installStaticRoutes } from './routes-static.js'
 import { startVoiceProcess } from './core/voice-process.js'
 import { createPersonalServices } from './core/personal.js'
 
-export function createFeatherServer(env = process.env) {
+export function createFeatherServer(env = process.env, { webPush } = {}) {
   const config = loadConfig(env)
   fs.mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
   if (!config.readOnly) {
@@ -139,32 +135,9 @@ export function createFeatherServer(env = process.env) {
     },
   })
 
-  let autoSwipe
-  inbox = createInboxService({
-    file: config.files.inbox,
-    llm,
-    chatsState,
-    sendToChat: (id, text) => chats.sendToChat(id, text),
-    createChat: (opts) => chats.createChat(opts),
-    onUpdate: (ev) => streamHub.broadcastGlobal('inbox_updated', ev),
-    onIncomingCard: (card) => autoSwipe ? autoSwipe.applyOnIncoming(card) : card,
-  })
-  autoSwipe = createAutoSwipeService({
-    file: path.join(config.stateDir, 'inbox-autoswipe.json'),
-    brief,
-    inbox,
-  })
-  const inboxActions = createInboxActions({
-    inbox, chats, chatsState, llm, ompSessionsDir: config.harness.ompSessionsDir,
-  })
-  const inboxVoiceProviders = createInboxVoiceProviders({ home: config.home, env })
-  const inboxVoice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm, providers: inboxVoiceProviders })
-  const inboxCopilot = createInboxCopilotService({
-    inbox,
-    stateDir: config.stateDir,
-    scriptPath: path.join(config.appDir, 'bin/feather-inbox-copilot.mjs'),
-    port: config.port,
-  })
+  const inboxStack = createInboxStack({ config, llm, chats, chatsState, brief, streamHub, env, webPush })
+  inbox = inboxStack.inbox
+  const { phoneAlerts } = inboxStack
 
   ;({ sidecar, deliveries: sidecarDeliveries } = createSidecarStack({ config, chats, isTmuxActive: tmuxIsActive }))
 
@@ -183,7 +156,7 @@ export function createFeatherServer(env = process.env) {
     },
     onKillSession: (id) => killTmux(id),
     onWrapUpNudge: (run) => {
-      if (run.sessionId) void chats.sendToChat(run.sessionId, 'Wrapping up soon (75% of timeout reached) — please record verified progress and finish cleanly.').catch(() => {})
+      if (run.sessionId) void chats.sendToChat(run.sessionId, 'Wrapping up soon (75% of timeout reached) — please record verified progress and finish cleanly.', { automatic: true }).catch(() => {})
     },
     isSessionIdle: (id) => !tmuxIsActive(id),
     onRunFinished: (record) => {
@@ -334,8 +307,9 @@ export function createFeatherServer(env = process.env) {
     return links.agentAction(req.params.id, req.body || {})
   }))
 
+  installPhoneAlertRoutes(app, { config, wrap, phoneAlerts })
   installWorkspaceRoutes(app, {
-    wrap, config, inbox, inboxActions, autoSwipe, inboxVoice, inboxVoiceProviders, inboxCopilot, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
   })
 
   installFileRoutes(app, { config })
@@ -358,6 +332,7 @@ export function createFeatherServer(env = process.env) {
     try { autopilot.recoverOnBoot(id => lastAssistantText(chats.getMessages(id, 10, 0).messages)) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
     try { chats.initStandbyPool() } catch (e) { console.warn('[boot] standby pool failed:', e.message) }
     sidecarDeliveries.start()
+    phoneAlerts.start()
     if (config.voiceEnabled && !config.readOnly) {
       try {
         voiceProc = startVoiceProcess({
@@ -393,6 +368,7 @@ export function createFeatherServer(env = process.env) {
 
   function close() {
     typing.close()
+    phoneAlerts.close()
     if (searchDebounce) clearTimeout(searchDebounce)
     for (const t of timers) { clearTimeout(t); clearInterval(t) }
     try { voiceProc?.stop() } catch {}
@@ -408,7 +384,7 @@ export function createFeatherServer(env = process.env) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief, intake } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief, intake } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

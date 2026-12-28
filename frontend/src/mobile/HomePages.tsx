@@ -1,7 +1,8 @@
 import { createSignal, Show, onCleanup, onMount } from 'solid-js'
-import { Archive, ArrowUpRight, CalendarClock, ChartNoAxesColumn, ChevronRight, CircleCheck, Download, FolderOpen,
+import { Archive, ArrowUpRight, Bell, CalendarClock, ChartNoAxesColumn, ChevronRight, CircleCheck, Download, FolderOpen,
   LibraryBig, Monitor, Newspaper, RefreshCw, Share, SquareTerminal, Type } from 'lucide-solid'
 import { desktopUrl } from '../lib/navigation'
+import { PhoneAlerts } from '../components/PhoneAlerts'
 import { FontPicker } from '../components/FontPicker'
 import { fontName } from '../lib/fonts'
 import { FeatherMark } from '../components/FeatherMark'
@@ -38,6 +39,7 @@ export function More(props: {
 }) {
   const i = props.install
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const [alerts, setAlerts] = createSignal(false)
   const [fonts, setFonts] = createSignal(false)
   const fontLine = () => <button class="menu-line" onClick={() => setFonts(true)}><Type/><span>Font</span><small>{fontName()}</small><ChevronRight size={17}/></button>
   return <section class="scroll more">
@@ -59,6 +61,7 @@ export function More(props: {
     <h2 class="section-label">Look</h2>
     {fontLine()}
     <h2 class="section-label">Account</h2>
+    <button class="menu-line" onClick={() => setAlerts(true)}><Bell/><span>Phone alerts</span><ChevronRight size={17}/></button>
     <button class="menu-line" onClick={props.usage}><ChartNoAxesColumn/><span>Usage and limits</span><ChevronRight size={17}/></button>
     <h2 class="section-label">Library</h2>
     <button class="menu-line" onClick={props.archive}><Archive/><span>Archived chats</span><ChevronRight size={17}/></button>
@@ -70,6 +73,7 @@ export function More(props: {
     <a class="menu-line" href={desktopUrl('shell')}><SquareTerminal/><span>Terminal</span><ArrowUpRight size={16}/></a>
     <a class="menu-line" href={desktopUrl()}><Monitor/><span>All tools</span><ArrowUpRight size={16}/></a>
     <p class="caption">Chat history and pins are shared. Your open tabs and drafts stay in this browser or installed app. You need a connection to load chats and send messages.</p>
+    <Show when={alerts()}><Sheet title="Phone alerts" dismiss={() => setAlerts(false)}><PhoneAlerts/></Sheet></Show>
     <Show when={fonts()}><Sheet title="Font" class="font-sheet" dismiss={() => setFonts(false)}><FontPicker/></Sheet></Show>
   </section>
 }

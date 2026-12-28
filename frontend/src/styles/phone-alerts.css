@@ -1,0 +1,16 @@
+.phone-alerts { display:grid; gap:14px; font-size:15px; line-height:1.45; color:var(--text); }
+.phone-alerts p { margin:0; color:var(--text-secondary); }
+.phone-alerts .alert-privacy { font-size:14px; color:var(--text-muted); }
+.phone-alerts .alert-help { padding:14px; background:var(--bg-elevated); border-radius:14px; color:var(--text); }
+.phone-alerts .alert-problem { color:var(--danger); }
+.phone-alerts button,.phone-alerts .alerts-on,.phone-alerts .alert-device { display:flex; align-items:center; gap:9px; }
+.phone-alerts .alerts-on { color:var(--accent); font-weight:600; }
+.phone-alerts .alert-actions { display:grid; grid-template-columns:1.35fr 1fr; gap:10px; }
+.phone-alerts button { justify-content:center; min-height:46px; border:0; border-radius:12px; background:var(--bg-hover); padding:0 12px; font:inherit; font-weight:600; color:var(--text); cursor:pointer; }
+.phone-alerts button:disabled { opacity:.55; cursor:default; }
+.phone-alerts button.alert-primary { background:var(--accent); color:var(--bg-base); }
+.phone-alerts h3 { margin:5px 0 8px; font-size:16px; }
+.phone-alerts .alert-device { min-height:60px; padding-block:6px; border-top:1px solid var(--border); }
+.phone-alerts .alert-device > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.phone-alerts .alert-device small { display:block; font-size:13px; color:var(--text-muted); }
+.phone-alerts .alert-device button { color:var(--danger); background:transparent; font-size:14px; }

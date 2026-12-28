@@ -30,7 +30,7 @@ export function createChatSender({
   // beforeSend runs under the lock, right before the paste. If it resolves to
   // false, nothing is pasted. A caller uses it to make a last check without
   // taking the lock a second time.
-  async function sendToChat(id, text, { messageId = null, maySend = null, resume = true, scheduled = false, recheckReady = false, beforeSend = null } = {}) {
+  async function sendToChat(id, text, { messageId = null, maySend = null, resume = true, scheduled = false, automatic = false, recheckReady = false, beforeSend = null } = {}) {
     const clean = String(text ?? '')
     if (!clean.trim()) throw httpError(400, 'message text is required')
     return sendLock(id, async () => {
@@ -85,7 +85,11 @@ export function createChatSender({
           return { ...all, [id]: perChat }
         })
       }
-      chatsState.update(meta => meta[id] ? ({ ...meta, [id]: { ...meta[id], updatedAt: response.sentAt } }) : meta)
+      // A schedule can write into an otherwise ordinary conversation.
+      // Remember the source so a later manual message restores eligibility.
+      chatsState.update(meta => meta[id] ? {
+        ...meta, [id]: { ...meta[id], updatedAt: response.sentAt, lastInputAutomated: scheduled || automatic || undefined },
+      } : meta)
       return response
     })
   }

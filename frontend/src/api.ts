@@ -1,3 +1,4 @@
+import { req, post } from './lib/request'
 import { apiUrl } from './lib/path'
 import { MediaHttpError, retryMediaOperation } from './lib/mediaRetry'
 
@@ -288,24 +289,6 @@ export interface PinMeta {
   openPage?: boolean
   at: number
 }
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), init)
-  if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
-    throw new Error('Sign in to Feather again. Your message has not been confirmed.')
-  }
-  const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-  if (data === null && res.status !== 204) throw new Error('Invalid response from Feather')
-  return data as T
-}
-
-const post = <T>(path: string, body?: any, headers?: Record<string, string>, signal?: AbortSignal) =>
-  req<T>(path, {
-    method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', ...(headers || {}) },
-    body: body === undefined ? '{}' : JSON.stringify(body),
-  })
 
 export const fetchHealth = () => req<{ status: string; version: string; uptime: number; capabilities?: Record<string, boolean> }>('/api/health')
 export const fetchAgents = () => req<{ agents: AgentInfo[]; defaultAgent: string }>('/api/agents')

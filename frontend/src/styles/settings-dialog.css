@@ -1,0 +1,6 @@
+dialog.settings-dialog { padding:0; color:var(--text); margin:auto; overflow:auto; max-height:88dvh; }
+dialog.settings-dialog:not([open]) { display:none; }
+.settings-dialog::backdrop { background:color-mix(in srgb, var(--bg-base) 70%, transparent); }
+.settings-dialog > div { padding:0 20px 20px; }
+.settings-dialog > div > header { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; font-size:18px; }
+.settings-dialog > div > header button { margin-right:-8px; width:44px; height:44px; }
