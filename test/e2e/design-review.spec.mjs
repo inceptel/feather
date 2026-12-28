@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {setup} from './mobileFixture.mjs'
 
 test('font listing needs a separate click, and a denied request leaves the local picker usable',async t=>{
-  const {page,open,a,button}=await setup(t,'chromium',true,'block',0,false)
+  const {page,open,a,button}=await setup(t,'chromium',true,'block')
   const shared=[]
   page.on('request',req=>{
     if ((req.url()+' '+(req.postData()||'')).includes('DemoPrivateFamily'))shared.push(req.method())
@@ -46,7 +46,7 @@ test('font listing needs a separate click, and a denied request leaves the local
 
 for(const [engine,desktop] of [['webkit',false],['chromium',true]]) {
   test(engine+' · keep the full standalone agent name in the header and menu',async t=>{
-    const {page,open,a,button}=await setup(t,engine,desktop,'block',0,false)
+    const {page,open,a,button}=await setup(t,engine,desktop,'block')
     const agents=[{id:'agy',label:'Gemini Neon agy 1.2.3',available:true,color:'gold'}]
     await page.route('**/api/agents',route=>route.fulfill({json:{agents,defaultAgent:'agy'}}))
     await page.route(/\/api\/sessions\?/,route=>route.fulfill({json:{sessions:[{
@@ -58,8 +58,8 @@ for(const [engine,desktop] of [['webkit',false],['chromium',true]]) {
     if(desktop){
       await page.locator('.chat-row .badge-agy').filter({hasText:'Gemini Neon'}).first().waitFor()
       const title=await page.locator('.topbar-title').boundingBox()
-      const quick=await page.locator('.topbar .quick-bar').boundingBox()
-      assert.ok(title.width>0 && title.x+title.width<quick.x, 'chat title must leave space for Quick send')
+      const actions=await page.locator('.topbar-actions').boundingBox()
+      assert.ok(title.width>0 && title.x+title.width<=actions.x, 'chat title must leave space for the actions')
       const trigger=page.locator('.new-btn')
       await trigger.click()
       const item=page.getByRole('menuitem',{name:/Gemini Neon/})

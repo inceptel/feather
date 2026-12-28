@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { setup } from './mobileFixture.mjs'
 
 for (const desktop of [false,true]) test('Inbox list clock advances without another request · '+(desktop?'desktop':'phone'), async t => {
-  const {page,open}=await setup(t,'chromium',desktop,'allow',0,desktop) // where Today is served, a phone shows that instead
+  const {page,open}=await setup(t,'chromium',desktop)
   let loads=0
   const started=Date.now()-62000
   await page.route(/\/api\/inbox(\?.*)?$/,r=>{

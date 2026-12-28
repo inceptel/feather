@@ -104,7 +104,6 @@ for (const engine of ['webkit','chromium']) {
     await page.locator('.chat-column').waitFor()
     assert.ok(page.url().endsWith('#'+a.id))
     await touch('Chat actions')
-    await touch('More options')
     const link=page.getByRole('link',{name:'Open in new tab'})
     assert.equal(await link.getAttribute('href'),'#'+a.id)
     assert.equal(await link.getAttribute('target'),'_blank')

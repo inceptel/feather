@@ -141,7 +141,7 @@ for (const engine of ['chromium', 'webkit']) {
 
 for(const engine of ['chromium','webkit']) {
   test(engine+' phone · a reload during voice delivery keeps the exact files, quote and pending likes',async t=>{
-    const {open,page,a,button,touch}=await setup(t,engine,false,'block',0,false)
+    const {open,page,a,button,touch}=await setup(t,engine,false,'block')
     a.say(original)
     a.say(other)
     await mockRecorder(page)

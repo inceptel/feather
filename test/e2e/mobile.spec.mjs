@@ -87,7 +87,8 @@ for (const engine of ['webkit','chromium']) {
     await touch('Close menu')
     await touch('More')
     await page.locator('.install-card').waitFor()
-    assert.equal(await page.getByRole('link',{name:'Earlier chat history'}).getAttribute('href'),'/legacy/')
+    assert.equal(await page.getByRole('link',{name:'Earlier chat history'}).count(),0)
+    assert.equal(await page.getByRole('link',{name:'Wiki'}).getAttribute('href'),'?layout=desktop#wiki')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false)
   })
 }
@@ -114,12 +115,12 @@ test('Sign-in redirect during a send leaves the draft ready to retry', async t =
   assert.deepEqual(attempts,[attempts[0],attempts[0]])
 })
 
-test('An earlier pending upload is reattached on the main address without sending anything',async t => {
+test('A pending upload is reattached at the same mount without sending anything',async t => {
   const {page,open,a} = await setup(t,'chromium')
   await open()
   await page.locator('.library-item').first().waitFor()
   await page.evaluate(id => new Promise((resolve,reject) => {
-    const req = indexedDB.open('feather-media-outbox:%2Fv3',1)
+    const req = indexedDB.open('feather-media-outbox',1)
     req.onupgradeneeded = () => req.result.createObjectStore('items',{keyPath:'id'}).createIndex('scope',['boxId','sessionId'])
     req.onerror = () => reject(req.error)
     req.onsuccess = () => {
@@ -134,18 +135,19 @@ test('An earlier pending upload is reattached on the main address without sendin
   await page.getByText('saved draft.md',{exact:true}).waitFor()
 })
 
-test('Desktop resolves a pre-upgrade bookmark to the canonical conversation or earlier site',async t => {
+test('Desktop resolves an alias to the canonical conversation and keeps unknown bookmarks on this site',async t => {
   const {page,a,open} = await setup(t,'chromium',true)
   await open(a.externalId)
   await page.locator('.app-shell .msg-assistant').waitFor()
   assert.equal(new URL(page.url()).hash,'#'+a.id)
   await page.waitForFunction(() => document.title === 'Story plan for autumn')
   const old = randomUUID()
-  await page.route('**/legacy/api/sessions?*',r => r.fulfill({json:{sessions:[{id:old}]}}))
-  await page.route('**/legacy/',r => r.fulfill({contentType:'text/html',body:'<p>Earlier transcript</p>'}))
+  const otherSites = []
+  page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/legacy/')) otherSites.push(req.method()) })
   await page.goto(new URL('/?from=bookmark#'+old,page.url()).href,{waitUntil:'domcontentloaded'})
-  await page.getByText('Earlier transcript').waitFor()
-  assert.ok(page.url().endsWith('/legacy/#'+old))
+  await page.locator('.app-shell').waitFor()
+  assert.equal(new URL(page.url()).hash,'#'+old)
+  assert.deepEqual(otherSites,[])
 })
 
 test('An old confirmation cannot erase a second draft written after leaving the conversation',async t => {

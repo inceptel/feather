@@ -33,7 +33,7 @@ function makePdf(count) {
   return pdf+'trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n'
 }
 
-export async function setup(t, engine, desktop = false, serviceWorkers = 'allow', expectedPopups = 0, earlier = true) {
+export async function setup(t, engine, desktop = false, serviceWorkers = 'allow', expectedPopups = 0) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-'))
   const dir = path.join(root,'.codex','sessions')
   const state = path.join(root,'state')
@@ -64,18 +64,6 @@ export async function setup(t, engine, desktop = false, serviceWorkers = 'allow'
   fs.writeFileSync(path.join(root,'book.pdf'),makePdf(7))
 
   const instance = createFeatherServer({ HOME: root, FEATHER_STATE_DIR: state, FEATHER_READ_ONLY:'1', FEATHER_LLM_GATEWAYS:'[]' })
-  // Apply the same header to navigation and service worker fetches.
-  // Today is a separate page behind the same address, so a stand-in answers here.
-  const [answer] = instance.server.listeners('request')
-  instance.server.removeAllListeners('request')
-  instance.server.on('request', (req, res) => {
-    if (!req.url.startsWith('/today/')) return answer(req, res)
-    res.setHeader('content-type', 'text/html')
-    res.end('<h1>Today</h1><p id="part"></p><script>const show=()=>{part.textContent=location.hash};onhashchange=show;show();parent.postMessage({waiting:2},location.origin)</script>')
-  })
-  instance.server.prependListener('request', req => {
-    if (earlier && req.url.split('?')[0] === '/') req.headers['x-feather-previous-mount'] = '/v3'
-  })
   await new Promise(resolve => instance.server.listen(0,'127.0.0.1',resolve))
   const base = 'http://127.0.0.1:'+instance.server.address().port
   const browser = await playwright()[engine].launch()

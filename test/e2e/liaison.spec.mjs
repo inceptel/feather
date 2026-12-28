@@ -1,17 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setup} from './mobileFixture.mjs'
-import {preference,readNote} from '../../frontend/src/replies/format.ts'
+import {helperPreferenceText,preference,readNote} from '../../frontend/src/replies/format.ts'
 
-const ask='Where is the Half Day video?'
 const message='Please look for the file and verify the edit.'
 
-async function arrange(t,engine,desktop=false,personal=true) {
-  const ui=await setup(t,engine,desktop,'block',0,personal)
+async function arrange(t,engine,desktop=false) {
+  const ui=await setup(t,engine,desktop,'block')
   const {a,b,page,root}=ui
   const prefs=[],sent=[]
   const rows=[a,b].map((s,i)=>({
-    id:s.id,title:i?'Other project':'Microcomedies and Half Day',cwd:root,agent:'codex',
+    id:s.id,title:i?'Other project':'Trail video',cwd:root,agent:'codex',
     updatedAt:new Date().toISOString(),isActive:true,hasTmux:true,hasFrontPage:false,autopilot:null
   }))
   a.say('I can check the clip for you.')
@@ -36,11 +35,18 @@ async function arrange(t,engine,desktop=false,personal=true) {
 }
 
 for(const [engine,desktop] of [['webkit',false],['chromium',true]]){
-  test(engine+' gives running direct conversations the preference once, keeping the visible question separate',async t=>{
+  test(engine+' keeps a per-chat helper setting across reloads, separate from the visible question',async t=>{
     const {open,page,button,a,prefs,sent}=await arrange(t,engine,desktop)
     await open(a.id)
     const input=page.locator('.composer-input')
     const bubble=page.locator('.msg-assistant').last()
+    await bubble.waitFor()
+    await button('Chat actions').click()
+    await button('Chat helpers').click()
+    const jobs=page.getByRole('checkbox',{name:/Longer jobs/})
+    assert.equal(await jobs.isChecked(),false)
+    await jobs.check()
+    await button('Done').click()
     await bubble.locator('.msg-reply').click()
     await input.fill(message)
     assert.equal(sent.length,0)
@@ -48,25 +54,26 @@ for(const [engine,desktop] of [['webkit',false],['chromium',true]]){
     await page.locator('.chat-preference').first().waitFor()
     await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
     assert.equal(sent.length,1)
-    assert.ok(sent[0].text.includes(preference))
+    assert.ok(sent[0].text.endsWith(helperPreferenceText))
     const {text,note}=readNote(sent[0].text)
     assert.equal(text,message)
-    assert.ok(note.liaison && note.replyTo.text==='I can check the clip for you.')
+    assert.ok(note.liaison==='helper' && note.replyTo.text==='I can check the clip for you.')
     const details=page.locator('.msg-user .chat-preference').first()
     await details.locator('summary').click()
-    assert.equal(await details.locator('p').innerText(),preference)
+    assert.equal(await details.locator('p').innerText(),helperPreferenceText)
     await page.reload({waitUntil:'domcontentloaded'})
     await page.locator('.chat-preference').first().waitFor()
     await input.fill('Any update?')
     await button('Send').click()
     await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
-    assert.equal(sent[1].text,'Any update?')
-    assert.deepEqual(prefs,['GET','GET'])
+    assert.equal(sent.length,2)
+    assert.deepEqual(readNote(sent[1].text),{text:'Any update?',note:{liaison:'helper'}})
+    assert.deepEqual(prefs,[])
   })
 }
-for(const what of ['autopilot','other-site','automation','resuming']){
+for(const what of ['autopilot','default','automation','resuming']){
   test(what+' receives just the question',async t=>{
-    const {open,a,page,rows,prefs,sent}=await arrange(t,'chromium',false,what!=='other-site')
+    const {open,a,page,rows,prefs,sent}=await arrange(t,'chromium')
     if(what==='automation')rows[0].automated=true
     if(what==='autopilot')rows[0].autopilot={enabled:true}
     if(what==='resuming')rows[0].isActive=rows[0].hasTmux=false
@@ -78,20 +85,19 @@ for(const what of ['autopilot','other-site','automation','resuming']){
     await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
     assert.equal(sent.length,1)
     assert.equal(sent[0].text,message)
-    if(what==='other-site')assert.deepEqual(prefs,[])
+    assert.deepEqual(prefs,[])
   })
 }
-test('Ask uses the same direct chat preference and a single delivery, including from the home screen',async t=>{
-  const {open,a,page,sent,touch,button}=await arrange(t,'webkit')
+test('A direct question from the chat list reaches the selected conversation once',async t=>{
+  const {open,a,page,sent,touch}=await arrange(t,'webkit')
   await open()
-  await touch('Ask')
-  const box=page.getByRole('textbox',{name:'Your request'})
-  await box.fill(ask)
-  await button('Send to Microcomedies and Half Day').waitFor()
+  assert.equal(await page.getByRole('button',{name:'Ask',exact:true}).count(),0)
+  await page.getByText('Trail video',{exact:true}).tap()
+  await page.locator('.composer-input:enabled').fill('Where is the video?')
   assert.equal(sent.length,0)
-  await box.press('Enter')
-  await page.locator('.chat-preference').first().waitFor()
+  await touch('Send')
+  await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
   assert.equal(sent.length,1)
   assert.equal(sent[0].id,a.id)
-  assert.deepEqual(readNote(sent[0].text),{text:ask,note:{liaison:true}})
+  assert.equal(sent[0].text,'Where is the video?')
 })
