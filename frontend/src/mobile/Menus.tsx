@@ -1,7 +1,7 @@
 import { createSignal, For, onMount, Show } from 'solid-js'
 import { ChevronRight, FolderOpen, LoaderCircle, PanelsTopLeft, Search, SquareTerminal, X } from 'lucide-solid'
 import { ChatActions } from '../components/ChatOverflow'
-import { createChat, deleteChat, fetchAgents, interruptChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
+import { CHAT_START_ERROR, createChat, deleteChat, fetchAgents, interruptChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
 import { apiUrl } from '../lib/path'
 import { AgentIcon } from '../components/AgentIcon'
 import { rememberAgentNames, splitAgentLabel } from '../lib/agentLabel'
@@ -56,7 +56,7 @@ export function NewChat(props: Shared) {
       props.directory.schedule()
     } catch (e) {
       console.warn('[new chat] failed', e)
-      setError('Couldn’t start a chat. Tap the agent to retry.')
+      setError(CHAT_START_ERROR)
     } finally { setWorking('') }
   }
   return <Sheet title="New chat" dismiss={props.dismiss} hold={!!working()}>
@@ -98,7 +98,7 @@ export function ChatMenu(props: Shared & {
     props.desk.go({ home: 'chats' })
     directory.reload()
   }
-  async function run(task: () => Promise<unknown>, message: string) {
+  async function run(task: () => Promise<unknown>, message: string, failure = 'Couldn’t complete that action. Try again.') {
     if (hold()) return
     setHold(true); setError('')
     try {
@@ -107,7 +107,7 @@ export function ChatMenu(props: Shared & {
       if (message) props.notify(message)
     } catch (e) {
       console.warn('[menu] failed', e)
-      setError('Couldn’t complete that action. Try again.')
+      setError(failure)
     } finally { setHold(false) }
   }
   const link = () => navigator.clipboard.writeText(location.origin + apiUrl('/') + '#' + id)
@@ -144,7 +144,7 @@ export function ChatMenu(props: Shared & {
     <Show when={!editing()} fallback={<NameAndIcon {...props}/>}>
       <Sheet title={titleFor(session())} class="chat-menu" dismiss={props.dismiss} hold={hold()}>
         <Show when={error()}><p role="alert" class="rose">{error()}</p></Show>
-        <button class="menu-line" disabled={hold()} onClick={() => void run(terminal, '')}><SquareTerminal/>Terminal</button>
+        <button class="menu-line" disabled={hold()} onClick={() => void run(terminal, '', CHAT_START_ERROR)}><SquareTerminal/>Terminal</button>
         <button class="menu-line" onClick={() => choose(() => props.desk.chat(id, 'files'))}><FolderOpen/>Files</button>
         <Show when={files().length}>
           <h3 class="section-label">Open files</h3>

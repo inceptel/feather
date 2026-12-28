@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, type JSX } from 'solid-js'
 import { COLLAPSED_SECTIONS_KEY, readStringSetPref, toggleInSet, writeStringSetPref } from '../lib/sidebarPrefs'
 import { glide } from '../lib/glide'
 import { isPhoneDevice } from '../lib/navigation'
-import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
+import { CHAT_START_ERROR, type AgentInfo, type PinMeta, type QuickLink, type SessionItem } from '../api'
 import { FeatherMark } from './FeatherMark'
 import { Fold } from './Fold'
 import { Count, Icon } from './Icon'
@@ -152,7 +152,7 @@ export function Sidebar(props: {
             <a class="btn" href={phoneUrl()}><Icon name="phone"/>Phone layout</a>
           </Show>
           <Show when={props.startFailed}>
-            <span role="alert">Couldn’t open the chat. Pick the same agent to retry.</span>
+            <span role="alert">{CHAT_START_ERROR}</span>
           </Show>
           <SidebarNav route={props.route} unread={props.inboxUnread} go={go}/>
 

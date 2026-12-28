@@ -2,7 +2,7 @@ import { createReplies, Replies } from '../replies/desk'
 import { LiveThread } from '../live/LiveThread'
 import { createEffect, createMemo, createSignal, ErrorBoundary, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack } from 'solid-js'
 import { ChevronLeft, Ellipsis, SquareTerminal } from 'lucide-solid'
-import { resumeChat, type SessionItem } from '../api'
+import { CHAT_START_ERROR, resumeChat, type SessionItem } from '../api'
 import { Composer } from '../components/Composer'
 import { MessageView } from '../components/MessageView'
 import { ModelLabel } from '../components/ModelLabel'
@@ -34,7 +34,7 @@ function Console(props: { id: string; session?: SessionItem; directory: Director
       await props.directory.refresh()
     } catch (e) {
       console.warn('[terminal] could not resume',e)
-      setError('Couldn’t resume this terminal.')
+      setError(CHAT_START_ERROR)
     } finally { setBusy(false) }
   }
   return <Suspense fallback={<p class="caption">Loading terminal…</p>}>

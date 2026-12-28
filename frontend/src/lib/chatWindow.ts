@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { createChat } from '../api'
+import { CHAT_START_ERROR, createChat } from '../api'
 import { readDraft, writeDraft } from './drafts'
 import { desktopUrl, sessionPattern } from './navigation'
 import { createTypeAhead, isEditableFocused } from './typeAhead'
@@ -106,7 +106,7 @@ export async function beginWindow(root: HTMLElement) {
       }
     } catch (error) {
       console.warn('[new chat] unable to start chat', error)
-      status.textContent = 'Couldn’t open this chat. Your draft is still here.'
+      status.textContent = CHAT_START_ERROR
       retry.hidden = false
       await new Promise<void>(resolve => { retry.onclick = () => resolve() })
     }

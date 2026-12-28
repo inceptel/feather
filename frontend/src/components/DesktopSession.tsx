@@ -1,6 +1,6 @@
 import { createReplies, Replies } from '../replies/desk'
-import { lazy, Show, Suspense } from 'solid-js'
-import { resumeChat, type AgentInfo, type SessionItem } from '../api'
+import { createSignal, lazy, Show, Suspense } from 'solid-js'
+import { CHAT_START_ERROR, resumeChat, type AgentInfo, type SessionItem } from '../api'
 import type { createChatSession } from '../lib/useChatSession'
 import { LiveThread } from '../live/LiveThread'
 import { Composer, type ComposerApi } from './Composer'
@@ -30,6 +30,18 @@ export function DesktopSession(props: {
 }) {
   const replies = createReplies(() => props.sessionId)
   const { chat, navigate, refreshSessions, askConfirm, setPreview } = props
+  const [failed, setFailed] = createSignal<string>()
+  async function resume() {
+    const id = props.sessionId
+    setFailed(undefined)
+    try {
+      await resumeChat(id)
+      await refreshSessions()
+    } catch (e) {
+      console.warn('[terminal] could not resume', e)
+      setFailed(id)
+    }
+  }
   return <>
     <Show when={props.tab === 'chat'}>
       <Replies.Provider value={replies}><LiveThread sessionId={props.sessionId} active={props.active}>
@@ -73,7 +85,8 @@ export function DesktopSession(props: {
         <Show when={props.session?.hasTmux || props.session?.isActive} fallback={
           <div class="scroll-body"><div class="page-wrap"><div class="card">
             <div>Session tmux pane is dormant.</div>
-            <div><button class="btn btn-primary" onClick={async () => { await resumeChat(props.sessionId); await refreshSessions() }}>Resume session</button></div>
+            <Show when={failed() === props.sessionId}><p role="alert">{CHAT_START_ERROR}</p></Show>
+            <div><button class="btn btn-primary" onClick={resume}>Resume session</button></div>
           </div></div></div>
         }>
           <Terminal sessionId={props.sessionId} agent={props.session?.agent} onDisconnected={() => void refreshSessions()} />
