@@ -39,7 +39,7 @@ export function MarkdownPreview(props: { text: string }) {
   const table = createTableView()
   let root!: HTMLDivElement
   createEffect(() => {
-    props.text
+    if (renderMarkdown(props.text) === undefined) return
     queueMicrotask(() => enhanceMarkdownDom(root, table.expand))
   })
   return <>

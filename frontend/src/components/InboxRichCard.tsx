@@ -134,7 +134,7 @@ export function InboxFullscreenModal(props: {
 
   createEffect(() => {
     void props.card.id
-    void props.card.rawText
+    if (renderMarkdown(props.card.rawText || props.card.summary || '') === undefined) return
     queueMicrotask(() => { if (mdRef) enhanceMarkdownDom(mdRef) })
   })
 

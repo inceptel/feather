@@ -3,6 +3,7 @@ import { createTableView } from './MarkdownPreview'
 import { Icon } from './Icon'
 import type { ChatMessage, ContentBlock } from '../api'
 import { isOptimisticMessage } from '../lib/delivery'
+import { extractAttachments } from '../lib/attachments'
 import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
 import { createReadingPosition } from '../lib/readingPosition'
 import { parseReplies, questionStates, type AnswerSender } from '../lib/questionReplies'
@@ -87,9 +88,29 @@ export function MessageView(props: {
     return chatTimeline(props.messages, agent(), resultsById(), same ? previous : [])
   }, [])
   const states = createMemo(() => questionStates(timeline()))
-  const visibleTimeline = createMemo(() => props.promptsOnly
+  const candidateRows = createMemo(() => props.promptsOnly
     ? timeline().filter(item => item.kind === 'message' && item.msg.role === 'user' && !isAgentNoticeMessage(item.msg))
     : timeline())
+  // Paint a new page in one go so a late equation or code block cannot push
+  // a reply out from under the reader. Keep the existing page while paging.
+  const formatting = createMemo(() => {
+    let waiting = false
+    for (const item of candidateRows()) {
+      if (item.kind !== 'message' || item.questions) continue
+      for (const block of item.msg.content) {
+        if (block.type !== 'text' || !block.text || !/[$`~]/.test(block.text)) continue
+        if (renderMarkdown(extractAttachments(block.text).cleanText) === undefined) waiting = true
+      }
+    }
+    return waiting
+  })
+  let lastPage = ''
+  const visibleTimeline = createMemo<TimelineItem[]>(previous => {
+    if (formatting()) return lastPage === props.sessionId ? previous : []
+    lastPage = props.sessionId
+    return candidateRows()
+  }, [])
+  const streamHtml = createMemo<string>(previous => props.liveStreamText ? renderMarkdown(props.liveStreamText) ?? previous : '', '')
   // The last activity keeps growing with each tool call. Update its steps in
   // place so a gallery or an expanded step stays open throughout the turn.
   const activityId = (key: string) => props.sessionId + ':' + key
@@ -146,9 +167,10 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
+    if (formatting()) return
     const sid = props.sessionId
     const count = timeline().length
-    const streamLen = (props.liveStreamText || '').length
+    const streamLen = streamHtml().length
     const rows = props.messages
     const cwd = props.cwd
     const earlier = firstId && rows[0]?.uuid !== firstId && rows.some(m => m.uuid === firstId)
@@ -276,7 +298,7 @@ export function MessageView(props: {
           </Show>
 
           <For each={rowsToRender()} fallback={<div class="history-empty" role="status">
-            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || props.loadingMore
+            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || formatting() || props.loadingMore
               ? 'Loading messages…' : props.promptsOnly ? 'No prompts on this page.' : props.hasMore ? 'Earlier messages are available.' : 'Send a message to start the conversation.'}
           </div>}>{(item, at) => {
             if (typeof item === 'string') {
@@ -332,7 +354,7 @@ export function MessageView(props: {
 
           <Show when={!props.promptsOnly && props.liveStreamText}>
             <div class="msg-assistant">
-              <div class="markdown" innerHTML={renderMarkdown(props.liveStreamText!)} />
+              <div class="markdown" innerHTML={streamHtml()} />
             </div>
           </Show>
 

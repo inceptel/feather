@@ -1,5 +1,4 @@
 import { render } from 'solid-js/web'
-import 'katex/dist/katex.min.css'
 import './styles/app.css'
 import './styles/chat.css'
 import './styles/sidebar.css'

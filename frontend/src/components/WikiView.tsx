@@ -32,7 +32,7 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
   let pageGen = 0
 
   createEffect(() => {
-    content(); editing()
+    if (editing() || renderMarkdown(content()) === undefined) return
     queueMicrotask(() => { if (bodyRef) enhanceMarkdownDom(bodyRef) })
   })
 
