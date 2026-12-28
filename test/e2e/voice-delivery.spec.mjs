@@ -11,6 +11,7 @@ const nextDraft = 'Which map should I bring?'
 // Keep the recorder's stop callback asynchronous, as on a phone. No microphone,
 // transcription service or agent is needed. The fixture blocks unhandled writes.
 async function mockRecorder(page) {
+  await page.route('**/api/health',r => r.fulfill({ json:{capabilities:{transcription:true}} }))
   await page.addInitScript(() => {
     const track = { stop() {} }
     Object.defineProperty(navigator, 'mediaDevices', {

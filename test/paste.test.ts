@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { extForMime, extractPastedFiles, extractPastedImages, isImageFile, readClipboardMedia } from '../frontend/src/lib/composerUtils.ts'
+import { extForMime, extractPastedFiles, extractPastedImages, isImageFile } from '../frontend/src/lib/composerUtils.ts'
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
@@ -101,75 +101,4 @@ test('extractPastedFiles accepts PDFs and arbitrary iOS file formats without hij
     getData: (t: string) => t === 'text/plain' ? 'hello world' : '<p>hello world</p>',
   } as unknown as DataTransfer
   assert.equal(extractPastedFiles(dtTextOnly).length, 0)
-})
-
-test('readClipboardMedia reads PDFs, arbitrary files, and images; prefers PDF over preview thumbnail; preserves prose text', async () => {
-  const pngBytes = Uint8Array.from(atob(PNG_B64), c => c.charCodeAt(0))
-  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])
-
-  // Image paste still works
-  const imgClip = {
-    read: async () => [{
-      types: ['text/plain', 'image/png'],
-      getType: async (t: string) => new Blob([t === 'image/png' ? pngBytes : 'ignored prose'], { type: t }),
-    }],
-  } as unknown as Clipboard
-  const rImg = await readClipboardMedia(imgClip)
-  assert.equal(rImg.error, null)
-  assert.equal(rImg.files.length, 1)
-  assert.equal(rImg.files[0].type, 'image/png')
-
-  // PDF with companion preview image + filename in text/plain -> picks PDF and uses filename!
-  const pdfClip = {
-    read: async () => [{
-      types: ['text/plain', 'image/png', 'application/pdf'],
-      getType: async (t: string) => {
-        if (t === 'application/pdf') return new Blob([pdfBytes], { type: 'application/pdf' })
-        if (t === 'text/plain') return new Blob(['invoice-2026.pdf'], { type: 'text/plain' })
-        return new Blob([pngBytes], { type: 'image/png' })
-      },
-    }],
-  } as unknown as Clipboard
-  const rPdf = await readClipboardMedia(pdfClip)
-  assert.equal(rPdf.error, null)
-  assert.equal(rPdf.files.length, 1)
-  assert.equal(rPdf.files[0].type, 'application/pdf')
-  assert.equal(rPdf.files[0].name, 'invoice-2026.pdf')
-
-  // imagesOnly: true (BugReportModal) still picks the image and skips PDF
-  const rImgOnly = await readClipboardMedia(pdfClip, { imagesOnly: true })
-  assert.equal(rImgOnly.error, null)
-  assert.equal(rImgOnly.files.length, 1)
-  assert.equal(rImgOnly.files[0].type, 'image/png')
-
-  // Web-prefixed custom MIME (web application/pdf, web application/zip)
-  const webCustomClip = {
-    read: async () => [{
-      types: ['web application/zip'],
-      getType: async () => new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], { type: 'web application/zip' }),
-    }],
-  } as unknown as Clipboard
-  const rZip = await readClipboardMedia(webCustomClip)
-  assert.equal(rZip.error, null)
-  assert.equal(rZip.files.length, 1)
-  assert.equal(rZip.files[0].type, 'application/zip')
-  assert.match(rZip.files[0].name, /\.zip$/)
-
-  // Styled text (plain + html + rtf) stays text, NOT turned into a file
-  const txtClip = {
-    read: async () => [{
-      types: ['text/plain', 'text/html', 'text/rtf'],
-      getType: async (t: string) => new Blob([t === 'text/plain' ? 'pasted text' : '<b>pasted text</b>'], { type: t }),
-    }],
-  } as unknown as Clipboard
-  const rTxt = await readClipboardMedia(txtClip)
-  assert.equal(rTxt.error, null)
-  assert.equal(rTxt.files.length, 0)
-  assert.equal(rTxt.text, 'pasted text')
-
-  const deniedClip = {
-    read: async () => { throw Object.assign(new Error('denied'), { name: 'NotAllowedError' }) },
-  } as unknown as Clipboard
-  const rDenied = await readClipboardMedia(deniedClip)
-  assert.match(rDenied.error || '', /permission denied/i)
 })

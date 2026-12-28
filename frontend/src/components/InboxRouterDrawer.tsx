@@ -3,6 +3,7 @@ import {
   rerouteInboxTurn, routeInboxMessage, transcribeAudio,
   type InboxRouteResult,
 } from '../api'
+import { VoiceButton } from './ComposeActions'
 import { Icon } from './Icon'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 
@@ -109,19 +110,11 @@ export function InboxRouterDrawer(props: {
         </div>
 
         <form class="imsg-router-form" onSubmit={handleSubmit}>
-          <button
-            type="button"
-            class={`imsg-mic-btn ${voice.recording() ? 'recording' : ''}`}
-            title={voice.recording() ? 'Stop recording' : 'Dictate routed message'}
-            aria-label={voice.recording() ? 'Stop recording' : 'Voice dictate'}
-            onClick={() => void voice.toggleMic()}
-          >
-            {voice.recording() ? `${voice.recSec()}s` : <Icon name="mic" size={19}/>}
-          </button>
+          <VoiceButton voice={voice} inbox="Voice dictate"/>
           <input
             ref={inputRef}
             class="imsg-router-input"
-            placeholder={voice.recording() ? 'Listening… tap Route to send now' : 'Type or speak anything — routes or spawns OMP…'}
+            placeholder={voice.recording() ? 'Listening… tap Route to send now' : 'Write a message to route…'}
             value={text()}
             onInput={e => setText(e.currentTarget.value)}
           />

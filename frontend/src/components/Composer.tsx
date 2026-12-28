@@ -45,6 +45,7 @@ export function Composer(props: Props) {
   const [text, setText] = createSignal('')
   const [sending, setSending] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
+  const [long, setLong] = createSignal(false)
   const [historyOpen, setHistoryOpen] = createSignal(false)
   const [status, setStatus] = createSignal('')
   const [files, setFiles] = createSignal<PendingAttachment[]>([])
@@ -99,10 +100,27 @@ export function Composer(props: Props) {
   })
 
   function resizeTextarea() {
-    if (!taRef || expanded()) return
+    if (!taRef || expanded() || !taRef.clientWidth) return
     taRef.style.height = 'auto'
-    taRef.style.height = `${Math.min(180, taRef.scrollHeight)}px`
+    const height = taRef.scrollHeight
+    const style = getComputedStyle(taRef)
+    const content = height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+    setLong(content > 2.5 * parseFloat(style.lineHeight))
+    taRef.style.height = Math.min(180, height) + 'px'
   }
+
+  onMount(() => {
+    let width = 0, frame = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (width === entry.contentRect.width) return
+      width = entry.contentRect.width
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(resizeTextarea)
+    })
+    observer.observe(taRef!)
+    onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame) })
+  })
+  createEffect(() => { if (!expanded()) queueMicrotask(resizeTextarea) })
 
   const edit = typing(()=>props.sessionId,()=>taRef,writeText,
     ()=>props.context && {...props.context,reply:replies?.reply()?.text},
@@ -348,14 +366,11 @@ export function Composer(props: Props) {
         <TypingNotice edit={edit}/>
 
         <div class="composer-row">
-          <AttachButton
-            buttonClass="icon-btn"
-            multiple
-            onFiles={list => { void addFiles(list) }}
-            onText={t => { updateText(text() ? `${text()}${t}` : t); taRef?.focus() }}
-            onError={msg => setStatus(msg)}
-          />
-          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}><History size={20}/></button>
+          <AttachButton buttonClass="icon-btn" onFiles={list => void addFiles(list)}/>
+          <Show when={!props.phone}>
+            <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history"
+              aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}><History size={20}/></button>
+          </Show>
           <textarea
             ref={taRef}
             class="composer-input"
@@ -371,10 +386,10 @@ export function Composer(props: Props) {
             onPaste={handlePaste}
           />
           <TypingToggle edit={edit}/>
-          <ComposeActions phone={props.phone} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
-            recording={voice.recording()} level={voice.audioLevel()} time={fmtTimer(voice.recSec())} sending={sending()}
+          <ComposeActions phone={props.phone} long={long()} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
+            voice={voice} time={fmtTimer(voice.recSec())} sending={sending()}
             disabled={!!props.disabled || sending() || (!voice.recording() && !text().trim() && !files().length)}
-            mic={()=>void voice.toggleMic()} submit={()=>void submit()}/>
+            submit={()=>void submit()}/>
         </div>
       </div>
     </div>

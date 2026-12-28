@@ -94,8 +94,9 @@
 }
 .composer-fullscreen { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 12px calc(max(12px, env(safe-area-inset-bottom)) + var(--keyboard-bump, 0px)); }
 .composer-fullscreen .composer-inner { flex: 1; width: 100%; }
-.composer-fullscreen .composer-row { flex: 1; align-items: stretch; flex-wrap: wrap; }
-.composer-fullscreen .composer-input { flex: 1 0 100%; height: 100%; max-height: none; font-size: 17px; order: -1; }
+.composer-fullscreen .composer-row { flex: 1; min-height: 0; align-items: flex-end; flex-wrap: wrap; }
+.composer-fullscreen .composer-input { order: -1; flex: 0 0 100%; height: calc(100% - 50px) !important; max-height: none; font-size: 17px; }
+.composer-fullscreen .composer-row > .btn-primary { margin-left:auto; }
 .composer-inner { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .composer-row { display: flex; align-items: flex-end; gap: 6px; }
 .composer-input, .composer-textarea {

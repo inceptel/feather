@@ -14,6 +14,7 @@ import { resizeImage } from '../lib/attachments'
 import { extractPastedFiles, isImageFile } from '../lib/composerUtils'
 import { renderMarkdown } from '../lib/markdown'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
+import { VoiceButton } from './ComposeActions'
 import { AttachButton } from './AttachButton'
 import { InboxAttachmentCard } from './InboxRichCard'
 import { InboxSuggestionCard } from './InboxSuggestionCard'
@@ -374,23 +375,8 @@ export function InboxThreadPane(props: {
         </Show>
         <form class="imsg-bar" onSubmit={onReplySubmit}>
           <button type="button" class="imsg-bar-pill" title="Send quick huh check-in" onClick={() => void sendReplyText('huh')}>huh</button>
-          <button
-            type="button"
-            class={`imsg-mic-btn ${voice.recording() ? 'recording' : ''}`}
-            title={voice.recording() ? 'Stop recording' : 'Voice reply'}
-            aria-label={voice.recording() ? 'Stop recording' : 'Record voice'}
-            onClick={() => void voice.toggleMic()}
-          >
-            {voice.recording() ? `${voice.recSec()}s` : <Icon name="mic" size={19}/>}
-          </button>
-          <AttachButton
-            buttonClass="imsg-bar-icon"
-            multiple
-            light
-            onFiles={list => { void handleFilePick(list) }}
-            onText={t => { setDraft(prev => prev ? `${prev}${t}` : t); replyInputRef?.focus() }}
-            onError={msg => setVoiceStatus(msg)}
-          />
+          <VoiceButton voice={voice} inbox="Record voice"/>
+          <AttachButton buttonClass="imsg-bar-icon" onFiles={list => void handleFilePick(list)}/>
           <input
             ref={replyInputRef}
             data-reply-id={props.card.id}

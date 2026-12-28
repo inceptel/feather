@@ -1,9 +1,6 @@
 const HISTORY_KEY = 'feather3-input-history'
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i
 const DATA_IMG_RE = /<img[^>]+src=["'](data:(image\/[a-z0-9.+-]+);base64,([^"']+))["']/i
-const SAFE_FILENAME_RE = /^[^\\/\r\n:*?"<>|]{1,120}\.[a-z0-9]{1,10}$/i
-const PROSE_CLIPBOARD_TYPES = new Set(['text/plain', 'text/html', 'text/rtf', 'text/uri-list'])
-
 const MIME_TO_EXT: Record<string, string> = {
   'application/pdf': 'pdf',
   'application/zip': 'zip',
@@ -130,79 +127,4 @@ export function extractPastedFiles(dt: DataTransfer | null): File[] {
 
 export function extractPastedImages(dt: DataTransfer | null): File[] {
   return extractPastedFiles(dt).filter(isImageFile)
-}
-
-export interface ClipboardReadResult {
-  files: File[]
-  text: string
-  error: string | null
-}
-
-function stripWebPrefix(type: string): string {
-  return type.startsWith('web ') ? type.slice(4).trim() : type.trim()
-}
-
-function pickClipboardFileType(types: readonly string[], imagesOnly: boolean): { rawType: string; mime: string } | null {
-  const normalized = types.map(rawType => ({ rawType, mime: stripWebPrefix(rawType).toLowerCase() }))
-  if (!imagesOnly) {
-    const nonImageFiles = normalized.filter(({ mime }) => mime && !mime.startsWith('image/') && !PROSE_CLIPBOARD_TYPES.has(mime))
-    const pdf = nonImageFiles.find(({ mime }) => mime === 'application/pdf')
-    if (pdf) return pdf
-    if (nonImageFiles.length) return nonImageFiles[0]
-  }
-  const imgTypes = normalized.filter(({ mime }) => mime.startsWith('image/'))
-  return imgTypes.find(({ mime }) => mime === 'image/png')
-    || imgTypes.find(({ mime }) => mime === 'image/jpeg')
-    || imgTypes.find(({ mime }) => mime === 'image/webp')
-    || imgTypes[0]
-    || null
-}
-
-// Async Clipboard API reader for iOS Safari / iOS PWA where <input>/<textarea> often blocks file/image paste.
-export async function readClipboardMedia(
-  clip: Clipboard | undefined = typeof navigator !== 'undefined' ? navigator.clipboard : undefined,
-  opts?: { imagesOnly?: boolean },
-): Promise<ClipboardReadResult> {
-  if (!clip) return { files: [], text: '', error: 'Clipboard API unavailable in this browser' }
-  const imagesOnly = Boolean(opts?.imagesOnly)
-  const files: File[] = []
-  let text = ''
-  try {
-    if (typeof clip.read === 'function') {
-      const items = await clip.read()
-      for (const item of items) {
-        const picked = pickClipboardFileType(item.types, imagesOnly)
-        if (picked) {
-          const blob = await item.getType(picked.rawType)
-          let filename = ''
-          if (item.types.includes('text/plain')) {
-            try {
-              const maybeName = (await (await item.getType('text/plain')).text()).trim()
-              if (SAFE_FILENAME_RE.test(maybeName)) filename = maybeName
-            } catch { /* ignore companion text errors */ }
-          }
-          const mime = stripWebPrefix(blob.type || '') || picked.mime || 'application/octet-stream'
-          const name = filename || `pasted-${Date.now().toString(36)}.${extForMime(mime)}`
-          files.push(new File([blob], name, { type: mime }))
-          continue
-        }
-        if (!imagesOnly && !text && item.types.includes('text/plain')) {
-          const blob = await item.getType('text/plain')
-          text = await blob.text()
-        }
-      }
-      if (files.length || text) return { files, text, error: null }
-      return { files: [], text: '', error: imagesOnly ? 'No image found in clipboard' : 'Clipboard is empty or has no file/text' }
-    }
-    if (!imagesOnly && typeof clip.readText === 'function') {
-      text = await clip.readText()
-      return { files: [], text, error: text ? null : 'Clipboard is empty' }
-    }
-    return { files: [], text: '', error: 'Clipboard read is not supported here — use Photo / File instead' }
-  } catch (err: any) {
-    const msg = err?.name === 'NotAllowedError'
-      ? 'Clipboard permission denied — tap Allow Paste or pick a file'
-      : (err?.message || 'Could not read clipboard')
-    return { files: [], text: '', error: msg }
-  }
 }

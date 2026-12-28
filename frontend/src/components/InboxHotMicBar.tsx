@@ -246,7 +246,7 @@ export function InboxHotMicBar(props: {
       </Show>
 
       <form class="imsg-hotmic-bar" onSubmit={handleTypedSubmit}>
-        <button
+        <Show when={voice.available() || holding()}><button
           type="button"
           class={`imsg-hotmic-btn walkie ${holding() ? 'live' : ''} ${cancelArmed() ? 'cancel' : ''}`}
           data-testid="walkie-ptt-btn"
@@ -261,11 +261,11 @@ export function InboxHotMicBar(props: {
         >
           <span class="imsg-hotmic-dot" aria-hidden="true" />
           {cancelArmed() ? <><Icon name="close" size={16}/>Cancel</> : holding() ? `TX · ${voice.recSec()}s` : <><Icon name="mic" size={17}/>Hold to Talk</>}
-        </button>
+        </button></Show>
 
         <input
           class="imsg-hotmic-input"
-          placeholder={holding() ? 'Release to send…' : 'Or type…'}
+          placeholder={holding() ? 'Release to send…' : 'Type a command…'}
           value={text()}
           onInput={e => setText(e.currentTarget.value)}
         />

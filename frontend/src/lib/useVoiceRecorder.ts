@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js'
+import { useCapabilities } from './capabilities'
 
 const AUDIO_MIMES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
 
@@ -14,6 +15,9 @@ export function createVoiceRecorder(opts: {
   onError: (msg: string) => void
   dictation?: boolean
 }) {
+  const features = useCapabilities()
+  const available = () => features()?.transcription === true && typeof MediaRecorder !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
   const [recording, setRecording] = createSignal(false)
   const [recSec, setRecSec] = createSignal(0)
   const [audioLevel, setAudioLevel] = createSignal(0)
@@ -151,6 +155,6 @@ export function createVoiceRecorder(opts: {
   }
 
   return {
-    recording, recSec, audioLevel, toggleMic, stopAndSend: () => stop(true), leave: () => stop(), discard, cleanup,
+    available, recording, recSec, audioLevel, toggleMic, stopAndSend: () => stop(true), leave: () => stop(), discard, cleanup,
   }
 }

@@ -481,7 +481,7 @@ export function InboxView(props: {
             <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}><Icon name="chevron-left" size={24}/></button>
             <span class="empty-mark"><Icon name="inbox" size={30}/></span>
             <strong>Nothing selected</strong>
-            <span>Pick a thread, or hold <Icon name="mic" size={15}/>Talk to command your inbox.</span>
+            <span>Pick a thread or type a command.</span>
           </div>
         }>{(_id) => {
           const current = () => selectedCard()

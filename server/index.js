@@ -214,7 +214,10 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     status: 'ok',
     version: buildVersion,
     uptime: process.uptime(),
-    capabilities: { typing: typing.enabled, readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0 },
+    capabilities: {
+      transcription: !config.readOnly && Boolean(config.deepgramKey || config.openaiKey),
+      typing: typing.enabled, readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0,
+    },
     gateways: llm.listGateways(),
   }))
   app.get('/api/agents', wrap(() => listAgents().then(agents => ({ agents, defaultAgent: config.defaultAgent }))))

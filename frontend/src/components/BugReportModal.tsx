@@ -4,7 +4,7 @@ import { agentTitle } from '../lib/agentLabel'
 import { fileBugReport, uploadFile, type AgentInfo } from '../api'
 import { resizeImage } from '../lib/attachments'
 import { captureScreenBlob, collectBugContext, type BugContext } from '../lib/bugCapture'
-import { extractPastedImages, readClipboardMedia } from '../lib/composerUtils'
+import { extractPastedImages } from '../lib/composerUtils'
 
 export interface BugDraftState {
   screenshot: Blob | null
@@ -100,14 +100,6 @@ export function BugReportModal(props: {
     void applyPickedFile(imgs[0])
   }
 
-  async function pasteFromClipboard() {
-    if (submitting()) return
-    const res = await readClipboardMedia(undefined, { imagesOnly: true })
-    if (res.files.length) void applyPickedFile(res.files[0])
-    else if (res.error) setError(res.error)
-    else setError('No image found in clipboard')
-  }
-
   async function submit() {
     const d = props.draft
     if (!d || submitting()) return
@@ -183,9 +175,6 @@ export function BugReportModal(props: {
             />
             <button type="button" class="btn" disabled={retaking() || submitting()} onClick={() => void retakeScreenshot()}>
               <Icon name="refresh" size={15}/>{retaking() ? 'Capturing…' : 'Retake'}
-            </button>
-            <button type="button" class="btn" disabled={submitting()} onClick={() => void pasteFromClipboard()}>
-              <Icon name="paste" size={15}/>Paste
             </button>
             <button type="button" class="btn" disabled={submitting()} onClick={() => fileInputRef?.click()}>
               <Icon name="image" size={15}/>Pick photo

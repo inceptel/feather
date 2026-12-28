@@ -91,6 +91,30 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     })
     assert.ok(imgDims && imgDims.w > 0 && imgDims.h > 0, `expected real captured screenshot image, got ${JSON.stringify(imgDims)}`)
 
+    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const picture = {name:'shot.png', mimeType:'image/png', buffer:Buffer.from(pngB64,'base64')}
+    async function choose(label, files) {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(label).tap()])
+      assert.equal(chooser.isMultiple(), label === 'Attach files')
+      await chooser.setFiles(files)
+    }
+    const pasteImage = selector => page.locator(selector).evaluate((el,b64) => {
+      el.focus()
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'shot.png', { type:'image/png' }))
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))
+    }, pngB64)
+    await button('Remove').tap()
+    await choose('Pick photo', picture)
+    await page.locator('.bug-shot-img').waitFor()
+    await button('Remove').tap()
+    await pasteImage('.bug-note')
+    await page.locator('.bug-shot-img').waitFor()
+    assert.equal(await page.locator('.composer .attach-chip').count(),0)
+    await button('Retake').tap()
+    await page.locator('.bug-shot-tools button:enabled',{hasText:'Retake'}).waitFor()
+
     // Enter bug note and file it
     await page.locator('.bug-note').fill('Header spacing looks off on phone')
     const [bugResp] = await Promise.all([
@@ -121,53 +145,21 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     await page.locator('.imsg-row', { hasText: 'Bug: Header spacing looks off on phone' }).click()
     await page.waitForSelector('.imsg-rich-img', { timeout: 10000 })
 
-    // Verify Inbox reply bar accepts pasted images directly (ClipboardEvent) AND via + -> Paste from clipboard (iOS PWA path)
-    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-    await page.evaluate((b64) => {
-      const el = document.querySelector('.imsg-bar-input')
-      el.focus()
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      const dt = new DataTransfer()
-      dt.items.add(new File([bytes], 'inbox-shot.png', { type: 'image/png' }))
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-    }, pngB64)
-    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
-
-    // Test + -> Paste from clipboard button (Async Clipboard API path for iOS PWA) in Inbox and Chat
-    await page.evaluate((b64) => {
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          read: async () => [{
-            types: ['image/png'],
-            getType: async () => new Blob([bytes], { type: 'image/png' }),
-          }],
-        },
-      })
-    }, pngB64)
+    // Direct image paste and a single tap on + both work from an Inbox reply.
+    await pasteImage('.imsg-bar-input')
+    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value.includes('[Attached image:'))
     await page.locator('.imsg-bar-input').fill('')
-    await page.locator('.imsg-bar button[aria-label="Attach or paste files"]').click()
-    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
-    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
-
+    await choose('Attach files', [picture, {name:'note.txt', mimeType:'text/plain', buffer:Buffer.from('A note')}])
+    await page.waitForFunction(() => {
+      const value = document.querySelector('.imsg-bar-input')?.value
+      return value?.includes('[Attached image:') && value.includes('[Attached file:')
+    })
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.composer-input', { timeout: 10000 })
-    await page.evaluate((b64) => {
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          read: async () => [{
-            types: ['image/png'],
-            getType: async () => new Blob([bytes], { type: 'image/png' }),
-          }],
-        },
-      })
-    }, pngB64)
-    await page.locator('.composer button[aria-label="Attach or paste files"]').click()
-    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
-    await page.waitForSelector('.attach-chip', { timeout: 5000 })
+    await page.locator('.composer-input:enabled').waitFor()
+    await choose('Attach files', [picture])
+    await page.locator('.attach-chip').waitFor()
+    await pasteImage('.composer-input')
+    await page.locator('.attach-chip').nth(1).waitFor()
 
     assert.deepEqual(errors, [], `unexpected page errors: ${errors.join('; ')}`)
     await mobile.close()

@@ -1,0 +1,76 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup } from './mobileFixture.mjs'
+
+for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
+  test(engine + (desktop ? ' desktop' : ' phone') + ' · the message box grows, recalls a draft and accepts native file and text input', async t => {
+    const {page,base,a,open,button} = await setup(t,engine,desktop,'block')
+    if (!desktop) await page.setViewportSize({width:320,height:640})
+    const ready = page.waitForResponse('**/api/health')
+    await open(a.id)
+    const input = page.locator('.composer-input:enabled')
+    await input.waitFor()
+    assert.equal((await (await ready).json()).capabilities.transcription,false)
+    assert.equal(await button('Record voice memo').count(),0)
+    const history = button('Sent message history')
+    assert.equal(await history.count(),desktop ? 1 : 0)
+    await page.evaluate(() => localStorage.setItem('feather3-input-history','["Last note"]'))
+    if (desktop) {
+      await history.focus()
+      await page.keyboard.press('Space')
+      await page.locator('.history-item').waitFor()
+      assert.equal(await input.inputValue(),'')
+      await page.locator('.history-popover-head button').click()
+    }
+    await input.fill('My draft')
+    await input.evaluate(el => el.setSelectionRange(0,0))
+    await input.press('ArrowUp')
+    assert.equal(await input.inputValue(),'Last note')
+    await input.press('ArrowDown')
+    assert.equal(await input.inputValue(),'My draft')
+
+    const expand = button('Expand editor')
+    await input.fill('one\ntwo')
+    assert.equal(await expand.count(),0)
+    await input.fill('one\ntwo\nthree')
+    await expand.click()
+    const collapse = button('Collapse editor')
+    await collapse.waitFor()
+    const size = await input.boundingBox()
+    assert.ok(size.height > 300)
+    const send = await button('Send').boundingBox()
+    assert.ok(send.y >= size.y + size.height - 1 && send.y + send.height <= page.viewportSize().height + 1)
+    await input.fill('short')
+    await collapse.click()
+    await collapse.waitFor({state:'detached'})
+    await expand.waitFor({state:'detached'})
+    assert.equal(await input.inputValue(),'short')
+    await input.fill('A longer draft that wraps. '.repeat(15))
+    await expand.waitFor()
+    await input.fill('')
+    await expand.waitFor({state:'detached'})
+    assert.ok((await input.boundingBox()).height <= 56)
+
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('Attach files').click()])
+    assert.ok(chooser.isMultiple())
+    await chooser.setFiles([{name:'map.txt',mimeType:'text/plain',buffer:Buffer.from('North')}])
+    const chips = page.locator('.attach-chip')
+    await chips.filter({hasText:'map.txt'}).waitFor()
+    await input.evaluate(el => {
+      const dt = new DataTransfer()
+      dt.items.add(new File(['A local file'],'plan.pdf',{type:'application/pdf'}))
+      const event = new Event('paste',{bubbles:true,cancelable:true})
+      Object.defineProperty(event,'clipboardData',{value:dt})
+      el.dispatchEvent(event)
+    })
+    await chips.filter({hasText:'plan.pdf'}).waitFor()
+    if (engine === 'chromium') {
+      await page.context().grantPermissions(['clipboard-write','clipboard-read'],{origin:base})
+      await page.evaluate(() => navigator.clipboard.writeText('From the clipboard'))
+      await input.press('Control+v')
+      await page.waitForFunction(() => document.querySelector('.composer-input').value === 'From the clipboard')
+    }
+    assert.equal(await chips.count(),2)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false)
+  })
+}

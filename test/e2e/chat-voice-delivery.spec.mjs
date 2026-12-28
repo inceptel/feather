@@ -7,6 +7,7 @@ for (const engine of ['chromium','webkit']) {
   test(engine + ' · an unconfirmed voice reply survives a reload without sending on reconnect', async t => {
     const { page, a, open, button, compose } = await setup(t, engine)
     a.say('We could walk down to the creek.')
+    await page.route('**/api/health',r => r.fulfill({ json:{capabilities:{transcription:true}} }))
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },

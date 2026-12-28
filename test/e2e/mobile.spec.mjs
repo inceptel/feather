@@ -212,6 +212,7 @@ test('An old confirmation cannot erase a second draft written after leaving the 
 
 test('Closing a chat releases the microphone and recovers its unsent recording only in that chat',async t => {
   const {a,b,open,page,touch} = await setup(t,'chromium')
+  await page.route('**/api/health',r => r.fulfill({ json:{capabilities:{transcription:true}} }))
   await page.addInitScript(() => {
     window.track = { active:false, stop(){this.active=false} }
     const stream = {getTracks:() => [window.track]}
