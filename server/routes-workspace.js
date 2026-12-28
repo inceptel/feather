@@ -22,7 +22,6 @@ export function installWorkspaceRoutes(app, {
   quickLinksState,
   pinsState,
   prefs,
-  brief,
 }) {
   // Unified Inbox
   app.get('/api/inbox', wrap(req => {
@@ -137,20 +136,4 @@ export function installWorkspaceRoutes(app, {
     void wiki.commitIfDirty().catch(() => {})
     return saved
   }))
-
-  app.get('/api/brief', wrap(req => ({
-    items: brief.list({ bucket: String(req.query.bucket || 'all'), status: String(req.query.status || 'open') }),
-    counts: brief.counts(),
-  })))
-  app.post('/api/brief', wrap(req => ({ item: brief.add(req.body || {}), counts: brief.counts() })))
-  app.get('/api/brief/scratchpad', wrap(() => brief.readScratchpad()))
-  app.post('/api/brief/scratchpad', wrap(req => {
-    const saved = brief.writeScratchpad(req.body?.content)
-    void wiki.commitIfDirty().catch(() => {})
-    return saved
-  }))
-  app.patch('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
-  app.post('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
-  app.delete('/api/brief/:id', wrap(req => ({ ...brief.remove(req.params.id), counts: brief.counts() })))
-  app.post('/api/brief/:id/discuss', wrap(req => brief.discuss(req.params.id, req.body?.prompt || '')))
 }

@@ -134,7 +134,6 @@ export function loadConfig(env = process.env) {
       schedulerRuns: path.join(stateDir, 'scheduler-runs.jsonl'),
       receipts: path.join(stateDir, 'receipts.json'),
       memory: path.join(stateDir, 'memory-state.json'),
-      brief: path.join(stateDir, 'brief.json'),
       searchDb: path.join(stateDir, 'cache', 'search.db'),
       factsCache: path.join(stateDir, 'cache', 'session-facts.json'),
       providerLimitsCache: path.join(stateDir, 'cache', 'provider-limits.json'),

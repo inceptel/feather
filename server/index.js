@@ -29,7 +29,7 @@ import { installFileRoutes } from './core/files.js'
 import { installShortcutIntake } from './core/shortcut.js'
 import { installStaticRoutes } from './routes-static.js'
 import { startVoiceProcess } from './core/voice-process.js'
-import { createPersonalServices } from './core/personal.js'
+import { createPrefsService } from './core/prefs.js'
 
 export function createFeatherServer(env = process.env, { webPush } = {}) {
   const config = loadConfig(env)
@@ -104,7 +104,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     resolveDriverForPeer: (peerId) => sidecar?.driverForPeer(peerId) || null,
   })
 
-  const { prefs, brief } = createPersonalServices({ config, streamHub, getChats: () => chats })
+  const prefs = createPrefsService({ wikiDir: config.wikiDir })
 
   chats = createChatService({
     config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
@@ -312,7 +312,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
 
   installPhoneAlertRoutes(app, { config, wrap, phoneAlerts })
   installWorkspaceRoutes(app, {
-    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief,
+    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs,
   })
 
   installFileRoutes(app, { config })
@@ -387,7 +387,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
