@@ -108,3 +108,29 @@ async function fixture(t, engine, desktop, serviceWorkers, expectedPopups, seed)
   const touch = label => button(label).tap()
   return {page,base,a,b,hidden,root,open,button,touch}
 }
+
+// Keep the recorder's stop callback asynchronous, as on a phone. No microphone,
+// transcription service or agent is needed. The fixture blocks unhandled writes.
+export async function mockRecorder(page) {
+  await page.route('**/api/health',r => r.fulfill({ json:{capabilities:{transcription:true}} }))
+  await page.addInitScript(() => {
+    window.track = { active: false, stop() { this.active = false } }
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: async () => {
+        window.track.active = true
+        return { getTracks: () => [window.track] }
+      } },
+    })
+    window.MediaRecorder = class {
+      constructor(stream) { this.stream = stream; this.mimeType = 'audio/webm' }
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        queueMicrotask(() => {
+          this.ondataavailable({ data: new Blob([new Uint8Array(1600)]) })
+          this.onstop()
+        })
+      }
+    }
+  })
+}

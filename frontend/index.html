@@ -15,12 +15,28 @@
     <script>
       // In an installed iOS app even innerHeight can exclude the status bar.
       // Let CSS size the page unless a text field has a keyboard in front of it.
+      // A button tap can blur the text field before the browser delivers
+      // the click. Keep its target still unless the keyboard recedes first.
+      var tapHeight = 0, tapTimer;
+      function holdForTap() {
+        if (!document.documentElement.classList.contains('keyboard')) return;
+        tapHeight = window.visualViewport.height;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(finishTap, 300);
+      }
+      function finishTap() {
+        if (!tapHeight) return;
+        tapHeight = 0;
+        clearTimeout(tapTimer);
+        syncViewport();
+      }
       function syncViewport() {
         var vv = window.visualViewport;
         var page = document.documentElement;
         var field = document.activeElement;
         var editing = field && (field.tagName === 'TEXTAREA' || field.tagName === 'INPUT' || field.isContentEditable);
-        var keyboard = !!(editing && vv && vv.scale <= 1.01 && page.clientHeight - vv.height > 150);
+        if (tapHeight && vv.height > tapHeight) tapHeight = 0;
+        var keyboard = !!((editing || tapHeight) && vv && vv.scale <= 1.01 && page.clientHeight - vv.height > 150);
         page.classList.toggle('keyboard', keyboard);
         // After a layout switch even -webkit-fill-available can lose the status
         // bar. Only a full-width Home Screen app can use those pixels.
@@ -43,6 +59,10 @@
         [60, 250, 600, 1200].forEach(function (ms) { setTimeout(syncViewport, ms); });
       }
       if (window.visualViewport) {
+        document.addEventListener('pointerdown', holdForTap, true);
+        document.addEventListener('mousedown', holdForTap, true);
+        window.addEventListener('pointercancel', finishTap);
+        window.addEventListener('click', finishTap);
         window.visualViewport.addEventListener('resize', syncViewport);
         window.visualViewport.addEventListener('scroll', syncViewport);
       }

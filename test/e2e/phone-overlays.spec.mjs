@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { setup } from './mobileFixture.mjs'
+import { mockRecorder, setup } from './mobileFixture.mjs'
 import { edges, shortScreen } from './shortScreen.mjs'
 
 const full = [0, 844]
@@ -58,6 +58,7 @@ for (const engine of ['webkit', 'chromium']) {
     await input.focus()
     await keyboard(page, 460, 12)
     assert.deepEqual(await edges(page, '.composer-fullscreen'), [12, 472])
+    assert.deepEqual(await edges(page, '.composer-fullscreen .composer-row'), [81, 462])
     await keyboard(page, 787, 0)
     assert.deepEqual(await edges(page, '.composer-fullscreen'), full)
     await touch('Collapse editor')
@@ -69,6 +70,70 @@ for (const engine of ['webkit', 'chromium']) {
     assert.equal((await edges(page, '.lb-topbar'))[0], 0)
     assert.equal((await edges(page, '.lb-thumbs'))[1], 844 - 12)
     await touch('Close image')
+  })
+
+  test(engine + ' · the composer buttons stay under the tap while the keyboard is open', async t => {
+    const { page, open, a, button } = await setup(t, engine, false, 'block')
+    await mockRecorder(page)
+    const sent = []
+    await page.route('**/api/sessions/*/send', route => {
+      sent.push(route.request().postDataJSON().text)
+      return route.fulfill({ json: { ok: true } })
+    })
+    await open(a.id)
+    await shortScreen(page, true)
+    const input = page.locator('.composer-input:enabled')
+    const press = async name => {
+      await input.focus()
+      await keyboard(page, 400, 12)
+      const control = button(name)
+      await control.evaluate(el => {
+        window.hit = false
+        el.addEventListener('click', event => {
+          const { top, bottom } = el.getBoundingClientRect()
+          window.hit = document.documentElement.classList.contains('keyboard') &&
+            top <= event.clientY && event.clientY <= bottom && bottom <= visualViewport.height + visualViewport.offsetTop
+        }, { capture: true, once: true })
+      })
+      await control.tap()
+      assert.equal(await page.evaluate(() => window.hit), true, name)
+    }
+    const draft = 'one\ntwo\nthree'
+    await input.fill(draft)
+    await press('Expand editor')
+    await page.locator('.composer-fullscreen').waitFor()
+    await press('Collapse editor')
+    await page.locator('.composer-fullscreen').waitFor({ state: 'detached' })
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press('Attach files')])
+    await chooser.setFiles([])
+    await press('Send')
+    await page.waitForFunction(() => document.querySelector('.composer-input').value === '')
+    assert.deepEqual(sent, [draft])
+    assert.equal(await input.evaluate(el => el === document.activeElement), false)
+    assert.equal(await page.locator('html.keyboard').count(), 0)
+    await press('Record voice memo')
+    await button('Stop recording').waitFor()
+  })
+
+  test(engine + ' · a tap without a click releases on viewport growth or timeout', async t => {
+    const { page, open, a } = await setup(t, engine, false, 'block')
+    await open(a.id)
+    const input = page.locator('.composer-input:enabled')
+    const interrupt = async () => {
+      await input.focus()
+      await keyboard(page, 400, 12)
+      const held = await input.evaluate(el => {
+        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        el.blur()
+        return document.documentElement.classList.contains('keyboard')
+      })
+      assert.ok(held)
+    }
+    await interrupt()
+    await keyboard(page, 410, 12)
+    assert.equal(await page.locator('html.keyboard').count(), 0)
+    await interrupt()
+    await page.locator('html.keyboard').waitFor({ state: 'detached', timeout: 1500 })
   })
 
   test(engine + ' · the installed computer layout, drawer and dialogs recover a missing status bar', async t => {

@@ -63,7 +63,8 @@
 .phone .composer-row .icon-btn.btn-danger { color:var(--text); font-weight:610; padding:0 9px; }
 .phone .composer-row .btn-primary { background:var(--accent); border-radius:var(--tile); padding:0; width:44px; height:44px; color:#0a2a20; }
 .phone .composer-row .btn-primary:disabled { color:var(--text-muted); opacity:1; background:var(--border); }
-.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(env(safe-area-inset-top) + 10px) 12px calc(10px + var(--composer-inset)); }
+.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(var(--safe-top) + 10px) 12px calc(10px + var(--composer-inset)); }
+.phone .composer-fullscreen .composer-inner { min-height:0; }
 .phone .composer-fullscreen .composer-input { max-height:none; font-size:17px; }
 .phone .attach-x,.phone .composer-status-bar .btn { min-height:44px!important; min-width:44px; }
 .phone .attach-strip { flex-wrap:nowrap; overflow-x:auto; }

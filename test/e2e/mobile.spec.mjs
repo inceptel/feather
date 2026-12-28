@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { setup } from './mobileFixture.mjs'
+import { mockRecorder, setup } from './mobileFixture.mjs'
 
 for (const engine of ['webkit','chromium']) {
   test(engine + ' · open files form a tree across chats, reload, PDF page changes, and parent closure',async t => {
@@ -215,22 +215,7 @@ test('An old confirmation cannot erase a second draft written after leaving the 
 
 test('Closing a chat releases the microphone and recovers its unsent recording only in that chat',async t => {
   const {a,b,open,page,touch} = await setup(t,'chromium')
-  await page.route('**/api/health',r => r.fulfill({ json:{capabilities:{transcription:true}} }))
-  await page.addInitScript(() => {
-    window.track = { active:false, stop(){this.active=false} }
-    const stream = {getTracks:() => [window.track]}
-    Object.defineProperty(navigator,'mediaDevices',{value:{
-      getUserMedia:async () => { window.track.active=true;return stream },
-    }})
-    window.MediaRecorder = class {
-      constructor(stream){this.stream=stream;this.mimeType='audio/webm'}
-      start(){this.state='recording'}
-      stop(){
-        this.state='inactive'
-        queueMicrotask(() => { this.ondataavailable({data:new Blob(['voice'.repeat(500)])});this.onstop() })
-      }
-    }
-  })
+  await mockRecorder(page)
   await open(a.id)
   await page.locator('.composer-input:enabled').waitFor()
   await touch('Record voice memo')
