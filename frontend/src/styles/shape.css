@@ -5,11 +5,11 @@
   :root { --sq: 1.75; --tile: 50%; --pill: 999px; --pill-s: 999px; }
   *, ::before, ::after { corner-shape: squircle; }
   /* Tiny marks and anything that spins stay round. */
-  .dot, .working-dot, .conn-spinner, .tx-dot, :is(.phone,.mailbox) .topic i, .phone small i, :is(.phone,.mailbox) .age i { corner-shape: round; }
+  .dot, .working-dot, .conn-spinner, :is(.phone,.mailbox) .topic i, .phone small i, :is(.phone,.mailbox) .age i { corner-shape: round; }
 }
 /* Safari and Firefox: cut the same curve out of solid shapes until they support corner-shape. Anything with a border keeps plain corners. */
 @supports not (corner-shape: squircle) { @supports (clip-path: shape(from 0% 0%, line to 0% 0%)) {
-  .new-btn, .nav-icon::before, .font-sample, .empty-mark, .phone .round.fill, .phone .composer-row .btn-primary, :is(.phone,.settings-dialog) .menu-line > svg:first-child {
+  .new-btn, .nav-icon::before, .font-sample, .phone .round.fill, .phone .composer-row .btn-primary, :is(.phone,.settings-dialog) .menu-line > svg:first-child {
     clip-path: shape(from 0% 50%, curve to 50% 0% with 0% 4.5% / 4.5% 0%, curve to 100% 50% with 95.5% 0% / 100% 4.5%, curve to 50% 100% with 100% 95.5% / 95.5% 100%, curve to 0% 50% with 4.5% 100% / 0% 95.5%, close);
   }
   .btn-primary, .phone-dock > .glide, .count {

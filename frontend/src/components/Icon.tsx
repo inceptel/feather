@@ -1,37 +1,32 @@
 import { createEffect, on, type Component } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
 import {
-  AlarmClock, Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpRight, Bot, BookOpen, Brain, Briefcase,
-  BrushCleaning, CalendarClock, CalendarDays, CalendarRange, Camera, ChartNoAxesColumn, Check, CheckCheck, ChevronDown, ChevronLeft,
-  ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleStop, CircleX, Clapperboard, ClipboardPaste, Clock, Cloud, CodeXml, Coffee, CornerDownLeft, Download, Ellipsis,
-  Eye, EyeOff, FileDiff, FileText, Files, Folder, FoldVertical, GalleryHorizontal, Globe, Heart, House, Image, Inbox, Layers, LayoutGrid, LibraryBig,
-  List, ListChecks, LoaderCircle, Mail, Maximize2, MessageSquareText, Mic, Minimize2, Minus, Moon, Newspaper, Paperclip, PanelTop, PencilLine, Pin, PinOff, Plane,
-  Plus, Receipt, RefreshCw, Repeat, Search, Settings, ShoppingCart, Smartphone, Sparkles, SquarePen, SquareTerminal, Star, Sun, Sunrise, Tag, TextSearch,
-  Trash2, TreePalm, Type, Undo2, Users, Volume2, VolumeX, Wrench, X, Zap, Satellite, Megaphone, RotateCw, Keyboard, type LucideProps,
+  Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bot, Brain, CalendarClock, CalendarDays, CalendarRange, Camera,
+  ChartNoAxesColumn, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleDot, CircleStop, CircleX, Clock, Cloud,
+  CodeXml, Coffee, CornerDownLeft, Download, Ellipsis, FileDiff, FileText, Files, FoldVertical, Folder, GalleryHorizontal, Globe, Image, Inbox,
+  Keyboard, LayoutGrid, LibraryBig, ListChecks, LoaderCircle, Maximize2, MessageSquareText, Minus, Moon, PanelTop, Paperclip, PencilLine, Pin,
+  PinOff, Plus, RefreshCw, Repeat, Satellite, Search, Settings, Smartphone, SquareTerminal, Sun, TextSearch, Trash2, TreePalm, Type, Wrench, X,
+  type LucideProps,
 } from 'lucide-solid'
 
 // One line-drawn set for the whole interface. Named, so plain modules can refer to an icon.
 const icons = {
-  'alarm': AlarmClock, 'archive': Archive, 'restore': ArchiveRestore, 'down': ArrowDown, 'left': ArrowLeft, 'swap': ArrowLeftRight, 'right': ArrowRight,
-  'up': ArrowUp, 'open': ArrowUpRight, 'agent': Bot, 'read': BookOpen, 'brain': Brain, 'work': Briefcase, 'sweep': BrushCleaning,
+  'archive': Archive, 'down': ArrowDown, 'left': ArrowLeft, 'right': ArrowRight, 'up': ArrowUp, 'open': ArrowUpRight, 'agent': Bot, 'brain': Brain,
   'jobs': CalendarClock, 'calendar': CalendarDays, 'month': CalendarRange, 'camera': Camera, 'usage': ChartNoAxesColumn, 'check': Check,
   'check-all': CheckCheck, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight, 'circle': Circle,
-  'alert': CircleAlert, 'done': CircleCheck, 'progress': CircleDot, 'failed': CircleX, 'watch': Clapperboard, 'paste': ClipboardPaste, 'clock': Clock,
-  'cloud': Cloud, 'code': CodeXml, 'coffee': Coffee, 'enter': CornerDownLeft, 'download': Download, 'more': Ellipsis, 'eye': Eye, 'eye-off': EyeOff,
-  'diff': FileDiff, 'file': FileText, 'files': Files, 'folder': Folder, 'compact': FoldVertical, 'carousel': GalleryHorizontal, 'web': Globe,
-  'heart': Heart, 'home': House, 'image': Image, 'inbox': Inbox, 'layers': Layers, 'grid': LayoutGrid, 'wiki': LibraryBig, 'list': List, 'steps': ListChecks,
-  'loading': LoaderCircle, 'mail': Mail, 'expand': Maximize2, 'message': MessageSquareText, 'mic': Mic, 'collapse': Minimize2, 'minus': Minus,
-  'moon': Moon, 'brief': Newspaper, 'attach': Paperclip, 'page': PanelTop, 'pencil': PencilLine, 'pin': Pin, 'unpin': PinOff, 'travel': Plane, 'plus': Plus,
-  'receipt': Receipt, 'refresh': RefreshCw, 'repeat': Repeat, 'search': Search, 'settings': Settings, 'cart': ShoppingCart, 'phone': Smartphone,
-  'sparkles': Sparkles, 'stop': CircleStop, 'compose': SquarePen, 'terminal': SquareTerminal, 'star': Star, 'sun': Sun, 'sunrise': Sunrise, 'tag': Tag,
-  'grep': TextSearch, 'trash': Trash2, 'beach': TreePalm, 'font': Type, 'undo': Undo2, 'people': Users, 'sound': Volume2, 'muted': VolumeX,
-  'tool': Wrench, 'close': X, 'zap': Zap, 'sidecar': Satellite, 'news': Megaphone, 'spin': RotateCw, 'keyboard': Keyboard,
+  'done': CircleCheck, 'progress': CircleDot, 'failed': CircleX, 'clock': Clock, 'cloud': Cloud, 'code': CodeXml, 'coffee': Coffee,
+  'enter': CornerDownLeft, 'download': Download, 'more': Ellipsis, 'diff': FileDiff, 'file': FileText, 'files': Files, 'folder': Folder,
+  'compact': FoldVertical, 'carousel': GalleryHorizontal, 'web': Globe, 'image': Image, 'inbox': Inbox, 'grid': LayoutGrid, 'wiki': LibraryBig,
+  'steps': ListChecks, 'loading': LoaderCircle, 'expand': Maximize2, 'message': MessageSquareText, 'minus': Minus, 'moon': Moon,
+  'attach': Paperclip, 'page': PanelTop, 'pencil': PencilLine, 'pin': Pin, 'unpin': PinOff, 'plus': Plus, 'refresh': RefreshCw, 'repeat': Repeat,
+  'search': Search, 'settings': Settings, 'phone': Smartphone, 'stop': CircleStop, 'terminal': SquareTerminal, 'sun': Sun, 'grep': TextSearch,
+  'trash': Trash2, 'beach': TreePalm, 'font': Type, 'tool': Wrench, 'close': X, 'sidecar': Satellite, 'keyboard': Keyboard,
 } satisfies Record<string, Component<LucideProps>>
 
 export type IconName = keyof typeof icons
 
-export function Icon(props: { name: string; size?: number; class?: string; label?: string }) {
-  return <Dynamic component={icons[props.name as IconName] || Wrench} size={props.size ?? 16} class={props.class}
+export function Icon(props: { name: IconName; size?: number; class?: string; label?: string }) {
+  return <Dynamic component={icons[props.name]} size={props.size ?? 16} class={props.class}
     aria-hidden={props.label ? undefined : 'true'} aria-label={props.label}/>
 }
 

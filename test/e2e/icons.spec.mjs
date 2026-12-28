@@ -35,7 +35,7 @@ for (const engine of ['webkit','chromium']) {
     await button('Name and icon').locator('.lucide-rocket').waitFor()
     await touch('Close menu')
     await touch('Chats')
-    await page.locator('.library-rows .topic .lucide-rocket').waitFor()
+    await row.locator('.topic .lucide-rocket').waitFor()
     await row.getByText('Draft',{exact:true}).waitFor()
     assert.equal(await page.locator('.library-rows').getByText('Draft',{exact:true}).count(),1)
     await page.getByLabel('Search chats and messages').fill('Story')
