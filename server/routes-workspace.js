@@ -63,7 +63,7 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
   app.get('/api/inbox/copilot/feedback', wrap(req => ({ feedback: inboxCopilot.readRecentFeedback(Number(req.query.limit) || 30) })))
   app.post('/api/inbox/copilot/feedback', wrap(req => inboxCopilot.recordFeedback(req.body || {})))
-  app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id)))
+  app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id, { opened: true })))
   app.post('/api/inbox/:id/reply', wrap(req => inbox.reply(req.params.id, req.body?.text, { keepOpen: Boolean(req.body?.keepOpen) })))
   app.post('/api/inbox/:id/mark', wrap(req => inbox.mark(req.params.id, req.body || {})))
 

@@ -75,6 +75,22 @@ test('waits a minute and skips fast answers except questions, even without a sum
   })
 })
 
+test('opening a chat keeps the question in Needs you and cancels its pending alert', async t => {
+  const { service, clock, calls, add, inbox, reply } = example(t)
+  await add('Phone')
+  const { sessionId } = reply([user(100), answer('Red or blue?')])
+  const question = await inbox.recordTurnEnd(sessionId, 'Red or blue?')
+  assert.equal(question.kind, 'needs_you')
+  assert.equal(inbox.clearForSession(sessionId, { opened: true }).cleared, 0)
+  assert.equal(inbox.actionCount(), 1)
+  assert.equal(inbox.unreadCount(), 0)
+  clock.value += SETTLE
+  await service.tick()
+  assert.equal(calls.length, 0)
+  assert.deepEqual(inbox.clearForSession(sessionId).ids, [question.id])
+  assert.equal(inbox.actionCount(), 0)
+})
+
 test('only replies to human input qualify, with a final answer and an unread card', () => {
   const pick = (c, s, messages = [user(), answer()], working = false) => chatAlert(c, s, { messages, working }, at + SETTLE)
   for (const patch of [{ unread: false }, { archived: true }, { source: 'digest' }, { snoozedUntil: at + HOUR }, { updatedAt: at - 6 * HOUR }]) {

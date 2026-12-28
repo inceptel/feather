@@ -33,9 +33,10 @@ test('inbox skips foreground updates, auto-archives on reply and clearForSession
     assert.equal(inbox.list().length, 0)
 
     // Background routine update appears in updates, not actionCount
-    const bgUpdate = await inbox.recordTurnEnd('c1', 'Done updating notes.', { isForeground: false })
+    const bgUpdate = await inbox.recordTurnEnd('c1', 'Done updating notes. ![](map.png)', { isForeground: false })
     assert.equal(bgUpdate.kind, 'update')
     assert.equal(bgUpdate.source, 'chat')
+    assert.deepEqual(bgUpdate.attachments, [{ type: 'image', target: 'map.png', title: 'map.png' }])
     assert.equal(inbox.actionCount(), 0)
     assert.equal(inbox.counts().updates, 1)
 
@@ -56,6 +57,39 @@ test('inbox skips foreground updates, auto-archives on reply and clearForSession
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('opening marks questions read, archives only updates and broadcasts the new counts', t => {
+  const dir = tmpDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'inbox.json')
+  const now = Date.now()
+  const card = { sessionId: 'one', unread: true, archived: false, updatedAt: now }
+  const cards = [
+    { ...card, id: 'a', kind: 'needs_you' },
+    { ...card, id: 'b', kind: 'update' },
+    { ...card, id: 'c', kind: 'needs_you', sessionId: 'two' },
+    { ...card, id: 'd', kind: 'needs_you', snoozedUntil: now + 60_000, unread: false },
+  ]
+  fs.writeFileSync(file, JSON.stringify({ cards }))
+  const changes = []
+  const inbox = createInboxService({ file, onUpdate: event => changes.push(event) })
+  const open = id => inbox.clearForSession(id, { opened: true })
+  assert.deepEqual(open('one').ids, ['b'])
+  assert.deepEqual(inbox.list().map(c => [c.id, c.unread]), [['a', false], ['c', true], ['d', false]])
+  assert.equal(changes[0].actionCount, 2)
+  assert.equal(changes[0].counts.snoozed, 1)
+  assert.equal(changes[0].unread, 1)
+  assert.equal(open('one').cleared, 0)
+  assert.equal(changes.length, 1)
+  assert.equal(open('two').cleared, 0)
+  assert.equal(changes[1].unread, 0)
+  // Successful send and the fixed-chat Shortcut call this without opened.
+  assert.deepEqual(inbox.clearForSession('one').ids, ['a', 'd'])
+  assert.equal(inbox.counts().snoozed, 0)
+  assert.equal(inbox.actionCount(), 1)
+  inbox.mark('c', { archived: true })
+  assert.equal(inbox.actionCount(), 0)
 })
 
 test('inbox auto-expires stale updates (>48h), preserves needs_you, snoozes and wakes', async () => {
@@ -178,7 +212,7 @@ test('HTTP inbox bulk and session clear endpoints work end to end', async () => 
     })
     await fetch(`${base}/api/inbox/digest`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Approve PR', summary: 'Needs signoff', kind: 'needs_you', source: 'email' }),
+      body: JSON.stringify({ title: 'Approve PR', summary: 'Needs signoff', kind: 'needs_you', source: 'email', sessionId: 'sess-2' }),
     })
 
     assert.equal((await fetch(`${base}/api/inbox/autoswipe`)).status, 404)
@@ -193,6 +227,14 @@ test('HTTP inbox bulk and session clear endpoints work end to end', async () => 
     const afterClear = await fetch(`${base}/api/inbox`).then(r => r.json())
     assert.equal(afterClear.counts.updates, 0)
     assert.equal(afterClear.actionCount, 1)
+
+    const opened = await fetch(`${base}/api/inbox/session/sess-2/clear`, { method: 'POST' }).then(r => r.json())
+    assert.equal(opened.cleared, 0)
+    const { cards, actionCount, unread } = await fetch(`${base}/api/inbox`).then(r => r.json())
+    assert.equal(actionCount, 1)
+    assert.equal(unread, 0)
+    assert.equal(cards[0].sessionId, 'sess-2')
+    assert.equal(cards[0].unread, false)
 
     const bulk = await fetch(`${base}/api/inbox/bulk`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

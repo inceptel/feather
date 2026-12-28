@@ -123,13 +123,8 @@ export function createInboxService({
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 
-  function unreadCount() {
-    return counts().unread
-  }
-
-  function actionCount() {
-    return counts().action
-  }
+  const unreadCount = () => counts().unread
+  const actionCount = () => counts().action
 
   function upsertCard(card) {
     let saved
@@ -335,19 +330,24 @@ export function createInboxService({
     return updated
   }
 
-  function clearForSession(sessionId) {
+  function clearForSession(sessionId, { opened = false } = {}) {
     if (!sessionId) return { ok: true, cleared: 0, ids: [] }
     const ids = []
+    let read = false
     state.update(doc => ({
       cards: doc.cards.map(c => {
-        if (!c.archived && c.sessionId === sessionId) {
-          ids.push(c.id)
-          return normalizeCard({ ...c, archived: true, unread: false, snoozedUntil: null })
+        if (c.archived || c.sessionId !== sessionId) return c
+        // Seeing a question stops its alert. Only an answer or Archive resolves it.
+        if (opened && c.kind === 'needs_you') {
+          if (!c.unread) return c
+          read = true
+          return { ...c, unread: false }
         }
-        return c
+        ids.push(c.id)
+        return normalizeCard({ ...c, archived: true, unread: false, snoozedUntil: null })
       }),
     }))
-    if (ids.length) emitUpdate('clear_session', { sessionId, ids })
+    if (read || ids.length) emitUpdate('clear_session', { sessionId, ids })
     return { ok: true, cleared: ids.length, ids }
   }
 
