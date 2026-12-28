@@ -48,7 +48,7 @@ export function Sidebar(props: {
   onOpenAgentMenu: () => void
   sessions: SessionItem[]
   pins: Record<string, PinMeta>
-  quickLinks: QuickLink[]
+  quickLinks?: QuickLink[]
   inboxUnread: number
   searchQuery: string
   searching?: boolean
@@ -56,7 +56,6 @@ export function Sidebar(props: {
   showArchived: boolean
   onToggleArchived: () => void
   onRestoreChat: (id: string) => void
-  onRenameChat: (id: string, title: string) => void
   onNewChat: (agent?: string) => void
   creating: boolean
   startFailed: boolean
@@ -67,8 +66,7 @@ export function Sidebar(props: {
   const [settings, setSettings] = createSignal<'Phone alerts' | 'Settings'>()
   const [subTab, setSubTab] = createSignal<'chats' | 'links'>('chats')
   const [collapsedSections, setCollapsedSections] = createSignal<Set<string>>(readStringSetPref(COLLAPSED_SECTIONS_KEY))
-  let tabs!: HTMLDivElement
-  glide(() => tabs, '.pill.active')
+  const linksOpen = () => !!props.quickLinks?.length && subTab() === 'links'
 
   const isSectionCollapsed = (key: string) => !props.searchQuery.trim() && collapsedSections().has(key)
   const toggleSection = (key: string) => {
@@ -118,7 +116,7 @@ export function Sidebar(props: {
   }
   const openChat = (s: SessionItem) => go({ kind: 'chat', id: s.id, tab: frontFirst(s) ? 'page' : 'chat' })
   const row = (s: SessionItem) => <SidebarChatRow chat={s} active={props.route.kind === 'chat' && props.route.id === s.id} frontFirst={frontFirst(s)} model={props.modelFor(s.id)}
-    onOpen={() => openChat(s)} onOpenSidecar={() => go({ kind: 'chat', id: s.id, tab: 'sidecar' })} onRename={title => props.onRenameChat(s.id, title)}/>
+    onOpen={() => openChat(s)} onOpenSidecar={() => go({ kind: 'chat', id: s.id, tab: 'sidecar' })}/>
   const section = (label: string, count: () => number, rows: () => JSX.Element) => <>
     <button type="button" class="section-toggle" aria-expanded={!isSectionCollapsed(label)} onClick={() => toggleSection(label)}>
       <span><Icon name="chevron-down" size={14} class="turn"/>{label}</span>
@@ -156,13 +154,15 @@ export function Sidebar(props: {
           </Show>
           <SidebarNav route={props.route} unread={props.inboxUnread} go={go}/>
 
-          <div class="sidebar-tabs" ref={tabs}>
-            <button class={`pill ${subTab() === 'chats' ? 'active' : ''}`} onClick={() => setSubTab('chats')}>Chats</button>
-            <button class={`pill ${subTab() === 'links' ? 'active' : ''}`} onClick={() => setSubTab('links')}>Proxy Links <Count n={props.quickLinks.length}/></button>
-          </div>
+          <Show when={props.quickLinks?.length}>{count =>
+            <div class="sidebar-tabs" ref={el => glide(() => el, '.pill.active')}>
+              <button class={`pill ${subTab() === 'chats' ? 'active' : ''}`} onClick={() => setSubTab('chats')}>Chats</button>
+              <button class={`pill ${subTab() === 'links' ? 'active' : ''}`} onClick={() => setSubTab('links')}>Proxy Links <Count n={count()}/></button>
+            </div>
+          }</Show>
         </div>
 
-        <Show when={subTab() === 'chats'}>
+        <Show when={!linksOpen()}>
           <div class="sidebar-search">
             <Icon name="search"/>
             <input class="search-input" placeholder="Search all chats…" value={props.searchQuery}
@@ -204,7 +204,7 @@ export function Sidebar(props: {
           </div>
         </Show>
 
-        <Show when={subTab() === 'links'}>
+        <Show when={linksOpen()}>
           <div class="sidebar-scroll sidebar-links">
             <button class="btn btn-primary" onClick={props.onAddQuickLink}><Icon name="plus"/>Add proxy or quick link</button>
             <For each={props.quickLinks}>{(link, i) => (
@@ -227,7 +227,15 @@ export function Sidebar(props: {
       </aside>
       <Show when={settings()}>{title =>
         <SettingsDialog title={title()} dismiss={() => setSettings(undefined)}>
-          <Show when={title() === 'Phone alerts'} fallback={<><KeyboardBumpControl/><ChatHelpers/></>}>
+          <Show when={title() === 'Phone alerts'} fallback={<>
+            <KeyboardBumpControl/>
+            <ChatHelpers/>
+            <Show when={props.quickLinks?.length === 0}>
+              <button class="overflow-item" onClick={() => { setSettings(undefined); props.onAddQuickLink() }}>
+                <Icon name="plus"/>Add proxy or quick link
+              </button>
+            </Show>
+          </>}>
             <PhoneAlerts/>
           </Show>
         </SettingsDialog>

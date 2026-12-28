@@ -2,7 +2,7 @@ import { Show, Suspense, createEffect, createMemo, createSignal, onCleanup, onMo
 import { createAgentList } from './lib/useAgents'
 import {
   clearInboxForChat, deleteChat, fetchInbox, fetchPins, fetchQuickLinks,
-  interruptChat, renameChat, resumeChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
+  interruptChat, renameChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
   type PinMeta, type QuickLink,
 } from './api'
 import { apiUrl } from './lib/path'
@@ -40,7 +40,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false))
   const { agents, refreshAgents } = createAgentList()
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
-  const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>([])
+  const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>()
   const [inboxUnread, setInboxUnread] = createSignal(0)
   const [inboxTick, setInboxTick] = createSignal(0)
   const [briefTick, setBriefTick] = createSignal(0)
@@ -121,7 +121,7 @@ export default function App() {
 
   const chat = createChatSession({
     currentChatId,
-    onFrontUpdated: () => setFrontTick(t => t + 1),
+    onFrontUpdated: () => { setFrontTick(t => t + 1); void refreshSessions() },
     onSessionsChanged: () => void refreshSessions(),
     onResetMenu: () => setMenuOpen(false),
     onStreamStatus: st => st === 'connected' ? net.reportStreamConnected() : net.reportStreamDisconnected(),
@@ -157,7 +157,7 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     void Promise.all([
       fetchPins().catch(() => ({})),
-      fetchQuickLinks().catch(() => []),
+      fetchQuickLinks().catch(error => { console.warn('[sidebar] could not load quick links', error); return undefined }),
       fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
     ]).then(([pl,ql,ib]) => {
       setPins(pl)
@@ -192,19 +192,21 @@ export default function App() {
   })
 
   async function handleAddQuickLink() {
+    const links = quickLinks()
+    if (!links) return
     const label = await askPrompt('Link label', 'e.g. Jelly, Grafana, CAD')
     if (!label?.trim()) return
     const url = await askPrompt('Link URL or proxy path', 'e.g. /jelly/ or https://...')
     if (!url?.trim()) return
-    const next = [...quickLinks(), { label: label.trim(), url: url.trim() }]
+    const next = [...links, { label: label.trim(), url: url.trim() }]
     await saveQuickLinks(next)
     setQuickLinks(next)
   }
 
   async function handleRemoveQuickLink(idx: number) {
-    const item = quickLinks()[idx]
-    if (!item || !(await askConfirm(`Remove "${item.label}"?`))) return
-    const next = quickLinks().filter((_, i) => i !== idx)
+    const links = quickLinks()
+    if (!links?.[idx] || !(await askConfirm(`Remove "${links[idx].label}"?`))) return
+    const next = links.filter((_, i) => i !== idx)
     await saveQuickLinks(next)
     setQuickLinks(next)
   }
@@ -243,7 +245,6 @@ export default function App() {
         showArchived={showArchived()}
         onToggleArchived={() => { const next = !showArchived(); setShowArchived(next); void refreshSessions(searchQuery(), next) }}
         onRestoreChat={async (id) => { await unarchiveChat(id); await refreshSessions(searchQuery(), showArchived()) }}
-        onRenameChat={async (id, title) => { await renameChat(id, title); await refreshSessions() }}
         onNewChat={launcher.launch}
         startFailed={launcher.failed()}
         creating={launcher.creating()}
@@ -298,7 +299,7 @@ export default function App() {
             if (next?.trim()) { await renameChat(id, next.trim()); await refreshSessions() }
           }}
           onInterrupt={async () => { chat.clearWorking(); await interruptChat(currentChatId()!) }}
-          onResume={async () => { await resumeChat(currentChatId()!); await refreshSessions() }}
+          working={chat.working()} onTab={setChatTab}
           onArchive={async () => {
             const id = currentChatId()!
             if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return

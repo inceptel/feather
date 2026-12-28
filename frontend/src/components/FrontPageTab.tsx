@@ -51,6 +51,7 @@ export function FrontPageTab(props: {
       const res = await fetchChatLinks(sid, { signal: ac.signal })
       if (myGen !== loadGen || ac.signal.aborted) return
       setLinks(res.links)
+      if (reset) setAdding(!res.links.length)
       setError('')
       const f = res.links.find(l => l.front && l.kind === 'file' && !l.missing)
       if (f && ['md', 'text'].includes(fileKind(f.target))) {

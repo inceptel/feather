@@ -44,7 +44,8 @@ export function ChatHeader(props: {
   onTogglePin: () => Promise<void>
   onRename: () => Promise<void>
   onInterrupt: () => Promise<void>
-  onResume: () => Promise<void>
+  working: boolean
+  onTab: (tab: 'page' | 'sidecar') => void
   onArchive: () => Promise<void>
 }) {
   return (
@@ -84,17 +85,6 @@ export function ChatHeader(props: {
         </div>
       </Show>
       <div class="topbar-actions">
-        <Show when={props.route.kind === 'chat'}>
-          <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
-            <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">
-              Stop<span class="auto-label"> auto</span>
-            </Show>
-          </button>
-          <ChatOverflow open={props.menuOpen} chatId={props.currentChatId} pinned={!!props.pins[props.currentChatId || '']?.pinned} promptsOnly={props.promptsOnly}
-            onKeepWorking={props.currentSession?.autopilot?.enabled ? undefined : props.onToggleAutopilot}
-            onToggle={props.onToggleOverflow} onClose={props.onCloseOverflow} onTogglePromptsOnly={props.onTogglePromptsOnly} onTogglePin={props.onTogglePin}
-            onRename={props.onRename} onInterrupt={props.onInterrupt} onResume={props.onResume} onArchive={props.onArchive}/>
-        </Show>
         <button
           type="button"
           class="btn btn-icon bug-capture-btn"
@@ -105,6 +95,13 @@ export function ChatHeader(props: {
         >
           {props.capturingBug ? <Icon name="loading" size={19} class="spin"/> : <Icon name="camera" size={19}/>}
         </button>
+        <Show when={props.route.kind === 'chat' && props.currentChatId}>{id =>
+          <ChatOverflow open={props.menuOpen} chatId={id()} session={props.currentSession}
+            pinned={!!props.pins[id()]?.pinned} promptsOnly={props.promptsOnly} working={props.working}
+            onKeepWorking={props.onToggleAutopilot} onTab={props.onTab} onToggle={props.onToggleOverflow}
+            onClose={props.onCloseOverflow} onTogglePromptsOnly={props.onTogglePromptsOnly} onTogglePin={props.onTogglePin}
+            onRename={props.onRename} onInterrupt={props.onInterrupt} onArchive={props.onArchive}/>
+        }</Show>
       </div>
     </header>
   )

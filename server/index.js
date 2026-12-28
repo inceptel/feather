@@ -277,7 +277,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
   app.post('/api/sessions/:id/rename', wrap(req => chats.rename(req.params.id, req.body?.title)))
   app.post('/api/sessions/:id/delete', wrap(req => chats.deleteChat(req.params.id)))
   app.post('/api/sessions/:id/unarchive', wrap(req => chats.unarchiveChat(req.params.id)))
-  app.get('/api/sessions/:id/diff', wrap(req => chats.gitDiff(req.params.id)))
+  app.get('/api/sessions/:id/diff', wrap(req => chats.gitDiff(req.params.id, req.query.summary === '1')))
   app.get('/api/sessions/:id/export', (req, res) => {
     try {
       const md = chats.exportMarkdown(req.params.id)

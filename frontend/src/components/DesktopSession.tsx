@@ -1,6 +1,6 @@
 import { createReplies, Replies } from '../replies/desk'
-import { lazy, Show, Suspense } from 'solid-js'
-import { resumeChat, type AgentInfo, type SessionItem } from '../api'
+import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js'
+import { fetchDiffStatus, resumeChat, type AgentInfo, type SessionItem } from '../api'
 import type { createChatSession } from '../lib/useChatSession'
 import { glide } from '../lib/glide'
 import { LiveThread } from '../live/LiveThread'
@@ -36,21 +36,45 @@ export function DesktopSession(props: {
   const { chat, setChatTab, navigate, refreshSessions, askConfirm, setPreview } = props
   let tabs!: HTMLDivElement
   glide(() => tabs, '.pill.active')
+  const [changed, setChanged] = createSignal('')
+  const statusKey = createMemo(() => {
+    const s = props.session
+    return s?.cwd && props.tab === 'chat' ? s.id + s.updatedAt : ''
+  })
+  createEffect(() => {
+    if (!statusKey()) return
+    const id = props.sessionId
+    const controller = new AbortController()
+    const { signal } = controller
+    const timer = setTimeout(async () => {
+      try {
+        const status = await fetchDiffStatus(id, signal)
+        if (!signal.aborted) setChanged(status.changed ? id : '')
+      } catch (error) {
+        if (!signal.aborted) console.warn('[workspace] could not check for changes', error)
+      }
+    }, 250)
+    onCleanup(() => { clearTimeout(timer); controller.abort() })
+  })
   const peers = () => (props.session?.sidecars || []).reduce((n, g) => n + (g.peers?.length || 0), 0)
   return <>
     <div class="pill-tabs" ref={tabs}>
       <button class={`pill ${props.tab === 'chat' ? 'active' : ''}`} onClick={() => { setChatTab('chat'); chat.reload() }}><Icon name="message" size={15}/>Chat</button>
-      <button class={`pill ${props.tab === 'page' ? 'active' : ''}`} onClick={() => setChatTab('page')}>
-        <Icon name={props.session?.hasFrontPage ? 'page' : 'open'} size={15}/>{props.session?.hasFrontPage ? 'Page' : 'Links'}
-      </button>
-      <button class={`pill ${props.tab === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>
-        <Icon name="sidecar" size={15}/>Sidecar
-        <Show when={peers() > 0}><Count n={peers()}/></Show>
-      </button>
-      <button class={`pill ${props.tab === 'diff' ? 'active' : ''}`} onClick={() => setChatTab('diff')}><Icon name="diff" size={15}/>Diff</button>
       <button class={`pill ${props.tab === 'terminal' ? 'active' : ''}`} onClick={() => setChatTab('terminal')}><Icon name="terminal" size={15}/>Terminal</button>
-      <Show when={props.session?.cwd}>
-        <button class="pill" onClick={() => navigate({ kind: 'files', dir: props.session!.cwd })}><Icon name="folder" size={15}/>Folder</button>
+      <button class="pill" onClick={() => navigate({ kind: 'files', dir: props.session?.cwd })}><Icon name="folder" size={15}/>Folder</button>
+      <Show when={props.tab === 'sidecar' || props.session?.sidecars?.length || props.session?.isSidecarPeer}>
+        <button class={`pill ${props.tab === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>
+          <Icon name="sidecar" size={15}/>Sidecar
+          <Show when={peers() > 0}><Count n={peers()}/></Show>
+        </button>
+      </Show>
+      <Show when={props.tab === 'diff' || changed() === props.sessionId}>
+        <button class={`pill ${props.tab === 'diff' ? 'active' : ''}`} onClick={() => setChatTab('diff')}><Icon name="diff" size={15}/>Diff</button>
+      </Show>
+      <Show when={props.tab === 'page' || props.session?.hasFrontPage || props.session?.hasLinks}>
+        <button class={`pill ${props.tab === 'page' ? 'active' : ''}`} onClick={() => setChatTab('page')}>
+          <Icon name={props.session?.hasFrontPage ? 'page' : 'open'} size={15}/>{props.session?.hasFrontPage ? 'Page' : 'Links'}
+        </button>
       </Show>
     </div>
     <Show when={props.tab === 'chat'}>

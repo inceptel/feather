@@ -8,7 +8,7 @@ async function sessions(ui) {
   const {a,b,page,root}=ui
   const rows=[a,b].map(({id},i)=>({
     id,agent:'codex',title:i?'Second project':'Story plan for autumn',cwd:root,updatedAt:new Date().toISOString(),
-    hasFrontPage:!!i,isActive:true,hasTmux:true,autopilot:null,
+    hasFrontPage:!!i,hasLinks:!i,isActive:true,hasTmux:true,autopilot:null,
   }))
   await page.route(/\/api\/sessions\?/,r=>{
     const id=new URL(r.request().url()).searchParams.get('id')

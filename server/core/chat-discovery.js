@@ -1,5 +1,6 @@
 import fs from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { inspectIdle, sameTranscript } from './idle.js'
 import { activeTmuxSessions, killIfStillIdle } from '../tmux.js'
 import { allAdapters, bookmarkId, detectAgentForSession, getAdapter } from '../harnesses/index.js'
@@ -7,6 +8,7 @@ import { lastMessageMsFromFile } from './stream.js'
 import { createSessionFactsCache } from './session-facts-cache.js'
 import { createModelLookup } from '../harnesses/models.js'
 
+const run = promisify(execFile)
 const ACTIVE_MS = 10 * 60 * 1000
 const LEGACY_WORKER_TITLE_RE = /^(?:caretaker|marketer|replyguy)\s*[·:–-]|^wiki caretaker:/i
 
@@ -78,8 +80,6 @@ export function createChatDiscovery({
   searchIndex,
   linksService,
   getMessages,
-  resolveAdapter,
-  resolveTranscriptPath,
   listSidecarGroups = () => [],
   isSending = () => false,
 }) {
@@ -196,6 +196,7 @@ export function createChatDiscovery({
         isActive,
         hasTmux,
         hasFrontPage: linksService.hasFrontPage(mergedEntry),
+        hasLinks: !!entry?.links?.length,
         autopilot: entry?.autopilot || null,
         isSidecarPeer: Boolean(entry?.isSidecarPeer),
         automated: Boolean(entry?.automated),
@@ -230,6 +231,7 @@ export function createChatDiscovery({
         isActive,
         hasTmux: isActive,
         hasFrontPage: linksService.hasFrontPage(entry),
+        hasLinks: !!entry.links?.length,
         autopilot: entry.autopilot || null,
         isSidecarPeer: Boolean(entry.isSidecarPeer),
         automated: Boolean(entry.automated),
@@ -264,25 +266,30 @@ export function createChatDiscovery({
     return lines.join('\n')
   }
 
-  function gitDiff(sessionId) {
-    const meta = chatsState.read()
-    let cwd = meta[sessionId]?.cwd
+  // Probe only the open workspace. A tab badge needs no patch contents
+  // and must not block chat streams or take a write lock on the index.
+  async function gitDiff(sessionId, summary = false) {
+    const empty = summary ? { changed: false } : { isGit: false, files: [], diff: '' }
+    let cwd = chatsState.read()[sessionId]?.cwd
     if (!cwd) {
-      const fpath = resolveTranscriptPath(sessionId)
-      if (fpath) {
-        const adapter = resolveAdapter(sessionId)
-        try { cwd = adapter?.extractMeta(fs.readFileSync(fpath).subarray(0, 32 * 1024))?.cwd } catch {}
-      }
+      if (!latestFiles) collectCandidates()
+      const file = latestFiles.get(sessionId)
+      if (file) cwd = inspectCandidate(file).cwd
     }
-    if (!cwd || !fs.existsSync(cwd)) return { isGit: false, files: [], diff: '' }
+    if (!cwd || !fs.existsSync(cwd)) return empty
+    const git = async (...args) => (await run('git', ['--no-optional-locks', '-C', cwd, ...args],
+      { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 8000, env: { ...process.env, LC_ALL: 'C' } })).stdout
     try {
-      const root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-      const status = execFileSync('git', ['-C', root, 'status', '--short'], { encoding: 'utf8' })
-      const diff = execFileSync('git', ['-C', root, 'diff', '--no-color'], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 })
+      const status = await git('status', '--porcelain')
+      if (summary) return { changed: !!status }
+      const root = (await git('rev-parse', '--show-toplevel')).trim()
+      const diff = await git('diff', '--no-color', '--no-ext-diff')
       const files = status.split('\n').filter(Boolean).map(l => ({ status: l.slice(0, 2).trim(), path: l.slice(3).trim() }))
       return { isGit: true, root, files, diff: diff.slice(0, 120_000) }
-    } catch {
-      return { isGit: false, files: [], diff: '' }
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.stderr?.includes('not a git repository')) return empty
+      console.warn('[workspace] git status or diff failed', error.code)
+      throw new Error('Could not read the workspace changes.')
     }
   }
 
