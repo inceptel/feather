@@ -23,7 +23,7 @@ export function ChatStatusBanners(props: {
   )
 }
 
-const PLACES: Record<RouteView['kind'], string> = { inbox: 'Inbox', brief: 'Brief', chat: 'Chat', wiki: 'Wiki', files: 'Files', scheduler: 'Jobs', costs: 'Usage', shell: 'Terminal' }
+const PLACES: Record<RouteView['kind'], string> = { inbox: 'Inbox', chat: 'Chat', wiki: 'Wiki', files: 'Files', scheduler: 'Jobs', costs: 'Usage', shell: 'Terminal' }
 
 export function ChatHeader(props: {
   model?: ChatModel

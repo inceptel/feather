@@ -5,7 +5,7 @@ import { Count, Icon, type IconName } from './Icon'
 import type { RouteView } from './Sidebar'
 
 type Place = { kind: Exclude<RouteView['kind'], 'chat'>; label: string; icon: IconName }
-const MAIN: Place[] = [{ kind: 'inbox', label: 'Inbox', icon: 'inbox' }, { kind: 'brief', label: 'Brief', icon: 'brief' }, { kind: 'costs', label: 'Usage', icon: 'usage' }, { kind: 'wiki', label: 'Wiki', icon: 'wiki' }]
+const MAIN: Place[] = [{ kind: 'inbox', label: 'Inbox', icon: 'inbox' }, { kind: 'costs', label: 'Usage', icon: 'usage' }, { kind: 'wiki', label: 'Wiki', icon: 'wiki' }]
 const MORE: Place[] = [{ kind: 'files', label: 'Files', icon: 'folder' }, { kind: 'scheduler', label: 'Jobs', icon: 'jobs' }, { kind: 'shell', label: 'Terminal', icon: 'terminal' }]
 
 export function SidebarNav(props: { route: RouteView; unread: number; go: (view: RouteView) => void }) {

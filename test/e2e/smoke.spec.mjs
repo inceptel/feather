@@ -324,20 +324,23 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.locator('.pill', { hasText: 'Last 24 hours' }).waitFor()
     assert.deepEqual(await smallTargets(), [], 'Costs view has touch targets under 44px')
 
-    // Brief view: capture item, check Write/Prefs/iOS Shortcut tabs, verify >=44px touch targets
-    await mpage.goto(`${base}/?layout=desktop#brief`, { waitUntil: 'domcontentloaded' })
-    await mpage.locator('button.pill', { hasText: /^Read/ }).waitFor()
-    await mpage.locator('input[placeholder*="Paste any URL"]').fill('Watch Severance Season 2')
-    await mpage.locator('select[aria-label="Capture bucket"]').selectOption('watch')
-    await mpage.locator('button', { hasText: 'Capture' }).click()
-    await mpage.locator('article.card', { hasText: 'Severance' }).waitFor()
-    assert.deepEqual(await smallTargets(), [], 'Brief view has touch targets under 44px')
-    await mpage.locator('button.pill', { hasText: 'Write' }).click()
-    await mpage.locator('textarea[placeholder*="Write freely"]').waitFor()
-    await mpage.locator('button.pill', { hasText: 'Prefs' }).click()
-    await mpage.locator('button', { hasText: /Save PREFS|Saved/ }).waitFor()
-    await mpage.locator('button.pill', { hasText: 'iOS Shortcut' }).click()
-    await mpage.locator('button', { hasText: 'Copy Bearer Header' }).waitFor()
+    // The Wiki editor is also where scratch notes and preferences are edited.
+    const wiki = path.join(root, 'wiki')
+    fs.mkdirSync(wiki, { recursive: true })
+    for (const name of ['Home.md', 'SCRATCHPAD.md', 'PREFS.md']) fs.writeFileSync(path.join(wiki, name), '# ' + name)
+    await mpage.goto(`${base}/?layout=desktop#wiki`, { waitUntil: 'domcontentloaded' })
+    for (const name of ['SCRATCHPAD.md', 'PREFS.md']) {
+      await mpage.locator('select.search-input').selectOption(name)
+      await mpage.locator('.markdown h1', { hasText: name }).waitFor()
+      await mpage.getByRole('button', { name: 'Edit', exact: true }).click()
+      const editor = mpage.locator('textarea.composer-textarea')
+      assert.equal(await editor.inputValue(), '# ' + name)
+      assert.deepEqual(await smallTargets(), [], 'Wiki editor has touch targets under 44px')
+      await editor.fill('Edited ' + name)
+      await mpage.getByRole('button', { name: 'Save', exact: true }).click()
+      await mpage.locator('.markdown', { hasText: 'Edited ' + name }).waitFor()
+      assert.equal(fs.readFileSync(path.join(wiki, name), 'utf8').trim(), 'Edited ' + name)
+    }
 
     await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })

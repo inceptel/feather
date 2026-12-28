@@ -15,7 +15,6 @@ import { SidebarNav } from './SidebarNav'
 export type ChatTab = 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal'
 export type RouteView =
   | { kind: 'inbox' }
-  | { kind: 'brief' }
   | { kind: 'chat'; id: string; tab?: ChatTab }
   | { kind: 'wiki'; page?: string }
   | { kind: 'files'; dir?: string }

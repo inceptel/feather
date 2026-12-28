@@ -48,8 +48,8 @@
 .new-empty { margin: 0; padding: 12px; color: var(--text-muted); font-size: 13px; }
 
 /* Places */
-.nav-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
-.nav-row-more { grid-template-columns: repeat(4, 1fr); padding-top: 8px; }
+.nav-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.nav-row-more { padding-top: 8px; }
 .nav-btn {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 5px 0 3px; border: 0; background: none;
   color: var(--text-muted); font: 550 11.5px/1.25 var(--sans); text-decoration: none; cursor: pointer; border-radius: 12px;

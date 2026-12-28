@@ -21,7 +21,6 @@ import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { ConnectionBar } from './components/ConnectionBar'
 import { InboxView } from './components/InboxView'
-import { BriefView } from './components/BriefView'
 import { WikiView } from './components/WikiView'
 import { DesktopSession, Terminal } from './components/DesktopSession'
 import { FilePreviewDrawer, FilesView } from './components/FilesView'
@@ -43,7 +42,6 @@ export default function App() {
   const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>()
   const [inboxUnread, setInboxUnread] = createSignal(0)
   const [inboxTick, setInboxTick] = createSignal(0)
-  const [briefTick, setBriefTick] = createSignal(0)
   const [frontTick, setFrontTick] = createSignal(0)
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
   const [modalSpec, setModalSpec] = createSignal<ModalSpec | null>(null)
@@ -89,7 +87,6 @@ export default function App() {
     if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
     const es = new EventSource(apiUrl('/api/events'))
     es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(inboxBadgeCount(r))).catch(() => {}) })
-    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
     es.addEventListener('sessions_changed', () => void refreshSessions())
     es.onerror = () => {
       if (es === globalEvents && typeof navigator !== 'undefined' && navigator.onLine === false) net.handleOffline()
@@ -326,9 +323,6 @@ export default function App() {
 
         <Show when={route().kind === 'inbox'}>
           <InboxView refreshTick={inboxTick()} onUnreadChange={setInboxUnread} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
-        </Show>
-        <Show when={route().kind === 'brief'}>
-          <BriefView refreshTick={briefTick()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} confirm={askConfirm} />
         </Show>
         <Show when={route().kind === 'wiki'}><WikiView confirm={askConfirm} /></Show>
         <Show when={route().kind === 'files'}>
