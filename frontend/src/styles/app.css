@@ -6,8 +6,8 @@
   --border: #222e40;
   --border-subtle: #18212f;
   --text: #e8edf5;
-  --text-secondary: #b7c2d4;
-  --text-muted: #98a6bb;
+  --text-secondary: #c1cce0;
+  --text-muted: #a3b1c6;
   --accent: #4aba6a;
   --accent-dim: rgba(74, 186, 106, 0.16);
   --danger: #ef6f6c;
@@ -202,8 +202,8 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .markdown tbody:last-child tr:last-child td, .markdown table > tr:last-child td { border-bottom: 0; }
 .markdown th { background: var(--bg-panel); font-weight: 600; white-space: normal; line-height: 1.35; padding: 9px 10px; }
 .markdown .md-col-compact { white-space: nowrap; width: 1%; }
-.markdown .md-col-medium { min-width: 6.5rem; white-space: normal; overflow-wrap: break-word; word-break: normal; }
-.markdown .md-col-wide { min-width: 9rem; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+.markdown .md-col-medium { min-width: 10rem; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+.markdown .md-col-wide { min-width: 13rem; white-space: normal; overflow-wrap: break-word; word-break: normal; }
 .markdown .md-table-frame.has-expand thead tr:first-child th:last-child,
 .markdown .md-table-frame.has-expand table > tbody:first-child > tr:first-child > :last-child { padding-right: 40px; }
 .markdown .md-table-expand { position: absolute; top: 0; right: 0; z-index: 3; min-width: var(--touch); min-height: var(--touch); padding: 5px 6px 0 0; margin: 0; border: 0; background: transparent; color: var(--text-muted); cursor: zoom-in; display: inline-flex; align-items: flex-start; justify-content: flex-end; }
