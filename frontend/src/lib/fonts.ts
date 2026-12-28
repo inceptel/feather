@@ -85,8 +85,12 @@ export function chooseFont(name: string) {
 export function startFonts() {
   let saved = ''
   try { saved = localStorage.getItem(KEY) || '' } catch (error) { console.warn('[fonts] saved choice unavailable', error) }
-  apply(saved || DEFAULT_FONT)
-  window.addEventListener('storage', e => { if (e.key === KEY) apply(e.newValue || DEFAULT_FONT) })
+  function restore(name: string | null) {
+    const font = findFont(name || DEFAULT_FONT)
+    apply(font.url || font.name === DEFAULT_FONT || onDevice(font) ? font.name : DEFAULT_FONT)
+  }
+  restore(saved)
+  window.addEventListener('storage', e => { if (e.key === KEY) restore(e.newValue) })
 }
 
 /** Chrome and Edge can list every installed font, after asking. Other browsers can't. */

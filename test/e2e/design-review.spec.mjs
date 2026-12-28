@@ -2,6 +2,22 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setup} from './mobileFixture.mjs'
 
+test('a saved font that is no longer installed quietly uses the default', async t => {
+  const { page, open, a, button } = await setup(t, 'webkit', false, 'block')
+  await page.addInitScript(() => localStorage.setItem('feather.font.1', 'Absent Demo Font'))
+  await open(a.id)
+  await button('Chats').tap()
+  await button('More').tap()
+  await button('Font').tap()
+  const current = page.getByRole('radio', { checked:true })
+  assert.match(await current.textContent(), /New York/)
+  assert.equal(await page.locator('.font-note').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('feather.font.1')), 'Absent Demo Font')
+  for (const name of ['Inter', 'Lora', 'JetBrains Mono', 'Atkinson Hyperlegible Next']) {
+    assert.equal(await page.getByRole('radio', { name, exact:true }).count(), 1)
+  }
+})
+
 test('font listing needs a separate click, and a denied request leaves the local picker usable',async t=>{
   const {page,open,a,button}=await setup(t,'chromium',true,'block')
   const shared=[]
