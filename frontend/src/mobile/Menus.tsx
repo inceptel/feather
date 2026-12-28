@@ -1,4 +1,3 @@
-import { MocapMenuItem } from '../components/VoiceMotionBar'
 import { createSignal, For, onMount, Show } from 'solid-js'
 import { Archive, Bug, ChevronRight, CircleStop, Copy, FileDown, FolderOpen, LoaderCircle, MessageSquareText, Pin,
   PinOff, Repeat, Search, Settings2, SquareTerminal, X } from 'lucide-solid'
@@ -162,7 +161,6 @@ export function ChatMenu(props: Shared & {
       <button class="menu-line" onClick={() => void run(link,'Chat link copied')}><Copy/>Copy chat link</button>
       <a class="menu-line" href={apiUrl('/api/sessions/' + id + '/export')} target="_blank" rel="noopener" onClick={props.dismiss}><FileDown/>Export Markdown</a>
       <Show when={session()}><button class="menu-line" onClick={() => choose(props.helpers)}><Settings2/>Chat helpers</button></Show>
-      <MocapMenuItem onDone={props.dismiss}/>
       <button class="menu-line" onClick={() => choose(props.capture)}><Bug/>Report a bug</button>
       <Show when={session() && !session()?.archived}>
         <button class="menu-line rose" onClick={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}>

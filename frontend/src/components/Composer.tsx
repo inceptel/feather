@@ -23,7 +23,6 @@ import { isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
 import { clearSentDraft, readDraft, warnStorage, writeDraft } from '../lib/drafts'
 import { ComposerStatus } from './ComposerStatus'
-import { VoiceMotionBar } from './VoiceMotionBar'
 
 export interface ComposerApi {
   focus: () => void
@@ -338,17 +337,6 @@ export function Composer(props: Props) {
     >
       <div class="composer-inner">
         <Show when={dragActive()}><div class="drop-banner">Drop images or files to attach</div></Show>
-
-        <VoiceMotionBar
-          active={voice.recording()}
-          spinState={voice.spinState()}
-          peakDps={voice.motionPeakDps()}
-          degrees={voice.motionDegrees()}
-          series={voice.motionSeries()}
-          calibrating={voice.tossCal()}
-          calStats={voice.calStats()}
-          onToggleCal={voice.toggleCalibration}
-        />
 
         <ComposerStatus status={status()} memo={failedAudio()}
           retry={m => void processAudioRecord(m).catch(warnStorage)}

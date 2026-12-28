@@ -3,7 +3,6 @@ import { apiUrl } from '../lib/path'
 import { createPresence } from '../lib/presence'
 import { Icon } from './Icon'
 import { KeyboardBumpControl } from './KeyboardBumpControl'
-import { MocapMenuItem } from './VoiceMotionBar'
 
 export function ChatOverflow(props: {
   open: boolean
@@ -43,7 +42,6 @@ export function ChatOverflow(props: {
         <button class="overflow-item" onClick={run(() => window.open(apiUrl(`/api/sessions/${props.chatId}/export`), '_blank'))}><Icon name="download"/>Export Markdown</button>
         <button class="overflow-item" onClick={run(props.onInterrupt)}><Icon name="stop"/>Interrupt (Ctrl+C)</button>
         <button class="overflow-item" onClick={run(props.onResume)}><Icon name="refresh"/>Resume tmux</button>
-        <MocapMenuItem onDone={props.onClose}/>
         <KeyboardBumpControl/>
         <div class="overflow-sep"/>
         <button class="overflow-item danger" onClick={run(props.onArchive)}><Icon name="archive"/>Archive chat</button>
