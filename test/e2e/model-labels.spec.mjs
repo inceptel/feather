@@ -17,7 +17,7 @@ async function sessions(ui) {
 }
 
 for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
-  test(engine+(desktop?' desktop':' phone')+' · live models in the list and chat follow changes without losing a draft',async t=>{
+  test(engine+(desktop?' desktop':' phone')+' · live models follow changes without losing a draft',async t=>{
     const ui=await setup(t,engine,desktop,'block')
     const {open,page,button,a,b}=ui
     await sessions(ui)
@@ -34,9 +34,15 @@ for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',t
     })
     await open()
     const first=page.locator(row).filter({hasText:'Story plan'})
-    await first.getByText('GPT-6.3-Astra',{exact:true}).waitFor()
-    await page.locator(row).filter({hasText:'Second project'}).getByText('GPT-6.2-Sol',{exact:true}).waitFor()
-    assert.ok(calls.some(ids=>ids.includes(a.id)&&ids.includes(b.id)))
+    await first.waitFor()
+    if (desktop) {
+      await first.getByText('GPT-6.3-Astra',{exact:true}).waitFor()
+      await page.locator(row).filter({hasText:'Second project'}).getByText('GPT-6.2-Sol',{exact:true}).waitFor()
+      assert.ok(calls.some(ids=>ids.includes(a.id)&&ids.includes(b.id)))
+    } else {
+      assert.equal(await page.locator(row+' .model-label').count(),0)
+      assert.deepEqual(calls,[])
+    }
     await first.getByText('Story plan for autumn',{exact:true}).click()
     await label.getByText('persistent',{exact:true}).waitFor()
     assert.equal(await label.getAttribute('title'),'Current model · gpt-6.3-astra · persistent')
@@ -58,6 +64,7 @@ for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',t
     await label.getByText('xhigh',{exact:true}).waitFor()
     assert.equal(await page.locator('.composer-input').inputValue(),'keep this draft')
     assert.equal(await label.getByText('persistent',{exact:true}).count(),0)
+    if (!desktop) assert.deepEqual([...new Set(calls.flat())],[a.id])
     assert.ok(!calls.flat().includes(a.externalId))
   })
 }

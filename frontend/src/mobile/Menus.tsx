@@ -1,5 +1,5 @@
 import { createSignal, For, onMount, Show } from 'solid-js'
-import { ChevronRight, FolderOpen, LoaderCircle, Search, SquareTerminal, X } from 'lucide-solid'
+import { ChevronRight, FolderOpen, LoaderCircle, PanelsTopLeft, Search, SquareTerminal, X } from 'lucide-solid'
 import { ChatActions } from '../components/ChatOverflow'
 import { createChat, deleteChat, fetchAgents, interruptChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
 import { apiUrl } from '../lib/path'
@@ -111,7 +111,19 @@ export function ChatMenu(props: Shared & {
     } finally { setHold(false) }
   }
   const link = () => navigator.clipboard.writeText(location.origin + apiUrl('/') + '#' + id)
+  const [allFiles, setAllFiles] = createSignal(false)
   const files = () => props.desk.group()?.tabs || []
+  const rows = () => !allFiles() && files().length <= 3 ? tabTree(files())
+    : files().slice(allFiles() ? 0 : -3).reverse().map(tab => ({ tab, level: 0 }))
+  const openFiles = () => <For each={rows()}>{row =>
+    <div class="tab-child" style={{ '--nest': Math.min(4, row.level) }} data-level={row.level}>
+      <button class="hit-row" onClick={() => choose(() => props.desk.selectTab(id, row.tab.id))}>
+        <FileGlyph resource={row.tab}/>
+        <span class="hit-body"><strong>{row.tab.title}</strong><small>{fileInfo(row.tab)}</small></span>
+      </button>
+      <Round label={'Close ' + row.tab.title} press={() => props.desk.close(id, row.tab.id)}><X size={17}/></Round>
+    </div>
+  }</For>
   function choose(action: () => void) {
     props.dismiss()
     action()
@@ -124,35 +136,38 @@ export function ChatMenu(props: Shared & {
     }
     props.desk.chat(id, 'terminal')
   }
-  return <Show when={!editing()} fallback={<NameAndIcon {...props}/>}>
-    <Sheet title={titleFor(session())} class="chat-menu" dismiss={props.dismiss} hold={hold()}>
-      <Show when={error()}><p role="alert" class="rose">{error()}</p></Show>
-      <button class="menu-line" disabled={hold()} onClick={() => void run(terminal, '')}><SquareTerminal/>Terminal</button>
-      <button class="menu-line" onClick={() => choose(() => props.desk.chat(id, 'files'))}><FolderOpen/>Files</button>
-      <Show when={files().length}>
-        <h3 class="section-label">Open files</h3>
-        <For each={tabTree(files())}>{row =>
-          <div class="tab-child" style={{ '--nest': Math.min(4, row.level) }} data-level={row.level}>
-            <button class="hit-row" onClick={() => choose(() => props.desk.selectTab(id, row.tab.id))}>
-              <FileGlyph resource={row.tab}/>
-              <span class="hit-body"><strong>{row.tab.title}</strong><small>{fileInfo(row.tab)}</small></span>
+  const all = () => <Sheet title="Open files" class="chat-menu" dismiss={props.dismiss}>
+    <button class="menu-line" onClick={() => choose(() => props.desk.closeAll(id))}><X/>Close all</button>
+    {openFiles()}
+  </Sheet>
+  return <Show when={!allFiles() || !files().length} fallback={all()}>
+    <Show when={!editing()} fallback={<NameAndIcon {...props}/>}>
+      <Sheet title={titleFor(session())} class="chat-menu" dismiss={props.dismiss} hold={hold()}>
+        <Show when={error()}><p role="alert" class="rose">{error()}</p></Show>
+        <button class="menu-line" disabled={hold()} onClick={() => void run(terminal, '')}><SquareTerminal/>Terminal</button>
+        <button class="menu-line" onClick={() => choose(() => props.desk.chat(id, 'files'))}><FolderOpen/>Files</button>
+        <Show when={files().length}>
+          <h3 class="section-label">Open files</h3>
+          {openFiles()}
+          <Show when={files().length > 3}>
+            <button class="menu-line all-files" onClick={() => setAllFiles(true)}>
+              <PanelsTopLeft/><span>All {files().length} open files</span><ChevronRight/>
             </button>
-            <Round label={'Close ' + row.tab.title} press={() => props.desk.close(id, row.tab.id)}><X size={17}/></Round>
-          </div>
-        }</For>
-      </Show>
-      <button class="menu-line" onClick={() => choose(props.find)}><Search/>Find in chat</button>
-      <ChatActions chatId={id} session={session()} working={props.working} pinned={directory.pinned(id)}
-        promptsOnly={props.promptsOnly} onClose={props.dismiss} onRename={() => setEditing(true)}
-        onKeepWorking={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}
-        onInterrupt={() => void run(() => interruptChat(id), 'Interrupt sent')}
-        onTogglePin={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}
-        onTogglePromptsOnly={() => choose(props.prompts)}
-        onArchive={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}
-        phone={{
-          glyph: <ChatGlyph compact icon={directory.icons.icon(id,titleFor(session()))} agent={session()?.agent}/>,
-          confirming: confirming(), onCopy: () => void run(link,'Chat link copied'), onCapture: () => choose(props.capture),
-        }}/>
-    </Sheet>
+          </Show>
+        </Show>
+        <button class="menu-line" onClick={() => choose(props.find)}><Search/>Find in chat</button>
+        <ChatActions chatId={id} session={session()} working={props.working} pinned={directory.pinned(id)}
+          promptsOnly={props.promptsOnly} onClose={props.dismiss} onRename={() => setEditing(true)}
+          onKeepWorking={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}
+          onInterrupt={() => void run(() => interruptChat(id), 'Interrupt sent')}
+          onTogglePin={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}
+          onTogglePromptsOnly={() => choose(props.prompts)}
+          onArchive={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}
+          phone={{
+            glyph: <ChatGlyph compact icon={directory.icons.icon(id,titleFor(session()))} agent={session()?.agent}/>,
+            confirming: confirming(), onCopy: () => void run(link,'Chat link copied'), onCapture: () => choose(props.capture),
+          }}/>
+      </Sheet>
+    </Show>
   </Show>
 }

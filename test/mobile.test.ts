@@ -62,6 +62,7 @@ test('Reopening deduplicates per chat and closing a parent reparents descendants
   const three = openChild(two.group, c, 'tab-third', two.tab.id)
   const repeat = openChild(three.group, a, 'tab-never', three.tab.id)
   assert.equal(repeat.tab.id,one.tab.id)
+  assert.deepEqual(repeat.group.tabs.map(t=>t.id),[two.tab.id,three.tab.id,one.tab.id])
   assert.equal(repeat.tab.parent,undefined)
   assert.deepEqual(tabTree(repeat.group.tabs).map(t => t.level),[0,1,2])
   const next = closeChild(three.group,two.tab.id)

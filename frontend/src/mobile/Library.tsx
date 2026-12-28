@@ -1,7 +1,6 @@
-import { ModelLabel } from '../components/ModelLabel'
 import { LibraryRow } from '../components/LibraryRow'
 import { createEffect, createMemo, createSignal, For, Show, onCleanup, onMount } from 'solid-js'
-import { FolderOpen, MessagesSquare, PanelsTopLeft, Search, SearchX, SquarePen, X } from 'lucide-solid'
+import { FolderOpen, MessagesSquare, Search, SearchX, SquarePen, X } from 'lucide-solid'
 import { draftKey } from '../lib/typeAhead'
 import { fetchSessions, type SessionItem } from '../api'
 import { FeatherMark } from '../components/FeatherMark'
@@ -10,7 +9,7 @@ import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevan
 import type { Desk, Directory } from './state'
 
 function hasDraft(id: string) {
-  try { return !!localStorage.getItem(draftKey(id)) }
+  try { return !!localStorage.getItem(draftKey(id))?.trim() }
   catch (error) { console.warn('[library] drafts unavailable', error); return false }
 }
 
@@ -42,8 +41,6 @@ export function Library(props: {
   const ordinary = (s:SessionItem) => !s.automated && !s.isSidecarPeer
   const pinned = createMemo(() => home() ? all().filter(s => dir.pinned(s.id) && (ordinary(s) || m.includeHelpers())) : [])
   const recent = createMemo(() => new Set(desk.ws().recent))
-  const resume = createMemo(() => home() ? [...recent()].map(id => dir.get(id)).filter((s): s is SessionItem =>
-    !!s && !s.archived && !dir.pinned(s.id) && ordinary(s)).slice(0, 2) : [])
   const showError = () => dir.error() || dir.pinsError()
   let scroller!: HTMLDivElement, search!: HTMLInputElement
   function reset() { m.setLimit(INITIAL_PAGE_SIZE); scroller.scrollTop = m.scroll = 0 }
@@ -91,18 +88,18 @@ export function Library(props: {
   const list = createMemo(() => {
     if (q()) return matches()
     if (archive()) return all()
-    const skip = new Set([...pinned(), ...resume()].map(s => s.id))
-    return all().filter(s => !skip.has(s.id) && (m.includeHelpers() || relevant(s) || ordinary(s) && recent().has(s.id)))
+    // The directory arrives newest first. Recently opened chats can still have a placeholder title.
+    const seen = desk.ws().seen
+    return all().filter(s => !dir.pinned(s.id) && (m.includeHelpers() || relevant(s) ||
+      ordinary(s) && (recent().has(s.id) || seen[s.id])))
   })
-  const hasHelpers = () => home() && all().length > list().length + pinned().length + resume().length
+  const hasHelpers = () => home() && all().length > list().length + pinned().length
   function title() {
     if (q()) return searching() ? 'Searching messages…' : matches().length + (matches().length === 1 ? ' result' : ' results')
     return archive() ? 'Archived chats' : ''
   }
   function row(s: SessionItem) {
     const name = titleFor(s)
-    const draft = hasDraft(s.id)
-    const tabs = () => groups().get(s.id)?.tabs || []
     const project = s.cwd?.split('/').filter(Boolean).at(-1)
     const seen = () => desk.ws().seen[s.id]
     const open = () => s.match?.snippet?.length && q() ? props.find(s.id, q(), s.match.messageId || undefined) : desk.chat(s.id)
@@ -112,17 +109,11 @@ export function Library(props: {
         unread={!!seen() && Date.parse(s.updatedAt) > seen()}>
         <Show when={s.match?.snippet?.length && q()} fallback={
           <small>
-            <Show when={draft}><b class="sand">Draft</b><i /></Show>
+            <Show when={hasDraft(s.id)}><b class="sand">Draft</b><i /></Show>
             {agentName(s.agent)}
-            <Show when={tabs().length}><i /><PanelsTopLeft size={13} />{tabs().length} {tabs().length === 1 ? 'open file' : 'open files'}</Show>
-            <Show when={!tabs().length && s.hasFrontPage}><i />Front page</Show>
-            <Show when={!tabs().length && !s.hasFrontPage && project && !/^(?:new-chat-|user$)/.test(project!)}>
+            <Show when={project && !/^(?:new-chat-|user$)/.test(project)}>
               <i /><FolderOpen size={13} /><span>{project}</span>
             </Show>
-            <Show when={(s.hasTmux || s.isActive) && !(draft && tabs().length)}><i /><span class="mint">Live</span></Show>
-            <Show when={(s.hasTmux || s.isActive) && dir.modelFor(s.id)}>{info=>
-              <ModelLabel info={info()}/>
-            }</Show>
           </small>
         }>
           <span class="excerpt"><For each={s.match?.snippet}>{part => part.match ? <mark>{part.text}</mark> : part.text}</For></span>
@@ -153,10 +144,6 @@ export function Library(props: {
         <h2 class="section-label">Pinned</h2>
         <For each={pinned()}>{row}</For>
       </Show>
-      <Show when={resume().length}>
-        <h2 class="section-label">Continue</h2>
-        <div class="recent-card"><For each={resume()}>{s => row(s)}</For></div>
-      </Show>
       <Show when={title()}><h2 class="section-label" aria-live="polite">{title()}</h2></Show>
       <For each={list().slice(0,m.limit())}>{(s,i) =>
         <>
@@ -169,7 +156,7 @@ export function Library(props: {
       <Show when={list().length > m.limit()}>
         <button class="load-more" onClick={() => m.setLimit(l => l + 75)}>Show more chats</button>
       </Show>
-      <Show when={!list().length && !resume().length && !pinned().length && !searching() && !showError()}>
+      <Show when={!list().length && !pinned().length && !searching() && !showError()}>
         <Empty icon={q() ? <SearchX/> : <MessagesSquare/>}
           title={dir.pending() ? 'Loading chats…' : q() ? 'No matching chats' : 'No chats here'}>
           {q() ? 'Try another name, phrase or project.' : ''}

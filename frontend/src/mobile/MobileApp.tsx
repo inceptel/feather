@@ -24,13 +24,13 @@ import './wide.css'
 
 declare const __BUILD_VERSION__: string
 export default function MobileApp() {
-  const [toast, setToast] = createSignal('')
+  const [toast, setToast] = createSignal<{ message: string; undo?: () => void }>()
   const [offline, setOffline] = createSignal(!navigator.onLine)
   let timer: ReturnType<typeof setTimeout>
-  function notify(message: string) {
+  function notify(message: string, undo?: () => void) {
     clearTimeout(timer)
-    setToast(message)
-    timer = setTimeout(() => setToast(''), 3300)
+    setToast({ message, undo })
+    timer = setTimeout(() => setToast(), undo ? 7000 : 3300)
   }
   const library = createLibrary()
   const desk = createDesk(notify)
@@ -148,6 +148,12 @@ export default function MobileApp() {
     </ErrorBoundary>
     <BugReportModal draft={bugs.draft()} agents={agents} onClose={bugs.close} onFiled={bugs.handleFiled} />
     <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => { directory.inbox.showLatest(); select('inbox') }} onDismiss={bugs.dismissNotice} />
-    <Show when={toast()}><div class="phone-toast" role="status">{toast()}</div></Show>
+    <Show when={toast()}>{notice =>
+      <div class="phone-toast" role="status">{notice().message}
+        <Show when={notice().undo}>{undo =>
+          <button onClick={() => { const restore = undo(); setToast(); restore() }}>Undo</button>
+        }</Show>
+      </div>
+    }</Show>
   </main>
 }

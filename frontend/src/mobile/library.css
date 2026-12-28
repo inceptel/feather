@@ -5,24 +5,18 @@
 .phone .library-rows,.phone .file-list,.phone .more { padding:0 var(--inset) 20px; }
 .phone .library-rows > .section-label:first-child { margin-top:17px; }
 .library-rows .mobile-warning { margin:12px 0; }
-.phone .recent-card,.phone .install-card {
-  border-radius:calc(20px * var(--sq)); background:var(--bg-panel); border:1px solid var(--border); padding:0 13px;
-}
-.phone .recent-card { margin-top:10px; background:linear-gradient(112deg,#192825,var(--bg-panel) 75%); border-color:#2b423c; }
-.phone .recent-card .topic i { border-color:var(--bg-panel); }
-.phone .recent-card .hit-row { gap:10px; }
 .phone .excerpt { -webkit-line-clamp:3; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
 .phone .excerpt { font-size:13px; color:var(--text-muted); margin-top:6px; overflow-wrap:anywhere; }
 .phone mark { color:var(--accent); background:var(--accent-dim); font-weight:600; }
 .phone .load-more { width:100%; margin-top:14px; min-height:48px; color:var(--accent); background:var(--bg-panel); border:1px solid var(--border); border-radius:calc(14px * var(--sq)); }
-.phone .tab-child + .menu-line { border-top:1px solid var(--border); margin-top:8px; }
+.phone .tab-child + .menu-line:not(.all-files) { border-top:1px solid var(--border); margin-top:8px; }
 .phone .tab-child > .round { color:var(--text-muted); }
 .phone .tab-child { display:flex; align-items:center;
   margin-left:calc(18px + var(--nest) * clamp(12px,4vw,25px)); padding-left:19px;
   position:relative; border-left:1.5px solid #385054;
 }
 .phone .tab-child::before { content:''; position:absolute; top:50%; left:0; width:12px; height:1px; background:#385054; }
-.phone .tab-child:has(+ .menu-line)::after { content:''; position:absolute; inset:calc(50% + 1px) auto -1px -2px; width:3px; background:var(--bg-panel); }
+.phone .tab-child:is(:last-child,:has(+ .menu-line))::after { content:''; position:absolute; inset:calc(50% + 1px) auto -1px -2px; width:3px; background:var(--bg-panel); }
 .phone .tab-child .hit-row { padding:10px 0; gap:10px; }
 .phone .file-badge { width:34px; height:34px; border-radius:var(--tile); }
 .phone .file-badge svg { width:18px; height:18px; }
@@ -35,7 +29,7 @@
 .phone .folder-line { display:flex; align-items:center; gap:10px; padding:10px 12px; margin-top:13px; width:100%;
   min-height:51px; color:var(--accent); background:var(--accent-dim); border-radius:calc(13px * var(--sq)); font-size:14px; text-align:left; }
 .phone .folder-line span { flex:1; overflow-wrap:anywhere; }
-.phone .install-card { margin-top:16px; padding:16px; background:linear-gradient(145deg,#1d3530 0%,var(--bg-panel) 85%); }
+.phone .install-card { margin-top:16px; padding:16px; border:1px solid var(--border); border-radius:calc(20px * var(--sq)); background:linear-gradient(145deg,#1d3530 0%,var(--bg-panel) 85%); }
 .phone .install-card p { margin:0; font-size:14px; line-height:1.6; color:var(--text-secondary); }
 .phone .install-card p svg { vertical-align:middle; }
 .phone .install-card p b { color:var(--text); }

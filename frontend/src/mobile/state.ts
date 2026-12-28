@@ -5,11 +5,11 @@ import { createMailbox } from '../lib/inboxMailbox'
 import { fetchSessions, fetchPins, setPin, type SessionItem, type PinMeta } from '../api'
 import { createChatIcons } from './chatIconState'
 import { readRoute, routeHash, type Route, type ChatPage } from './routes'
-import { blankWorkspace, closeChild, compactWorkspace, openChild, parseWorkspace, persistable, visit, type Resource, type Workspace, type Group } from './workspace'
+import { blankWorkspace, closeChild, compactWorkspace, latestChild, openChild, parseWorkspace, persistable, resourceKey, visit, type Resource, type Workspace, type Group } from './workspace'
 
 const STORAGE = 'feather.mobile.workspace.1'
 
-export function createDesk(notify: (text: string) => void) {
+export function createDesk(notify: (text: string, undo?: () => void) => void) {
   function read() {
     try { return parseWorkspace(localStorage.getItem(STORAGE)) }
     catch (error) {
@@ -58,14 +58,18 @@ export function createDesk(notify: (text: string) => void) {
     setRoute(next)
   }
   const chat = (id: string, page: ChatPage = 'chat', tab?: string) => go({ sid: id, page, child: tab })
-  const selectTab = (id: string, tab: string) => chat(id, 'read', tab)
+  function selectTab(id: string, tab: string) {
+    const file = group()?.tabs.find(t => t.id === tab)
+    if (file && group()?.tabs.at(-1) !== file) edit(id, g => latestChild(g, file))
+    chat(id, 'read', tab)
+  }
   function show(id: string, r: Resource, parent?: string) {
     const before = untrack(ws)
     const active = visit(before, id, Date.now())
     const { group, tab } = openChild(active.groups[0], r, crypto.randomUUID(), parent)
     batch(() => {
       update(() => ({ ...active, groups: [group, ...active.groups.slice(1)] }))
-      selectTab(id, tab.id)
+      chat(id, 'read', tab.id)
     })
   }
   function markSeen(id: string, stamp: number) {
@@ -77,6 +81,16 @@ export function createDesk(notify: (text: string) => void) {
     const prior = untrack(ws).groups.find(g => g.id === id)?.tabs.find(t => t.id === tabId)
     if (!prior || (prior.position ?? 0) === position) return
     edit(id, g => ({ ...g, tabs: g.tabs.map(t => t.id === tabId ? { ...t, position } : t) }))
+  }
+  function closeAll(id: string) {
+    const saved = group()?.tabs
+    if (!saved?.length) return
+    edit(id, g => ({ ...g, tabs: [] }))
+    notify('Closed ' + saved.length + (saved.length === 1 ? ' file' : ' files'), () => edit(id, g => {
+      // Keep anything opened while Undo was visible, including in another window.
+      const current = new Set(g.tabs.map(resourceKey))
+      return { ...g, tabs: [...saved.filter(t => !current.has(resourceKey(t))), ...g.tabs] }
+    }))
   }
   function close(id: string, tabId: string) {
     const current = child()
@@ -122,7 +136,7 @@ export function createDesk(notify: (text: string) => void) {
       window.removeEventListener('storage', storage)
     })
   })
-  return { ws, route, sid, fromInbox, group, child, go, chat, show, close, selectTab, markSeen, savePosition }
+  return { ws, route, sid, fromInbox, group, child, go, chat, show, close, closeAll, selectTab, markSeen, savePosition }
 }
 export type Desk = ReturnType<typeof createDesk>
 
@@ -130,7 +144,6 @@ export function createDirectory(desk: Desk) {
   const [sessions, setSessions] = createSignal<SessionItem[]>([])
   const inbox = createMailbox(desk.sid)
   const [leaving, setLeaving] = createSignal(false)
-  const modelFor = createChatModels(sessions, desk.sid, () => desk.route().page || 'chats', leaving)
   const icons = createChatIcons(sessions)
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
   const [error, setError] = createSignal('')
@@ -139,6 +152,10 @@ export function createDirectory(desk: Desk) {
   const [clock, setClock] = createSignal(Date.now())
   const byId = createMemo(() => new Map(sessions().map(s => [s.id, s])))
   const get = (id?: string) => id ? byId().get(id) : undefined
+  const modelFor = createChatModels(() => {
+    const current = get(desk.sid() || undefined)
+    return current ? [current] : []
+  }, desk.sid, () => desk.route().page || 'chats', leaving)
   const pinned = (id: string) => !!pins()[id]?.pinned
   let active: AbortController | undefined
   let pinsVersion = 0

@@ -60,6 +60,7 @@ html:has(.phone), body:has(.phone) { background: #101619; }
 .phone-toast { position:absolute; bottom:calc(82px + var(--bottom)); background:var(--text); color:var(--bg-base);
   z-index:200; box-shadow:0 8px 24px #0006; padding:12px 18px; border-radius:calc(17px * var(--sq)); font-weight:580; font-size:14px;
   pointer-events:none; left:50%; width:max-content; max-width:88%; transform:translateX(-50%); }
+.phone-toast button { margin:-12px -8px -12px 8px; min-height:44px; min-width:56px; pointer-events:auto; text-decoration:underline; }
 .phone-dock {
   flex:none; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); padding:3px max(6px,calc((100vw - 660px) / 2)) calc(5px + var(--bottom));
   background:var(--bg-panel); border-top:1px solid var(--border); position:relative;

@@ -72,6 +72,10 @@ export function visit(ws: Workspace, id: string, now: number): Workspace {
 }
 
 export const resourceKey = (r: Resource) => r.kind + '|' + r.target
+// The array also records recency for the compact menu. Parent IDs preserve the full tree.
+export const latestChild = (group: Group, tab: Child) =>
+  ({ ...group, tabs: [...group.tabs.filter(t => t.id !== tab.id), tab] })
+
 export function openChild(group: Group, resource: Resource, newId: string, parent?: string) {
   const key = resourceKey(resource)
   const existing = group.tabs.find(t => resourceKey(t) === key)
@@ -79,7 +83,7 @@ export function openChild(group: Group, resource: Resource, newId: string, paren
     const next = resource.fragment || resource.line
       ? { ...existing, fragment: resource.fragment, line: resource.line, position: 0 }
       : existing
-    return { group: { ...group, tabs: group.tabs.map(t => t === existing ? next : t) }, tab: next }
+    return { group: latestChild(group, next), tab: next }
   }
   const tab = { ...resource, id: newId, parent: group.tabs.some(t => t.id === parent) ? parent : undefined }
   return { group: { ...group, tabs: [...group.tabs, tab] }, tab }
