@@ -104,7 +104,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     resolveDriverForPeer: (peerId) => sidecar?.driverForPeer(peerId) || null,
   })
 
-  const { prefs, brief, intake } = createPersonalServices({ config, llm, streamHub, getInbox: () => inbox, getChats: () => chats })
+  const { prefs, brief } = createPersonalServices({ config, streamHub, getChats: () => chats })
 
   chats = createChatService({
     config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
@@ -194,7 +194,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
       return compression.filter(req, res)
     },
   }))
-  installShortcutIntake(app, { config, intake, chats, inbox }) // before express.json: this public route checks its key before it reads a body
+  installShortcutIntake(app, { config, chats, inbox }) // before express.json: this public route checks its key before it reads a body
   const typing = installTyping(app, {
     model: String(env.FEATHER_TYPING_MODEL || '').trim(), stateDir: config.stateDir, readOnly: config.readOnly,
   })
@@ -312,7 +312,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
 
   installPhoneAlertRoutes(app, { config, wrap, phoneAlerts })
   installWorkspaceRoutes(app, {
-    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief, intake,
+    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs, brief,
   })
 
   installFileRoutes(app, { config })
@@ -387,7 +387,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief, intake } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs, brief } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

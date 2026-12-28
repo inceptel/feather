@@ -6,15 +6,13 @@ import path from 'node:path'
 import express from 'express'
 import http from 'node:http'
 import { Readable } from 'node:stream'
-import { createBriefService } from '../server/core/brief.js'
-import { createIntakeService } from '../server/core/intake.js'
 import { deepgramTranscribe, MAX_AUDIO_BYTES } from '../server/core/files.js'
 import { COORDINATOR_CHAT_ID, createShortcutService, installPublicIntakeRoute, installShortcutIntake } from '../server/core/shortcut.js'
 import { createFeatherServer } from '../server/index.js'
 
 const SHORTCUT_KEY = 'a'.repeat(64)
 
-// Real route, real capture service, real Deepgram client code (its network call is a fake), fake chat send.
+// Real route and Deepgram client code (its network call is a fake), fake chat send.
 async function rig(t, { writeKey = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-shortcut-'))
   const keyFile = path.join(root, 'shortcut-coordinator.key')
@@ -28,15 +26,13 @@ async function rig(t, { writeKey = true } = {}) {
     if (deepgramStatus !== 200) return { ok: false, status: deepgramStatus }
     return { ok: true, json: async () => ({ results: { channels: [{ alternatives: [{ transcript }] }] } }) }
   }
-  const brief = createBriefService({ file: path.join(root, 'brief.json'), wikiDir: root })
-  const intake = createIntakeService({ tokenFile: path.join(root, 'intake-token'), brief })
   const shortcut = createShortcutService({
     keyFile,
     transcribe: (audio, contentType) => deepgramTranscribe({ key: 'test-key', audio, contentType, fetchImpl }),
     send: async text => { sent.push(text) },
   })
   const app = express()
-  installPublicIntakeRoute(app, { intake, shortcut })
+  installPublicIntakeRoute(app, { shortcut })
   app.use(express.json({ limit: '512kb' }))
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
   t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }) })
@@ -46,7 +42,7 @@ async function rig(t, { writeKey = true } = {}) {
     const res = await fetch(url, { method: 'POST', headers, body, ...extra })
     return { status: res.status, json: await res.json() }
   }
-  return { url, post, sent, deepgramCalls, brief, keyFile, captureKey: intake.ensureToken(), setTranscript: v => { transcript = v }, setDeepgramStatus: v => { deepgramStatus = v } }
+  return { url, post, sent, deepgramCalls, keyFile, setTranscript: v => { transcript = v }, setDeepgramStatus: v => { deepgramStatus = v } }
 }
 
 test('missing or wrong key is rejected with 401 and nothing is sent', async t => {
@@ -58,7 +54,6 @@ test('missing or wrong key is rejected with 401 and nothing is sent', async t =>
   assert.equal((await r.post('b'.repeat(64), 'audio/x-m4a', Buffer.alloc(2048, 1))).status, 401)
   assert.deepEqual(r.sent, [])
   assert.equal(r.deepgramCalls.length, 0)
-  assert.equal(r.brief.list().length, 0)
 })
 const post401 = (r, key) => r.post(key, 'application/json', JSON.stringify({ text: 'hello' }))
 
@@ -71,7 +66,6 @@ test('shortcut key sends audio through transcription into the fixed chat', async
   }
   assert.deepEqual(r.sent, Array(3).fill('Remind me to call the roofer tomorrow.'))
   assert.deepEqual(r.deepgramCalls.map(c => [c.type, c.bytes]), [['audio/x-m4a', 4096], ['audio/mp4', 4096], ['application/octet-stream', 4096]])
-  assert.equal(r.brief.list().length, 0, 'the shortcut key never files a capture')
 })
 
 test('a long transcript returns a short snippet but sends the full text', async t => {
@@ -107,7 +101,7 @@ test('plain text fallback: JSON and text/plain both reach the fixed chat', async
   assert.equal(r.deepgramCalls.length, 0)
 })
 
-test('shortcut key cannot reach capture flows, and multipart is refused', async t => {
+test('the shortcut requires text in JSON, and multipart is refused', async t => {
   const r = await rig(t)
   const capture = await r.post(SHORTCUT_KEY, 'application/json', JSON.stringify({ url: 'https://example.com/a', note: 'file this', bucket: 'buy', spawnChat: true }))
   assert.equal(capture.status, 422)
@@ -116,25 +110,20 @@ test('shortcut key cannot reach capture flows, and multipart is refused', async 
   const res = await r.post(SHORTCUT_KEY, null, form)
   assert.equal(res.status, 415)
   assert.match(res.json.error, /Request Body = File/)
-  assert.equal(r.brief.list().length, 0)
   assert.deepEqual(r.sent, [])
 })
 
-test('capture key cannot reach the fixed chat, and capture still works', async t => {
+test('old capture credentials cannot reach the fixed chat and stay on disk', async t => {
   const r = await rig(t)
-  const audio = await r.post(r.captureKey, 'audio/x-m4a', Buffer.alloc(2048, 1))
-  assert.equal(audio.status, 400)
-  const plain = await r.post(r.captureKey, 'text/plain', 'hello coordinator')
-  assert.equal(plain.status, 400)
+  const file = path.join(path.dirname(r.keyFile), 'intake-token')
+  const old = 'c'.repeat(64)
+  fs.writeFileSync(file, old, { mode: 0o600 })
+  assert.equal((await r.post(old, 'audio/x-m4a', Buffer.alloc(2048, 1))).status, 401)
+  assert.equal((await r.post(old, 'text/plain', 'hello')).status, 401)
+  assert.equal((await r.post(old, 'application/json', JSON.stringify({ text: 'save' }))).status, 401)
   assert.deepEqual(r.sent, [])
   assert.equal(r.deepgramCalls.length, 0)
-
-  const ok = await r.post(r.captureKey, 'application/json', JSON.stringify({ note: 'a thought to keep', bucket: 'read' }))
-  assert.equal(ok.status, 200)
-  assert.equal(ok.json.ok, true)
-  assert.equal(ok.json.item.bucket, 'read')
-  assert.equal(r.brief.list().length, 1)
-  assert.deepEqual(r.sent, [], 'a capture never types into the chat')
+  assert.ok(fs.readFileSync(file, 'utf8') === old)
 })
 
 test('oversized audio gets a clean 413, with and without Content-Length, and is never transcribed', async t => {
@@ -171,10 +160,10 @@ test('deleting the key file revokes the shortcut, and a new file rotates it, wit
   assert.deepEqual(r.sent, ['one', 'four'])
 })
 
-test('with no key file the route behaves exactly as plain capture', async t => {
+test('with no key file the route is disabled', async t => {
   const r = await rig(t, { writeKey: false })
   assert.equal((await r.post(SHORTCUT_KEY, 'text/plain', 'hi')).status, 401)
-  assert.equal((await r.post(r.captureKey, 'application/json', JSON.stringify({ note: 'keep', bucket: 'watch' }))).status, 200)
+  assert.equal((await r.post(SHORTCUT_KEY, 'application/json', JSON.stringify({ text: 'hi' }))).status, 401)
   assert.deepEqual(r.sent, [])
 })
 
@@ -218,17 +207,15 @@ test('the key is checked before any body is parsed, and bad JSON gets a plain JS
   assert.deepEqual([noKey.status, noKey.json], [401, { error: 'invalid intake token' }])
   const wrongKeyBig = await r.post('b'.repeat(64), 'application/json', JSON.stringify({ text: 'x'.repeat(600 * 1024) }))
   assert.equal(wrongKeyBig.status, 401)
-  for (const key of [SHORTCUT_KEY, r.captureKey]) {
-    const bad = await r.post(key, 'application/json', secret)
-    assert.deepEqual([bad.status, bad.json], [400, { error: 'invalid JSON' }])
-    const big = await r.post(key, 'application/json', JSON.stringify({ text: 'x'.repeat(600 * 1024) }))
-    assert.equal(big.status, 413)
+  const bad = await r.post(SHORTCUT_KEY, 'application/json', secret)
+  assert.deepEqual([bad.status, bad.json], [400, { error: 'invalid JSON' }])
+  const big = await r.post(SHORTCUT_KEY, 'application/json', JSON.stringify({ text: 'x'.repeat(600 * 1024) }))
+  assert.equal(big.status, 413)
+  for (const invalid of ['[1,2]', 'null']) {
+    assert.equal((await r.post(SHORTCUT_KEY, 'application/json', invalid)).status, 422)
   }
-  assert.equal((await r.post(SHORTCUT_KEY, 'application/json', '[1,2]')).status, 422)
-  assert.equal((await r.post(r.captureKey, 'application/json', 'null')).status, 400)
   assert.ok(!logs.some(l => l.includes('PRIVATE-BODY-MARKER')), 'request bodies never reach the log')
   assert.deepEqual(r.sent, [])
-  assert.equal(r.brief.list().length, 0)
 })
 
 test('an upload far past the limit is cut off, and the server keeps serving', async t => {
@@ -261,6 +248,11 @@ test('full server: the public route sits ahead of the JSON parser', async t => {
   assert.equal(malformed.status, 401)
   assert.match(malformed.type, /application\/json/)
   assert.equal((await post('b'.repeat(64), JSON.stringify({ text: 'x'.repeat(600 * 1024) }))).status, 401)
+  for (const [method, suffix] of [['GET', '/config'], ['POST', '/rotate'], ['POST', '']]) {
+    const res = await fetch(new URL('/api/intake' + suffix, url), { method })
+    assert.equal(res.status, 404)
+  }
+  assert.equal(fs.existsSync(path.join(stateDir, 'intake-token')), false)
   // This test must never send with a valid key: tmux is machine-wide, so a real server would type into the live chat.
 })
 
@@ -271,7 +263,6 @@ test('production wiring sends only to the fixed Coordinator chat and reads the k
   const app = express()
   installShortcutIntake(app, {
     config: { stateDir: root, deepgramKey: '' },
-    intake: { validateToken: () => false },
     chats: { sendToChat: async (id, text) => { calls.push(['send', id, text]) } },
     inbox: { clearForSession: id => { calls.push(['clear', id]) } },
   })

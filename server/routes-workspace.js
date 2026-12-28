@@ -24,7 +24,6 @@ export function installWorkspaceRoutes(app, {
   pinsState,
   prefs,
   brief,
-  intake,
 }) {
   // Unified Inbox
   app.get('/api/inbox', wrap(req => {
@@ -137,7 +136,6 @@ export function installWorkspaceRoutes(app, {
     return pinsState.read()
   }))
 
-  // Personal OS: PREFS.md, Brief (Read/Buy/Watch + Scratchpad), and Intake auto-router
   app.get('/api/prefs', wrap(() => ({ path: prefs.filePath, content: prefs.readRaw() })))
   app.post('/api/prefs', wrap(req => {
     const saved = prefs.write(req.body?.content)
@@ -160,12 +158,4 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
   app.delete('/api/brief/:id', wrap(req => ({ ...brief.remove(req.params.id), counts: brief.counts() })))
   app.post('/api/brief/:id/discuss', wrap(req => brief.discuss(req.params.id, req.body?.prompt || '')))
-
-  app.get('/api/intake/config', wrap(() => ({
-    token: intake.ensureToken(),
-    publicUrl: config?.publicOrigin ? `${config.publicOrigin}/public/v3-intake` : '',
-    localUrl: `http://127.0.0.1:${config?.port || 4875}/api/intake`,
-  })))
-  app.post('/api/intake/rotate', wrap(() => ({ token: intake.rotateToken() })))
-  app.post('/api/intake', wrap(req => intake.capture(req.body || {})))
 }
