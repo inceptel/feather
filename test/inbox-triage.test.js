@@ -8,7 +8,6 @@ import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService, inferCardSource } from '../server/core/inbox.js'
 import { renderInboxPwaHtml } from '../server/routes-static.js'
 import { createFeatherServer } from '../server/index.js'
-import { buildActionCards } from '../scripts/mail-digest.mjs'
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-inbox-'))
@@ -131,7 +130,7 @@ test('inbox auto-expires stale updates (>48h), preserves needs_you, snoozes and 
   }
 })
 
-test('inbox dedupeKey, bulk clear + undo, and mail-digest individual action cards', async () => {
+test('inbox dedupeKey, bulk clear and undo keep individual action cards', async () => {
   const dir = tmpDir()
   try {
     let now = 1_800_000_000_000
@@ -144,14 +143,9 @@ test('inbox dedupeKey, bulk clear + undo, and mail-digest individual action card
       nowFn: () => now,
     })
 
-    const mailCards = buildActionCards([
-      { id: 'm1', headline: 'Juliette requested $300 via Zelle', from: 'Juliette', subject: 'Zelle request', why: 'Cash shortfall', suggestedAction: 'Confirm then pay' },
-      { id: 'm2', headline: 'Reply to Steve Nix', from: 'Steve Nix', subject: 'Landscaping', why: 'Asks if you will join', suggestedAction: 'Confirm attendance' },
-    ])
-    assert.equal(mailCards.length, 2)
-    assert.equal(mailCards[0].source, 'email')
-    assert.equal(mailCards[0].dedupeKey, 'email:id:m1')
-
+    const mailCards = ['m1', 'm2'].map(id => ({
+      title: 'Review invitation ' + id, source: 'email', kind: 'needs_you', dedupeKey: 'email:id:' + id,
+    }))
     for (const c of mailCards) await inbox.addDigest(c)
     // Posting m1 again dedupes instead of creating a 3rd card
     await inbox.addDigest(mailCards[0])

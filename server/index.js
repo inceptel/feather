@@ -147,7 +147,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     isSessionIdle: (id) => !tmuxIsActive(id),
     onRunFinished: (record) => {
       // Only surface failures/timeouts in Inbox; successful chat runs already post via recordTurnEnd,
-      // and command jobs (e.g. mail-digest) post their own structured cards when warranted.
+      // and command jobs post their own structured cards when warranted.
       if (record.outcome !== 'done' && record.outcome !== 'stopped') {
         void inbox.addDigest({
           title: `Schedule failed: ${record.ruleId} (${record.outcome})`,
