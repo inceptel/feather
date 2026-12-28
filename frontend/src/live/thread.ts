@@ -1,13 +1,10 @@
 import { createContext, useContext, type Accessor } from 'solid-js'
-import type { Effect } from './protocol'
 
 export interface LiveDocument {
   row: string
   path: string
   title: string
   kind: 'html' | 'video'
-  inProject: boolean
-  follow: boolean
 }
 export type Layout = 'reply' | 'pinned' | 'large'
 interface Thread {
@@ -18,10 +15,6 @@ interface Thread {
   close: () => void
   pin: () => void
   expand: () => void
-  connect: (share: (files: File[]) => void) => () => void
-  share: (sessionId: string, files: File[]) => void
-  react: (action: Effect) => void
-  undo: () => void
 }
 export const LiveContext = createContext<Thread>()
 export const useLiveThread = () => useContext(LiveContext)

@@ -4,7 +4,6 @@ import { outgoing, selectedFiles, type VoiceSelection } from '../lib/outgoing'
 import { ComposerHistory } from './ComposerHistory'
 import { readyForMessage } from '../live/frames'
 import { acceptFrames, AttachmentStrip, clearPreviews, type PendingAttachment } from './AttachmentStrip'
-import { useLiveThread } from '../live/thread'
 import { typing, type TypingScope } from '../writing/typing'
 import { TypingToggle, TypingNotice } from '../writing/Controls'
 import { ComposeActions } from './ComposeActions'
@@ -43,7 +42,6 @@ interface Props {
 }
 
 export function Composer(props: Props) {
-  const live = useLiveThread()
   const [text, setText] = createSignal('')
   const [sending, setSending] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
@@ -172,7 +170,6 @@ export function Composer(props: Props) {
     if (!list || !list.length) return
     const originId = props.sessionId
     const items = Array.from(list)
-    live?.share(originId, items)
     const added: PendingAttachment[] = []
     for (const raw of items) {
       const isImage = isImageFile(raw)

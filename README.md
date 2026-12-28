@@ -31,7 +31,7 @@ Open `http://127.0.0.1:4875/`. `scripts/install.sh` (and `npm run install:cli`) 
 Open Feather over HTTPS and choose **Add to Home Screen** in Safari or **Install** in Chrome. The phone layout also works in a browser. Use `?layout=mobile` or `?layout=desktop` to choose a layout explicitly.
 
 - **Chats** brings together recent, live and pinned conversations. Search can jump to an older message. A chat’s **Tabs** keep its files, links and previews together. Use **Full screen** in a video or PDF.
-- [Live replies](docs/live-replies.md) let you run a local page or review a video inside a message. Pin it while you type, share new files with it or attach a paused frame to your next message.
+- [Live replies](docs/live-replies.md) let you run a local page or review a video inside a message. Pin it while you type or attach a paused frame to your next message.
 - **Quick send** opens an existing conversation and sends it a short instruction. Try typing `Budget: Check the latest numbers`. A colon separates the title from the exact message. When speaking, end with “go” to send or pause to review. If several chats match, choose one. On desktop use **Cmd+K** or **Ctrl+K**.
 - The model appears beside the harness when available. **Last** means the most recent recorded model. **Selected** means the launch choice is still unconfirmed.
 - **Full layout** in the chat menu opens the desktop controls. **Triage** in the phone Inbox opens the full Inbox.
