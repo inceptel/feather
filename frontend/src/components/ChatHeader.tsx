@@ -1,7 +1,5 @@
-import { QuickBar } from '../quick/QuickSend'
 import { ModelLabel } from './ModelLabel'
 import { agentName } from '../mobile/library'
-import type { QuickSend } from '../quick/send'
 import { Show, createSignal, createEffect } from 'solid-js'
 import { ChatHelpers } from '../replies/ChatHelpers'
 import type { ChatModel, PinMeta, SessionItem } from '../api'
@@ -29,7 +27,6 @@ const PLACES: Record<RouteView['kind'], string> = { inbox: 'Inbox', brief: 'Brie
 
 export function ChatHeader(props: {
   model?: ChatModel
-  quick: QuickSend
   route: RouteView
   currentChatId: string | null
   currentSession: SessionItem | null
@@ -90,7 +87,6 @@ export function ChatHeader(props: {
         </div>
       </Show>
       <div class="topbar-actions">
-        <QuickBar quick={props.quick}/>
         <Show when={props.route.kind === 'chat'}>
           <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
             <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">
@@ -113,8 +109,6 @@ export function ChatHeader(props: {
         >
           {props.capturingBug ? <Icon name="loading" size={19} class="spin"/> : <Icon name="camera" size={19}/>}
         </button>
-        <button type="button" class="btn ask-toggle" aria-haspopup="dialog"
-          aria-keyshortcuts="Control+Shift+k Meta+Shift+k" title="Ask (Ctrl or Command Shift K)" disabled={props.quick.blocked()} onClick={()=>props.quick.launch('ask')}>Ask</button>
       </div>
       <Show when={helpersFor() && helpersFor() === props.currentSession?.id}>
         <ChatHelpers session={props.currentSession} close={() => openHelpers(undefined)}/>

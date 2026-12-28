@@ -1,6 +1,4 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
-import { createQuickSend } from './quick/send'
-import { QuickLayer } from './quick/QuickSend'
 import { createAgentList } from './lib/useAgents'
 import {
   clearInboxForChat, deleteChat, fetchInbox, fetchPins, fetchQuickLinks,
@@ -66,7 +64,7 @@ export default function App() {
 
   const currentChatId = createMemo(() => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null)
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
-  const { sessions, currentSession, refreshSessions, searchQuery, searching, onSearch, showArchived, setShowArchived, include } =
+  const { sessions, currentSession, refreshSessions, searchQuery, searching, onSearch, showArchived, setShowArchived } =
     createDesktopDirectory(currentChatId)
   const modelFor = createChatModels(sessions,currentChatId,currentTab)
 
@@ -137,13 +135,6 @@ export default function App() {
     buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
     onFiled: () => { void refreshSessions(); setInboxTick(t => t + 1) },
   })
-  const quick = createQuickSend(s => {
-    setSidebarOpen(false)
-    setMenuOpen(false)
-    include(s)
-    navigate({ kind:'chat', id:s.id, tab:'chat' })
-  }, () => void refreshSessions())
-  quick.connect(currentChatId,chat.handleSend,chat.reload)
 
   createEffect(() => { if (currentTab() === 'sidecar') void refreshAgents() })
 
@@ -183,7 +174,7 @@ export default function App() {
     const detachNet = attachBrowserNetworkListeners(net)
     const detachInput = bindDesktopInput({
       composer:()=>composerApi, sidebarOpen, setSidebarOpen, toggleSidebar, currentChatId, currentTab, route, launcher, chat,
-      blocked:()=>!!(bugReporter.draft() || quick.mode() || modalSpec() || preview() || fontsOpen() || document.querySelector('dialog[open]')),
+      blocked:()=>!!(bugReporter.draft() || modalSpec() || preview() || fontsOpen() || document.querySelector('dialog[open]')),
     })
     document.addEventListener('visibilitychange', onVis)
     const pollSessions = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refreshSessions() }, 15_000)
@@ -276,7 +267,7 @@ export default function App() {
       >
         <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
-        <ChatHeader quick={quick}
+        <ChatHeader
           model={modelFor(currentChatId())}
           route={route()}
           currentChatId={currentChatId()}
@@ -365,7 +356,7 @@ export default function App() {
         <Show when={route().kind === 'chat' && currentChatId()}>{(id) => (
           <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()} setChatTab={setChatTab}
             navigate={navigate} frontTick={frontTick()} agents={agents} refreshSessions={refreshSessions} askConfirm={askConfirm}
-            active={!preview() && !fontsOpen() && !quick.mode() && !modalSpec() && !bugReporter.draft() && !menuOpen()} setPreview={setPreview}
+            active={!preview() && !fontsOpen() && !modalSpec() && !bugReporter.draft() && !menuOpen()} setPreview={setPreview}
             promptsOnly={promptsOnly()} onExitPromptsOnly={() => setPromptsOnly(false)} onComposer={api => { composerApi = api }}/>
         )}</Show>
       </main>
@@ -373,7 +364,6 @@ export default function App() {
       <Show when={preview()} keyed>{(pr) => (
         <FilePreviewDrawer sessionId={currentTab()==='chat' ? currentChatId() || undefined : undefined} path={pr.path} line={pr.line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
       )}</Show>
-      <QuickLayer quick={quick} sessions={sessions()}/>
       <FontDialog open={fontsOpen()} onClose={() => setFontsOpen(false)}/>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
       <BugReportModal draft={bugReporter.draft()} agents={agents} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />

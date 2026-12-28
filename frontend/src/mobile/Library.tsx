@@ -1,6 +1,4 @@
-import { QuickMic } from '../quick/QuickSend'
 import { ModelLabel } from '../components/ModelLabel'
-import type { QuickSend } from '../quick/send'
 import { ChatLink } from '../components/ChatLink'
 import { createEffect, createMemo, createSignal, For, Show, onCleanup, onMount } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
@@ -31,7 +29,6 @@ export function createLibrary() {
 }
 
 export function Library(props: {
-  quick: QuickSend
   desk: Desk
   directory: Directory
   model: ReturnType<typeof createLibrary>
@@ -159,7 +156,6 @@ export function Library(props: {
     <header class="library-head">
       <div class="brand">
         <FeatherMark size={34}/><h1>Feather</h1>
-        <QuickMic quick={props.quick}/>
         <Round label="New chat" style="fill" press={props.start}><SquarePen size={21}/></Round>
       </div>
       <label class="find-field"><Search size={20} />

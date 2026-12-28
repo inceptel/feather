@@ -3,8 +3,6 @@ import { LiveThread } from '../live/LiveThread'
 import { Bug } from 'lucide-solid'
 import { createEffect, createMemo, createSignal, ErrorBoundary, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack } from 'solid-js'
 import { ChevronLeft, Ellipsis, FolderOpen, MessageCircle, PanelsTopLeft, SquareTerminal } from 'lucide-solid'
-import { QuickDock } from '../quick/QuickSend'
-import type { QuickSend } from '../quick/send'
 import { resumeChat, type SessionItem } from '../api'
 import { Composer } from '../components/Composer'
 import { MessageView } from '../components/MessageView'
@@ -61,7 +59,7 @@ function Console(props: { id: string; session?: SessionItem; directory: Director
 
 export function Conversation(props: {
   capture: () => void
-  quick: QuickSend; desk: Desk; directory: Directory; id: string; search?: SearchTarget
+  desk: Desk; directory: Directory; id: string; search?: SearchTarget
   notify: (message: string) => void; back: () => void
 }) {
   const { desk, directory: dir, id } = props
@@ -83,11 +81,6 @@ export function Conversation(props: {
     onFrontUpdated: () => setTick(i => i+1),
     onSessionsChanged: dir.schedule,
   })
-  props.quick.connect(() => id,(target,text,key) => {
-    setFinding(undefined)
-    setPromptsOnly(false)
-    return chat.handleSend(target,text,key)
-  },chat.reload)
   async function send(target: string, text: string, messageId: string) {
     setPromptsOnly(false) // the reply should be seen
     await chat.handleSend(target, text, messageId)
@@ -174,7 +167,7 @@ export function Conversation(props: {
         <Show when={finding()}>{target =>
           <Find target={target()} chat={chat} active={page() === 'chat'} root={() => thread} close={() => setFinding(undefined)} />
         }</Show>
-        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu() && !helpers() && !props.quick.mode()}>
+        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu() && !helpers()}>
           <MessageView sessionId={id} agent={session()?.agent} inAppFiles
             onAnswer={session() && !session()?.archived ? send : undefined} cwd={session()?.cwd}
             messages={chat.messages()} hasMore={chat.hasMore()} loadingMore={chat.loadingMore()}
@@ -209,7 +202,6 @@ export function Conversation(props: {
     <Dock label="Conversation">
       <DockItem label="Chat" active={page() === 'chat'} press={returnToChat}><MessageCircle/></DockItem>
       <DockItem label="Terminal" active={page() === 'terminal'} press={() => go('terminal')}><SquareTerminal/></DockItem>
-      <QuickDock quick={props.quick}/>
       <DockItem label="Files" active={page() === 'files'} press={() => go('files')}><FolderOpen/></DockItem>
       <DockItem label="Tabs" active={page() === 'tabs' || page() === 'read'} count={desk.group()?.tabs.length} press={() => go('tabs')}>
         <PanelsTopLeft/>

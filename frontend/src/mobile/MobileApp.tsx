@@ -3,9 +3,6 @@ import { BugFiledToast, BugReportModal, createBugReporter } from '../components/
 import { createAgentList } from '../lib/useAgents'
 import { createComputed, createEffect, createSignal, ErrorBoundary, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js'
 import { ChevronLeft, Ellipsis, Inbox as InboxIcon, MessagesSquare, PanelsTopLeft, WifiOff } from 'lucide-solid'
-import { createQuickSend } from '../quick/send'
-import { QuickDock, QuickLayer } from '../quick/QuickSend'
-import { ChatGlyph } from './ChatGlyph'
 import { setTabIcon } from '../lib/featherMark'
 import { pageTitle } from '../lib/pageTitle'
 import { Dock, DockItem, Empty, Round } from './controls'
@@ -40,11 +37,6 @@ export default function MobileApp() {
   const library = createLibrary()
   const desk = createDesk(notify)
   const directory = createDirectory(desk)
-  const quick = createQuickSend(s => {
-    target = undefined
-    directory.include(s)
-    desk.chat(s.id)
-  },directory.schedule,true)
   const { agents } = createAgentList()
   const bugs = createBugReporter({
     getRouteKind: () => desk.sid() ? 'chat' : home() || 'chats',
@@ -127,7 +119,7 @@ export default function MobileApp() {
     }}>
       <Show keyed when={desk.sid()} fallback={
         <>
-          <Switch fallback={<Library quick={quick} desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
+          <Switch fallback={<Library desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
             <Match when={home() === 'tabs'}><Tabs desk={desk} directory={directory}/></Match>
             <Match when={home() === 'inbox'}><InboxView refreshTick={directory.inboxTick()} onUnreadChange={directory.setUnread} onOpenChat={id => desk.chat(id)}/></Match>
             <Match when={home() === 'usage'}>
@@ -144,21 +136,18 @@ export default function MobileApp() {
           <Dock label="Feather">
             <DockItem label="Chats" active={home() === 'chats'} press={() => select('chats')}><MessagesSquare/></DockItem>
             {tabsItem()}
-            <QuickDock quick={quick}/>
             <DockItem label="Inbox" active={home() === 'inbox'} count={directory.unread()} press={() => select('inbox')}><InboxIcon/></DockItem>
             <button type="button" aria-label="Screenshot bug report" disabled={bugs.capturing()} onClick={capture}><span><Bug/></span>Report</button>
             <DockItem label="More" active={home() === 'more' || home() === 'usage'} press={() => select('more')}><Ellipsis/></DockItem>
           </Dock>
         </>
       }>{id =>
-        <Conversation capture={capture} quick={quick} id={id} desk={desk} directory={directory} notify={notify} back={() => select('chats')} search={consumeTarget(id)}/>
+        <Conversation capture={capture} id={id} desk={desk} directory={directory} notify={notify} back={() => select('chats')} search={consumeTarget(id)}/>
       }</Show>
       <Show when={creating()}><NewChat desk={desk} directory={directory} dismiss={() => setCreating(false)}/></Show>
     </ErrorBoundary>
     <BugReportModal draft={bugs.draft()} agents={agents} onClose={bugs.close} onFiled={bugs.handleFiled} />
     <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => select('inbox')} onDismiss={bugs.dismissNotice} />
-    <QuickLayer quick={quick} sessions={directory.sessions()} avatar={s =>
-      <ChatGlyph icon={directory.icons.icon(s.id,s.title)} agent={s.agent} live={s.hasTmux || s.isActive}/>}/>
     <Show when={toast()}><div class="phone-toast" role="status">{toast()}</div></Show>
   </main>
 }
