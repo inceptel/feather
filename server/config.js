@@ -41,12 +41,6 @@ function defaultGateways(homeDir, env) {
       model: env.FEATHER_INBOX_MODEL || 'openai-codex/gpt-6-luna',
     })
   }
-  gateways.push({
-    name: 'openrouter',
-    url: 'https://openrouter.ai/api/v1/chat/completions',
-    tokenEnv: 'OPENROUTER_API_KEY',
-    model: env.FEATHER_INBOX_FALLBACK_MODEL || 'anthropic/claude-haiku-4.5',
-  })
   return gateways
 }
 

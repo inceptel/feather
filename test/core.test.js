@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
+import { loadConfig } from '../server/config.js'
 import { createLinksService } from '../server/core/links.js'
 import { createAutopilot, parseAutopilotBoundary } from '../server/core/autopilot.js'
 import { createInboxService } from '../server/core/inbox.js'
@@ -13,6 +14,19 @@ import { createFeatherServer } from '../server/index.js'
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-test-'))
 }
+
+test('Inbox summaries discover local OMP only, with explicit gateways taking precedence', t => {
+  const home = tmpDir()
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const gateways = overrides => loadConfig({ HOME: home, ...overrides }).llmGateways
+  assert.deepEqual(gateways(), [])
+  fs.mkdirSync(path.join(home, '.omp'))
+  fs.writeFileSync(path.join(home, '.omp', 'auth-gateway.token'), '', { mode: 0o600 })
+  assert.deepEqual(gateways().map(g => g.name), ['omp-gateway'])
+  assert.deepEqual(gateways({ FEATHER_LLM_GATEWAYS: '[]' }), [])
+  const custom = [{ name: 'custom', url: 'https://example.org/v1/chat/completions', model: 'summary' }]
+  assert.deepEqual(gateways({ FEATHER_LLM_GATEWAYS: JSON.stringify(custom) }), custom)
+})
 
 test('llm client falls back across pluggable OpenAI-compatible gateways', async () => {
   const called = []
