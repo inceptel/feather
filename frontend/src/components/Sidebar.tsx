@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal, type JSX } from 'solid-js'
 import { COLLAPSED_SECTIONS_KEY, readStringSetPref, toggleInSet, writeStringSetPref } from '../lib/sidebarPrefs'
 import { glide } from '../lib/glide'
+import { isPhoneDevice } from '../lib/navigation'
 import type { AgentInfo, PinMeta, QuickLink, SessionItem } from '../api'
 import { FeatherMark } from './FeatherMark'
 import { Fold } from './Fold'
@@ -59,6 +60,8 @@ export function Sidebar(props: {
   onRemoveQuickLink: (index: number) => void
   onFonts: () => void
 }) {
+  const phone = isPhoneDevice()
+  const phoneUrl = () => '?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')
   const [settings, setSettings] = createSignal<'Phone alerts' | 'Settings'>()
   const [subTab, setSubTab] = createSignal<'chats' | 'links'>('chats')
   const [collapsedSections, setCollapsedSections] = createSignal<Set<string>>(readStringSetPref(COLLAPSED_SECTIONS_KEY))
@@ -145,6 +148,9 @@ export function Sidebar(props: {
             </button>
           </div>
 
+          <Show when={phone}>
+            <a class="btn" href={phoneUrl()}><Icon name="phone"/>Phone layout</a>
+          </Show>
           <Show when={props.startFailed}>
             <span role="alert">Couldn’t open the chat. Pick the same agent to retry.</span>
           </Show>
@@ -215,9 +221,9 @@ export function Sidebar(props: {
         <SettingsDialog title={title()} dismiss={() => setSettings(undefined)}>
           <Show when={title() === 'Phone alerts'} fallback={<>
             <SettingsRows alerts={() => setSettings('Phone alerts')} fonts={() => { setSettings(undefined); props.onFonts() }}/>
-            <a class="menu-line" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}>
-              <Icon name="phone"/><span>Phone layout</span><Icon name="open"/>
-            </a>
+            <Show when={!phone}>
+              <a class="menu-line" href={phoneUrl()}><Icon name="phone"/><span>Phone layout</span><Icon name="open"/></a>
+            </Show>
             <Show when={props.quickLinks?.length === 0}>
               <button class="menu-line" onClick={() => { setSettings(undefined); props.onAddQuickLink() }}>
                 <Icon name="plus"/><span>Add proxy or quick link</span><Icon name="chevron-right"/>

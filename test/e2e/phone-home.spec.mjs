@@ -46,7 +46,7 @@ test('Pinned chats precede one activity list. Opening keeps an unnamed chat visi
   await touch('More')
   assert.deepEqual(await page.locator('.more .menu-line > span:first-of-type').evaluateAll(nodes=>
     nodes.map(node=>node.firstChild.textContent)),[
-    'Phone alerts','Usage','Font','Bump keyboard','Longer jobs in sidecars','Archived chats','Wiki','Jobs','Files','Report a bug','Full layout',
+    'Phone alerts','Usage','Font','Bump keyboard','Longer jobs in sidecars','Archived chats','Wiki','Jobs','Files','Report a bug','Computer layout',
   ])
   await page.getByTestId('keyboard-bump-toggle').tap()
   await page.getByTestId('keyboard-bump-slider').waitFor()

@@ -1,6 +1,6 @@
 # Replies and chat settings
 
-Open **More** on a phone or **Settings** in the full layout. **Longer jobs in sidecars** and **Live AI autocorrect** are optional. Each choice covers direct chats in this browser on this Feather installation. Both skip archived chats, automated chats, workers and active autopilot.
+Open **More** on a phone or **Settings** in the computer layout. **Longer jobs in sidecars** and **Live AI autocorrect** are optional. Each choice covers direct chats in this browser on this Feather installation. Both skip archived chats, automated chats, workers and active autopilot.
 
 Both start off on a new installation. When you upgrade, a setting that was on in any chat carries over. You can turn it off here at any time.
 

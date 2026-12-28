@@ -355,7 +355,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
-    // Full layout also shows all six places directly in the phone drawer.
+    // Computer layout also shows all six places directly in the phone drawer.
     await mpage.locator('button[aria-label="Menu"]').click()
     await mpage.waitForSelector('.sidebar.open', { timeout: 5000 })
     await checkPlaces(mpage)

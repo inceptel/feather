@@ -50,7 +50,7 @@ export function More(props: {
     <a class="menu-line" href={desktopUrl('scheduler')}><CalendarClock/><span>Jobs</span><ArrowUpRight size={16}/></a>
     <a class="menu-line" href={desktopUrl('files')}><FolderOpen/><span>Files</span><ArrowUpRight size={16}/></a>
     <button class="menu-line" onClick={props.capture}><Bug/><span>Report a bug</span></button>
-    <a class="menu-line" href={desktopUrl()}><Monitor/><span>Full layout</span><ArrowUpRight size={16}/></a>
+    <a class="menu-line" href={desktopUrl()}><Monitor/><span>Computer layout</span><ArrowUpRight size={16}/></a>
     <article class="install-card">
       <header><FeatherMark size={46}/><div>
         <strong>Feather</strong>

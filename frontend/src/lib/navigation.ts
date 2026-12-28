@@ -11,6 +11,10 @@ export function isPhoneLayout() {
   const view = new URLSearchParams(location.search).get('layout')
   if (view === 'mobile' || view === 'desktop') return view === 'mobile'
   if (/^#(?:wiki|files|scheduler|autopilot|costs|shell|terminal)(?:\?|$)/.test(location.hash)) return false
+  return isPhoneDevice()
+}
+
+export function isPhoneDevice() {
   return /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent) ||
     ((navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) && Math.min(screen.width, innerWidth) <= 820)
 }
