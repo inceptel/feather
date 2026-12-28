@@ -63,12 +63,12 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
 
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'standalone',{value:true})
-      Object.defineProperties(window.visualViewport,{height:{value:785}, offsetTop:{value:59}})
+      Object.defineProperties(window.visualViewport,{height:{value:785}, offsetTop:{value:0}})
     })
     const button = name => page.getByRole('button',{name,exact:true})
     for (const hash of ['', '#inbox', '#'+sid]) {
       await page.goto(base+'/'+hash, { waitUntil: 'domcontentloaded' })
-      await page.addStyleTag({content:'html, body { height:844px !important; } .phone { --bottom:34px; }'})
+      await page.addStyleTag({content:'.phone { --bottom:34px; }'})
       assert.equal(await button('Screenshot bug report').count(),0)
       const snoozed = page.getByRole('tab',{name:/Snoozed/})
       if (hash==='#inbox') await snoozed.tap()
@@ -81,7 +81,7 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
       assert.equal(metrics.overflow,false)
       await report.tap()
       await page.locator('.bug-shot-img').waitFor()
-      assert.equal(await page.locator('.modal-backdrop').evaluate(el=>el.getBoundingClientRect().bottom),844)
+      assert.equal(await page.locator('.modal-backdrop').evaluate(el=>el.getBoundingClientRect().bottom),785)
       assert.equal(new URL(page.url()).hash, hash || '#chats')
       if (hash==='#inbox') assert.equal(await snoozed.getAttribute('aria-selected'),'true')
       assert.equal(await page.locator('dialog[open]').count(),0)
@@ -97,7 +97,7 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     })
     assert.ok(imgDims && imgDims.w > 0 && imgDims.h > 0, `expected real captured screenshot image, got ${JSON.stringify(imgDims)}`)
 
-    assert.equal(imgDims.h,844,'capture must include the full root even when innerHeight is short')
+    assert.equal(imgDims.h,785,'capture must fit the area the browser can paint')
 
     const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
     const picture = {name:'shot.png', mimeType:'image/png', buffer:Buffer.from(pngB64,'base64')}
@@ -131,8 +131,8 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     ])
     assert.equal(bugResp.status(), 200, bugResp.ok() ? undefined : (await bugResp.json()).error)
     assert.deepEqual(bugResp.request().postDataJSON().context.layout,{
-      installed:true,innerHeight:785,visualHeight:785,offsetTop:59,offsetLeft:0,
-      rootHeight:844,bodyHeight:844,screenHeight:844,safeArea:[0,0,0,0],
+      installed:true,innerHeight:785,visualHeight:785,offsetTop:0,offsetLeft:0,
+      rootHeight:785,bodyHeight:785,screenHeight:844,safeArea:[0,0,0,0],
     })
     const filed = await bugResp.json()
     assert.equal(filed.ok, true)
@@ -143,7 +143,7 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
 
     // Toast appears with Open chat & Inbox buttons
     await page.waitForSelector('.bug-toast', { timeout: 5000 })
-    assert.equal(await page.locator('.bug-toast').evaluate(el=>el.getBoundingClientRect().bottom),844 - 72)
+    assert.equal(await page.locator('.bug-toast').evaluate(el=>el.getBoundingClientRect().bottom),785 - 72)
     await page.setViewportSize({width:390,height:844})
 
     // Verify uploaded screenshot exists and is served in Inbox view

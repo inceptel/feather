@@ -58,7 +58,7 @@ for (const engine of ['webkit','chromium']) {
     await covers(page,'.pdf-scroll')
     if (engine==='webkit') {
       const restore = await shortScreen(page)
-      assert.deepEqual(await edges(page,'.pdf-scroll'), [0,844])
+      assert.deepEqual(await edges(page,'.pdf-scroll'), [0,817])
       await restore()
     }
     if (engine==='chromium') await page.waitForFunction(()=>document.fullscreenElement?.classList.contains('reader'))
@@ -112,7 +112,7 @@ for (const engine of ['webkit','chromium']) {
     await touch('Full screen')
     await covers(page,'.reader video')
     const restore = await shortScreen(page)
-    assert.deepEqual(await edges(page,'.reader video'), [0,844])
+    assert.deepEqual(await edges(page,'.reader video'), [0,817])
     await restore()
     await page.setViewportSize({width:900,height:410})
     await covers(page,'.reader video')

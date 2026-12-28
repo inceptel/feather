@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './mobileFixture.mjs'
+import { display, installedScreen } from './shortScreen.mjs'
 
 for (const engine of ['webkit','chromium']) {
   test(engine + ' · an installed phone uses the full screen except while typing above the keyboard',async t=>{
     const { page, open, a } = await setup(t,engine,false,'block')
     await page.setViewportSize({width:390,height:844})
     await page.addInitScript(()=>{
-      Object.defineProperty(navigator,'standalone',{value:true})
+      Object.defineProperty(navigator,'standalone',{value:true, configurable:true})
       const vv = window.visualViewport
       window.simulate = (height, offsetTop) => {
         Object.defineProperties(vv,{
@@ -21,23 +22,18 @@ for (const engine of ['webkit','chromium']) {
     await open()
     const dock = page.locator('.phone-dock')
     await dock.waitFor()
+    await installedScreen(page, 844, 59, 34)
     const bounds = () => page.locator('#root').evaluate(el=>{
       const {top,height}=el.getBoundingClientRect()
       return [top,height]
     })
     assert.deepEqual(await bounds(),[0,844])
-    // A window with less space available (e.g. browser controls) must still fit the dock.
-    const short = await page.addStyleTag({content:'body { height: 755px !important; }'})
-    assert.deepEqual(await bounds(),[0,755])
-    assert.equal(await dock.evaluate(el=>el.getBoundingClientRect().bottom),755)
-    await short.evaluate(el=>el.remove())
-    // Some standalone windows report the same short inner height as the visual viewport.
-    await page.evaluate(()=>{
-      Object.defineProperty(window,'innerHeight',{value:785,configurable:true})
-      window.dispatchEvent(new Event('resize'))
-    })
-    assert.deepEqual(await bounds(),[0,844])
-    assert.equal(await dock.evaluate(el=>el.getBoundingClientRect().bottom),844)
+    // The paintable viewport itself can be short. Resize it, including fixed elements.
+    for (const height of [755, 785, 844]) {
+      await page.setViewportSize({width:390,height})
+      assert.deepEqual(await bounds(),[0,height])
+      assert.equal(await dock.evaluate(el=>el.getBoundingClientRect().bottom),height)
+    }
     await page.evaluate(()=>window.simulate(785,59))
     const search=page.getByLabel('Search chats and messages')
     await search.focus()
@@ -70,22 +66,18 @@ for (const engine of ['webkit','chromium']) {
       chat.say('Last note for ' + chat.id)
     }
     await page.setViewportSize({ width: initial[0], height: initial[1] - initial[4] })
-    await page.addInitScript(({ ios, initial: [, height, top, bottom] }) => {
-      if (ios) {
-        Object.defineProperty(navigator, 'standalone', { value: true })
-        Object.defineProperty(screen, 'height', { value: height, configurable: true })
-      } else Object.defineProperty(navigator, 'userAgent', { value: 'Android Mobile' })
-      document.addEventListener('DOMContentLoaded', () => {
-        const style = document.createElement('style')
-        style.id = 'insets'
-        style.textContent = ':root { --safe-top: ' + top + 'px } .phone { --bottom: ' + bottom + 'px }'
-        document.head.append(style)
-      })
-    }, { ios, initial })
+    await page.addInitScript(ios => {
+      if (ios) Object.defineProperty(navigator, 'standalone', { value: true, configurable: true })
+      else Object.defineProperty(navigator, 'userAgent', { value: 'Android Mobile' })
+    }, ios)
     await page.goto(base + '/?layout=desktop#' + a.id, { waitUntil: 'domcontentloaded' })
     await page.locator('.main-pane .composer-input:enabled').waitFor()
+    if (ios) await installedScreen(page)
     await touch('Menu')
     await page.getByRole('link', { name: 'Phone layout' }).tap()
+    await page.locator('.phone .composer-input:enabled').waitFor()
+    if (ios) await installedScreen(page)
+    else await page.addStyleTag({ content: ':root { --safe-top: 24px }' })
 
     async function check([width, height, top, bottom, short]) {
       const label = width + '×' + height + ', viewport ' + (height - short)
@@ -96,7 +88,8 @@ for (const engine of ['webkit','chromium']) {
         return [innerWidth, innerHeight, rect('#root').bottom, rect('.conversation-head').top,
           box.bottom, pane.top >= rect('.conversation-head').bottom && pane.bottom < box.top]
       })
-      assert.deepEqual(bounds, [width, height - short, height, top, height - (bottom ? 23 : 10), true], label)
+      const viewport = height - short
+      assert.deepEqual(bounds, [width, viewport, viewport, top, viewport - (bottom ? 23 : 10), true], label)
     }
     for (const [chat, next] of [[a, b], [b, a], [a]]) {
       await page.getByText('Last note for ' + chat.id).waitFor()
@@ -115,6 +108,9 @@ for (const engine of ['webkit','chromium']) {
     }
     if (!ios) return assert.equal(await page.evaluate(() => 'standalone' in navigator), false)
 
+    await page.setViewportSize({ width: 402, height: 874 })
+    await check([402, 874, 62, 34, 0])
+
     // Width, screen height, top and bottom insets. Resize the same open chat.
     const sizes = [
       [375, 667, 20, 0], [375, 812, 50, 34], [393, 852, 59, 34],
@@ -126,12 +122,7 @@ for (const engine of ['webkit','chromium']) {
     for (const size of cases) {
       const [width, height, , , short] = size
       await page.setViewportSize({ width, height: height - short })
-      await page.evaluate(([, height, top, bottom]) => {
-        Object.defineProperty(screen, 'height', { value: height, configurable: true })
-        document.getElementById('insets').textContent =
-          ':root { --safe-top: ' + top + 'px } .phone { --bottom: ' + bottom + 'px }'
-        window.dispatchEvent(new Event('resize'))
-      }, size)
+      await display(page, height, size[2], size[3])
       await check(size)
     }
   })

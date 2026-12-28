@@ -5,7 +5,7 @@ import path from 'node:path'
 import { mockRecorder, setup } from './mobileFixture.mjs'
 import { edges, shortScreen } from './shortScreen.mjs'
 
-const full = [0, 844]
+const short = [0, 817]
 
 async function keyboard(page, height, offsetTop) {
   await page.evaluate(([height, offsetTop]) => {
@@ -24,9 +24,12 @@ for (const engine of ['webkit', 'chromium']) {
     await shortScreen(page)
     await touch('Phone alerts')
     const sheet = page.locator('dialog.sheet')
-    assert.equal((await edges(page, 'dialog.sheet'))[1], 844)
-    assert.equal(await sheet.evaluate(el => getComputedStyle(el, '::backdrop').height), '844px')
-    assert.equal((await edges(page, '.sheet-inner'))[1], 844)
+    for (const height of [817, 874]) {
+      await page.setViewportSize({ width: 402, height })
+      assert.equal((await edges(page, 'dialog.sheet'))[1], height)
+      assert.equal(await sheet.evaluate(el => getComputedStyle(el, '::backdrop').height), height + 'px')
+      assert.equal((await edges(page, '.sheet-inner'))[1], height)
+    }
     await touch('Close menu')
     await sheet.waitFor({ state: 'detached' })
     await touch('Font')
@@ -35,9 +38,9 @@ for (const engine of ['webkit', 'chromium']) {
     await keyboard(page, 460, 12)
     assert.equal((await edges(page, 'dialog.sheet'))[1], 472)
     await input.blur()
-    assert.equal((await edges(page, 'dialog.sheet'))[1], 844)
-    await keyboard(page, 787, 0)
-    assert.equal((await edges(page, 'dialog.sheet'))[1], 844)
+    assert.equal((await edges(page, 'dialog.sheet'))[1], 874)
+    await keyboard(page, 874, 0)
+    assert.equal((await edges(page, 'dialog.sheet'))[1], 874)
   })
 
   test(engine + ' · expanded composer, table and lightbox cover a phone with a short fixed viewport', async t => {
@@ -49,26 +52,33 @@ for (const engine of ['webkit', 'chromium']) {
       return '[' + name + '](' + file + ')'
     })
     a.say(links.join('\n'))
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }))
     await open(a.id)
     await shortScreen(page)
+    for (const height of [817, 874, 817]) {
+      await page.setViewportSize({ width: 402, height })
+      await page.evaluate(() => window.scrollTo(0, 57))
+      assert.deepEqual(await edges(page, '#root'), [0, height])
+      assert.equal((await edges(page, '.composer-row'))[1], height - 23)
+    }
     const input = page.locator('.composer-input:enabled')
     await input.fill('one\ntwo\nthree')
     await touch('Expand editor')
-    assert.deepEqual(await edges(page, '.composer-fullscreen'), full)
+    assert.deepEqual(await edges(page, '.composer-fullscreen'), short)
     await input.focus()
     await keyboard(page, 460, 12)
     assert.deepEqual(await edges(page, '.composer-fullscreen'), [12, 472])
-    assert.deepEqual(await edges(page, '.composer-fullscreen .composer-row'), [81, 462])
-    await keyboard(page, 787, 0)
-    assert.deepEqual(await edges(page, '.composer-fullscreen'), full)
+    assert.deepEqual(await edges(page, '.composer-fullscreen .composer-row'), [84, 462])
+    await keyboard(page, 817, 0)
+    assert.deepEqual(await edges(page, '.composer-fullscreen'), short)
     await touch('Collapse editor')
     await page.locator('.md-table-expand').click()
-    assert.deepEqual(await edges(page, '.md-table-modal'), full)
+    assert.deepEqual(await edges(page, '.md-table-modal'), short)
     await touch('Close expanded table')
     await touch('Open fullscreen')
-    assert.deepEqual(await edges(page, '.lb-backdrop'), full)
+    assert.deepEqual(await edges(page, '.lb-backdrop'), short)
     assert.equal((await edges(page, '.lb-topbar'))[0], 0)
-    assert.equal((await edges(page, '.lb-thumbs'))[1], 844 - 12)
+    assert.equal((await edges(page, '.lb-thumbs'))[1], 817 - 12)
     await touch('Close image')
   })
 
@@ -81,7 +91,7 @@ for (const engine of ['webkit', 'chromium']) {
       return route.fulfill({ json: { ok: true } })
     })
     await open(a.id)
-    await shortScreen(page, true)
+    await shortScreen(page)
     const input = page.locator('.composer-input:enabled')
     const press = async name => {
       await input.focus()
@@ -136,38 +146,44 @@ for (const engine of ['webkit', 'chromium']) {
     await page.locator('html.keyboard').waitFor({ state: 'detached', timeout: 1500 })
   })
 
-  test(engine + ' · the installed computer layout, drawer and dialogs recover a missing status bar', async t => {
+  test(engine + ' · the installed computer layout, drawer and dialogs stay inside the growing viewport', async t => {
     const { page, base, a, touch, button } = await setup(t, engine, false, 'block')
     await page.goto(base + '/?layout=desktop#' + a.id, { waitUntil: 'domcontentloaded' })
     await page.locator('.composer-input:enabled').waitFor()
-    await shortScreen(page, true)
-    for (const selector of ['#root', '.app-shell', '.main-pane']) assert.deepEqual(await edges(page, selector), full)
-    assert.equal((await edges(page, '.composer'))[1], 844)
+    await shortScreen(page)
+    for (const selector of ['#root', '.app-shell', '.main-pane']) assert.deepEqual(await edges(page, selector), short)
+    assert.equal((await edges(page, '.composer'))[1], 817)
     const input = page.locator('.composer-input')
     await input.focus()
     await keyboard(page, 460, 12)
     assert.deepEqual(await edges(page, '#root'), [12, 472])
     assert.equal((await edges(page, '.composer'))[1], 472)
     await input.blur()
-    assert.deepEqual(await edges(page, '#root'), full)
-    await keyboard(page, 787, 0)
+    assert.deepEqual(await edges(page, '#root'), short)
+    await keyboard(page, 817, 0)
     const camera = await button('Screenshot bug report').boundingBox()
-    assert.ok(camera.y >= 59 && camera.x >= 0 && camera.x + camera.width <= 390)
+    assert.ok(camera.y >= 62 && camera.x >= 0 && camera.x + camera.width <= 402)
     await touch('Chat actions')
-    assert.deepEqual(await edges(page, '.overflow-backdrop'), full)
+    assert.deepEqual(await edges(page, '.overflow-backdrop'), short)
     await touch('Rename chat')
-    assert.deepEqual(await edges(page, '.modal-backdrop'), full)
+    assert.deepEqual(await edges(page, '.modal-backdrop'), short)
     const [top, bottom] = await edges(page, '.modal-box')
-    assert.ok(Math.abs(top + bottom - 844) <= 1)
+    assert.ok(Math.abs(top + bottom - 817) <= 1)
     await touch('Cancel')
     await page.locator('.modal-backdrop').waitFor({ state: 'detached' })
     await touch('Menu')
-    for (const selector of ['.sidebar.open', '.sidebar-backdrop.open']) assert.deepEqual(await edges(page, selector), full)
-    // The test runner can only aim a pointer inside the short viewport.
-    await button('Settings').press('Enter')
+    for (const height of [817, 874]) {
+      await page.setViewportSize({ width: 402, height })
+      for (const selector of ['#root', '.app-shell', '.main-pane', '.sidebar.open', '.sidebar-backdrop.open']) {
+        assert.deepEqual(await edges(page, selector), [0, height])
+      }
+      assert.equal((await edges(page, '.composer'))[1], height)
+      await edges(page, '.sidebar.open a[href^="?layout=mobile"]')
+    }
+    await touch('Settings')
     const [first, last] = await edges(page, '.settings-dialog')
-    assert.ok(Math.abs(first + last - 844) <= 1)
-    assert.equal(await page.locator('.settings-dialog').evaluate(el => getComputedStyle(el, '::backdrop').height), '844px')
+    assert.ok(Math.abs(first + last - 874) <= 1)
+    assert.equal(await page.locator('.settings-dialog').evaluate(el => getComputedStyle(el, '::backdrop').height), '874px')
     await touch('Close settings')
     // A genuinely smaller window must never put the controls below the visible screen.
     await page.setViewportSize({ width: 390, height: 700 })

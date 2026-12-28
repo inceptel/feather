@@ -107,7 +107,7 @@ for (const engine of ['webkit','chromium']) {
     assert.equal(before.length,52)
     await shortScreen(page)
     await touch('Close all')
-    assert.equal((await edges(page,'.phone-toast'))[1],844 - 82 - 34)
+    assert.equal((await edges(page,'.phone-toast'))[1],817 - 82 - 34)
     await touch('Undo')
     await touch('Chat actions')
     await touch('All 52 open files')
