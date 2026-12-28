@@ -1,29 +1,13 @@
-import fs from 'node:fs'
 import path from 'node:path'
-import { allAdapters } from '../harnesses/index.js'
+import { makeUsageReader } from './usage-reader.js'
 import { createProviderLimits } from './provider-limits.js'
+import { estimateUsd } from './usage-pricing.js'
 
 const WINDOWS = [
   { key: '5h', label: '5 hours', ms: 5 * 3_600_000 },
   { key: '24h', label: '24 hours', ms: 24 * 3_600_000 },
   { key: '7d', label: '7 days', ms: 7 * 86_400_000 },
 ]
-
-// Rough list-price USD per 1M tokens when harness doesn't provide cost.
-const LIST_RATES = [
-  { match: /opus/i, in: 15, out: 75, cacheRead: 1.5, cacheWrite: 18.75 },
-  { match: /sonnet|fable/i, in: 3, out: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  { match: /haiku/i, in: 0.8, out: 4, cacheRead: 0.08, cacheWrite: 1 },
-  { match: /gpt|codex|luna|sol/i, in: 2.5, out: 10, cacheRead: 0.625, cacheWrite: 0 },
-  { match: /gemini|antigravity/i, in: 1.25, out: 10, cacheRead: 0.3, cacheWrite: 0 },
-]
-
-function estimateUsd(ev) {
-  if (ev.cost !== null && Number.isFinite(ev.cost)) return ev.cost
-  const rate = LIST_RATES.find(r => r.match.test(ev.model || ''))
-  if (!rate) return null
-  return ((ev.input * rate.in) + (ev.output * rate.out) + (ev.cacheRead * rate.cacheRead) + (ev.cacheWrite * rate.cacheWrite)) / 1e6
-}
 
 function emptyTotals() {
   return { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
@@ -52,9 +36,78 @@ function groupBy(events, keyOf, metaOf) {
   return [...map.values()].sort((a, b) => (b.input + b.output + b.cacheRead) - (a.input + a.output + a.cacheRead))
 }
 
+const PROVIDERS = ['claude', 'openai', 'gemini', 'other']
+
+function addBucket(t, b) {
+  t.requests += b.requests
+  t.input += b.input; t.output += b.output; t.cacheRead += b.cacheRead; t.cacheWrite += b.cacheWrite
+  t.cost += b.cost
+  return t
+}
+
+function groupBuckets(list, keyOf, metaOf) {
+  const map = new Map()
+  for (const b of list) {
+    const k = keyOf(b)
+    let row = map.get(k)
+    if (!row) { row = { ...metaOf(b), ...emptyTotals() }; map.set(k, row) }
+    addBucket(row, b)
+  }
+  return [...map.values()].sort((x, y) => y.cost - x.cost || (y.input + y.output + y.cacheRead) - (x.input + x.output + x.cacheRead))
+}
+
+export function validZone(tz) {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz } catch { return null }
+}
+
+function zoned(ms, tz) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, hourCycle: 'h23', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(ms).map(p => [p.type, p.value]))
+  return { y: +parts.year, m: +parts.month, d: +parts.day, h: +parts.hour, min: +parts.minute,
+    weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(parts.weekday) }
+}
+
+// UTC instant of local midnight on a calendar day (month and day may overflow).
+function midnight(tz, y, m, d) {
+  const wall = Date.UTC(y, m - 1, d)
+  let at = wall
+  for (let i = 0; i < 3; i++) {
+    const z = zoned(at, tz)
+    at -= Date.UTC(z.y, z.m - 1, z.d, z.h, z.min) - wall
+  }
+  return at
+}
+
+// Calendar periods in the reader's time zone. Weeks start on Monday.
+export function periodRanges(now, tz) {
+  const { y, m, d, weekday } = zoned(now, tz)
+  const day = offset => midnight(tz, y, m, d + offset)
+  return [
+    { key: 'today', label: 'Today', start: day(0), end: now },
+    { key: 'yesterday', label: 'Yesterday', start: day(-1), end: day(0) },
+    { key: 'week', label: 'This week', start: day(-weekday), end: now },
+    { key: 'lastWeek', label: 'Last week', start: day(-weekday - 7), end: day(-weekday) },
+    { key: '7d', label: 'Last 7 days', start: day(-6), end: now },
+    { key: 'month', label: 'This month', start: midnight(tz, y, m, 1), end: now },
+    { key: 'lastMonth', label: 'Last month', start: midnight(tz, y, m - 1, 1), end: midnight(tz, y, m, 1) },
+    { key: '30d', label: 'Last 30 days', start: day(-29), end: now },
+  ]
+}
+
+// Credits drawn in a span: the sum of balance drops, so a top-up is not counted as negative use.
+export function creditsSpent(samples, start, end) {
+  let spent = 0, prev = null
+  for (const [at, balance] of samples) {
+    if (at > end) break
+    if (prev !== null && at >= start && balance < prev) spent += prev - balance
+    prev = balance
+  }
+  return spent
+}
+
 export function createUsageService({ config, chatsState, fetchImpl = globalThis.fetch, env = process.env }) {
-  const fileCache = new Map() // fpath -> { size, mtimeMs, events, rateLimits }
-  const retentionMs = 8 * 86_400_000
+  const scanLedger = makeUsageReader(config, chatsState)
   const providerLimits = createProviderLimits({
     ompAuthFile: path.join(config.home, '.omp/agent/auth.json'),
     claudeCredentialsFile: path.join(config.home, '.claude/.credentials.json'),
@@ -66,41 +119,8 @@ export function createUsageService({ config, chatsState, fetchImpl = globalThis.
     env,
   })
 
-  function scanLedger() {
-    const now = Date.now()
-    const cutoff = now - retentionMs
-    const meta = chatsState.read()
-    const events = []
-    let codexRateLimits = null
-    let files = 0
-    const seen = new Set()
-
-    for (const adapter of allAdapters()) {
-      for (const c of adapter.discoverOnDisk(meta, config)) {
-        if (c.mtimeMs < cutoff) continue
-        seen.add(c.fpath)
-        files++
-        let rec = fileCache.get(c.fpath)
-        if (!rec || rec.size !== c.size || rec.mtimeMs !== c.mtimeMs) {
-          try {
-            const text = fs.readFileSync(c.fpath, 'utf8')
-            const parsed = adapter.parseUsage(text, c.id)
-            rec = Array.isArray(parsed)
-              ? { size: c.size, mtimeMs: c.mtimeMs, events: parsed, rateLimits: null }
-              : { size: c.size, mtimeMs: c.mtimeMs, events: parsed.events || [], rateLimits: parsed.rateLimits || null }
-            fileCache.set(c.fpath, rec)
-          } catch { continue }
-        }
-        for (const ev of rec.events) if (ev.at >= cutoff) events.push(ev)
-        if (rec.rateLimits && (!codexRateLimits || rec.rateLimits.at > codexRateLimits.at)) codexRateLimits = rec.rateLimits
-      }
-    }
-    for (const k of fileCache.keys()) if (!seen.has(k)) fileCache.delete(k)
-    return { events, codexRateLimits, files, scannedAt: now }
-  }
-
-  async function snapshot(force = false) {
-    const ledger = scanLedger()
+  async function snapshot(force = false, zone = null) {
+    const ledger = await scanLedger()
     const providers = await providerLimits.snapshot({ codexRateLimits: ledger.codexRateLimits, force })
     const now = Date.now()
     const meta = chatsState.read()
@@ -121,8 +141,36 @@ export function createUsageService({ config, chatsState, fetchImpl = globalThis.
         })).slice(0, 15),
       }
     })
-    return { generatedAt: new Date(now).toISOString(), files: ledger.files, providers, windows }
+    const tz = validZone(zone) || validZone(env.FEATHER_TZ) || Intl.DateTimeFormat().resolvedOptions().timeZone
+    const title = b => meta[b.sessionId]?.title || b.sessionId?.slice(0, 8) || 'unknown'
+    const periods = periodRanges(now, tz).map(p => {
+      const first = Math.floor(p.start / 3_600_000), last = Math.floor((p.end - 1) / 3_600_000)
+      const list = ledger.buckets.filter(b => b.hour >= first && b.hour <= last)
+      const byProvider = Object.fromEntries(PROVIDERS.map(name => [name, emptyTotals()]))
+      for (const b of list) addBucket(byProvider[b.provider] || byProvider.other, b)
+      return {
+        ...p,
+        start: new Date(p.start).toISOString(),
+        end: new Date(p.end).toISOString(),
+        totals: list.reduce(addBucket, emptyTotals()),
+        unpriced: list.reduce((n, b) => n + b.unpriced, 0),
+        byProvider,
+        codexCredits: creditsSpent(ledger.credits, p.start, p.end),
+        byModel: groupBuckets(list, b => `${b.harness}|${b.model}`, b => ({ harness: b.harness, provider: b.provider, model: b.model })),
+        bySession: groupBuckets(list, b => `${b.harness}|${b.sessionId}`, b => ({ harness: b.harness, sessionId: b.sessionId, title: title(b) })).slice(0, 15),
+      }
+    })
+    const days = []
+    const today = zoned(now, tz)
+    for (let i = 29; i >= 0; i--) {
+      const start = midnight(tz, today.y, today.m, today.d - i), end = midnight(tz, today.y, today.m, today.d - i + 1)
+      const first = Math.floor(start / 3_600_000), last = Math.floor((end - 1) / 3_600_000)
+      const row = { start: new Date(start).toISOString(), claude: 0, openai: 0, gemini: 0, other: 0 }
+      for (const b of ledger.buckets) if (b.hour >= first && b.hour <= last) row[PROVIDERS.includes(b.provider) ? b.provider : 'other'] += b.cost
+      days.push(row)
+    }
+    return { generatedAt: new Date(now).toISOString(), tz, files: ledger.files, incomplete: ledger.incomplete, providers, windows, periods, days }
   }
 
-  return { snapshot }
+  return { snapshot, anthropicLimits: providerLimits.anthropicLimits }
 }

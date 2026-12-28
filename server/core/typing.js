@@ -58,7 +58,7 @@ export function installTyping(app, { model, stateDir, readOnly, create, now = Da
       }
       const result = await filter.correct(req.body, ac.signal)
       if (!ac.signal.aborted) {
-        const edits = checkedEdits(req.body, result).map(c => [c.from, c.to])
+        const edits = checkedEdits(req.body, result, false).map(c => [c.from, c.to])
         res.json({ edits })
       }
     } catch (e) {

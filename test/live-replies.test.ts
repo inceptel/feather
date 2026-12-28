@@ -70,9 +70,9 @@ test('a late frame cannot follow the active chat or a replaced composer', async 
 test('a fresh assistant reply reuses an unchanged HTML or video message', () => {
   const row = (uuid:string, text:string) => ({uuid,role:'assistant',content:[{type:'text',text}]}) as ChatMessage
   for (const link of ['[Live](./page.html#live)','[Film](/film.webm)']) {
-    const before = chatTimeline([row('a',link)], [])
-    const after = chatTimeline([row('a',link),row('b','next')], before)
+    const before = chatTimeline([row('a',link)],'codex',new Map())
+    const after = chatTimeline([row('a',link),row('b','next')],'codex',new Map(),before)
     assert.equal(after[0],before[0])
-    assert.notEqual(chatTimeline([row('a','edited')], after)[0],before[0])
+    assert.notEqual(chatTimeline([row('a','edited')],'codex',new Map(),after)[0],before[0])
   }
 })

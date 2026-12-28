@@ -10,7 +10,7 @@ const MAX_RECEIPTS_PER_CHAT = 200
 // The one path that types a message into a chat's tmux pane.
 // Sends to one chat run one at a time, in order, under a per-chat lock.
 export function createChatSender({
-  config, chatsState, receiptsState, readyPromises,
+  config, chatsState, receiptsState, readyPromises, trackReadiness,
   resolveAdapter, resumeChatProcess, watchWhenReady,
   tmuxIsActiveImpl, deliverToTmuxImpl, waitForPaneSettledImpl,
 }) {
@@ -30,7 +30,7 @@ export function createChatSender({
   // beforeSend runs under the lock, right before the paste. If it resolves to
   // false, nothing is pasted. A caller uses it to make a last check without
   // taking the lock a second time.
-  async function sendToChat(id, text, { messageId = null, maySend = null, resume = true, recheckReady = false, beforeSend = null } = {}) {
+  async function sendToChat(id, text, { messageId = null, maySend = null, resume = true, scheduled = false, recheckReady = false, beforeSend = null } = {}) {
     const clean = String(text ?? '')
     if (!clean.trim()) throw httpError(400, 'message text is required')
     return sendLock(id, async () => {
@@ -42,28 +42,41 @@ export function createChatSender({
           return prev.response
         }
       }
+      if (messageId?.startsWith('quick-') && chatsState.read()[id]?.archived) {
+        throw httpError(409, 'This chat was archived. Choose another chat.')
+      }
       if (maySend && !maySend()) return { ok: false, cancelled: true }
-      if (!tmuxIsActiveImpl(id)) {
+      const needsResume = !tmuxIsActiveImpl(id)
+      if (needsResume) {
         if (!(typeof resume === 'function' ? resume() : resume)) return { ok: false, cancelled: true, dormant: true }
         readyPromises.delete(id)
         resumeChatProcess(id)
-        if (!(await hasStarted(id))) throw httpError(503, 'Chat agent did not finish starting — please retry')
-      } else if (readyPromises.has(id)) {
-        const readyOk = await readyPromises.get(id)
+      }
+      // A deferred first start and a resumed OMP chat can both install a
+      // readiness gate. Reuse it instead of checking the same pane twice.
+      if (readyPromises.has(id)) {
+        const readyOk = await (readyPromises.get(id) ?? trackReadiness(id, chatsState.read()[id], resolveAdapter(id)))
         if (!readyOk || !tmuxIsActiveImpl(id)) {
           throw httpError(503, 'Chat agent did not finish starting — please retry')
         }
         if (maySend && !maySend()) return { ok: false, cancelled: true }
-      } else if (recheckReady && !(await hasStarted(id))) {
+      } else if ((needsResume || recheckReady) && !(await hasStarted(id))) {
         throw httpError(503, 'Chat agent did not finish starting — please retry')
       }
       const adapter = resolveAdapter(id)
       if (adapter?.ensureInputReady && !(await adapter.ensureInputReady(id))) throw httpError(503, 'Chat agent is waiting on a startup prompt — please retry')
       if (maySend && !maySend()) return { ok: false, cancelled: true }
+      const options = scheduled && adapter?.prepareScheduled
+        ? await adapter.prepareScheduled(id, { maySend })
+        : !maySend && adapter?.prepareMessage ? await adapter.prepareMessage(id, clean, messageId) : undefined
+      if (options?.cancelled) return { ok: false, cancelled: true }
       if (beforeSend && !(await beforeSend())) return { ok: false, cancelled: true }
       watchWhenReady(id, { fromEnd: true })
-      const res = await deliverToTmuxImpl(id, clean, { maySend })
+      const res = await deliverToTmuxImpl(id, clean, { ...options, maySend })
       if (res.cancelled) return { ok: false, cancelled: true }
+      if (scheduled && adapter?.prepareScheduled && !res.observed) {
+        throw httpError(503, 'Codex did not acknowledge the scheduled input. Check the chat before retrying.')
+      }
       const response = { ok: true, submitted: true, sentAt: new Date().toISOString(), observed: res.observed }
       if (messageId) {
         receiptsState.update(all => {
@@ -96,5 +109,5 @@ export function createChatSender({
     return pruned
   }
 
-  return { sendToChat, pruneReceipts }
+  return { sendToChat, pruneReceipts, isSending: sendLock.busy }
 }

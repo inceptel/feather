@@ -208,6 +208,8 @@ test('Playwright E2E: inline collapsible images, Read tool surfacing, multi-imag
     await clickWhileFollowing(thirdActivity.locator('summary.activity-summary'))
 
     // Verify chat stays pinned at the bottom after images finish loading (never stranded on carousel)
+    // The page corrects its position as the next frame is drawn, so let it settle first.
+    await page.waitForTimeout(300)
     const bottomGap = await page.evaluate(() => {
       const el = document.querySelector('.scroll-body')
       return el ? el.scrollHeight - el.scrollTop - el.clientHeight : 999

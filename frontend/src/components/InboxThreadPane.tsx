@@ -7,6 +7,7 @@ import {
   ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
   tightBubbleText,
 } from '../lib/inboxTriage'
+import { Icon } from './Icon'
 import { apiUrl } from '../lib/path'
 import { toolIntentTransition } from '../lib/toolIntentStatus'
 import { resizeImage } from '../lib/attachments'
@@ -24,7 +25,7 @@ function replyPlaceholderFor(card: InboxCard): string {
   return 'Reply to chat…'
 }
 
-function threadAgeText(updatedAt?: string): string {
+function threadAgeText(updatedAt: number): string {
   const label = ageLabel(updatedAt)
   return label === 'now' ? 'just now' : `${label} ago`
 }
@@ -135,7 +136,7 @@ export function InboxThreadPane(props: {
     closeLiveStream()
     setVoiceStatus('')
     setThreadMsgs([])
-    setExpandedIds(new Set())
+    setExpandedIds(new Set<string>())
     setIsWorking(Boolean(c.liveActivity?.working))
     setActivityLabel(c.liveActivity?.status || '')
     setWorkingSince(c.liveActivity?.since || null)
@@ -143,7 +144,7 @@ export function InboxThreadPane(props: {
     const ac = new AbortController()
     msgAbort = ac
     setThreadLoading(true)
-    void fetchMessages(c.sessionId, 16, 0, { signal: ac.signal })
+    void fetchMessages(c.sessionId, ac.signal, { limit: 16 })
       .then(res => {
         if (ac.signal.aborted) return
         const clean = (res.messages || []).filter(m => extractMessageText(m).length > 0).slice(-8)
@@ -245,7 +246,7 @@ export function InboxThreadPane(props: {
   return (
     <>
       <header class="imsg-mhead">
-        <button type="button" class="imsg-back" aria-label="Back to list" onClick={props.onBack}>‹</button>
+        <button type="button" class="imsg-back" aria-label="Back to list" onClick={props.onBack}><Icon name="chevron-left" size={24}/></button>
         <div class="imsg-av">{cardInitials(props.card)}</div>
         <div class="imsg-mtitle">
           <strong>{props.card.chatTitle || props.card.headline}</strong>
@@ -254,14 +255,14 @@ export function InboxThreadPane(props: {
           </span>
         </div>
         <Show when={props.card.sessionId}>
-          <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onOpenChat(props.card.sessionId!)}>Chat ↗</button>
+          <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onOpenChat(props.card.sessionId!)}>Chat<Icon name="open" size={15}/></button>
         </Show>
         <Show when={props.card.rawText || (props.card.attachments?.length || 0) > 0}>
-          <button type="button" class="imsg-btn imsg-desk-only" onClick={() => props.onFullscreen(props.card)}>⤢</button>
+          <button type="button" class="imsg-btn imsg-desk-only imsg-square" title="Fullscreen" aria-label="Fullscreen" onClick={() => props.onFullscreen(props.card)}><Icon name="expand" size={16}/></button>
         </Show>
         <Show when={!props.card.archived}>
-          <button type="button" class="imsg-btn imsg-desk-only" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onRequestList(props.card)}>☰</button>
-          <button type="button" class="imsg-btn" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onRequestSnooze(props.card)}>⏰</button>
+          <button type="button" class="imsg-btn imsg-desk-only imsg-square" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={16}/></button>
+          <button type="button" class="imsg-btn" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onRequestSnooze(props.card)}><Icon name="alarm" size={16}/></button>
         </Show>
         <button
           type="button"
@@ -269,7 +270,7 @@ export function InboxThreadPane(props: {
           title={props.card.archived ? 'Restore to Inbox' : 'Archive (e)'}
           onClick={() => void props.onArchive(props.card)}
         >
-          {props.card.archived ? '↩ Restore' : '✓ Archive'}
+          <Icon name={props.card.archived ? 'undo' : 'check'} size={16}/>{props.card.archived ? 'Restore' : 'Archive'}
         </button>
       </header>
 
@@ -294,17 +295,17 @@ export function InboxThreadPane(props: {
 
           <div class="imsg-chips">
             <Show when={props.card.rawText || (props.card.attachments?.length || 0) > 0}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onFullscreen(props.card)}>⤢ Fullscreen</button>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onFullscreen(props.card)}><Icon name="expand" size={14}/>Fullscreen</button>
             </Show>
             <Show when={props.card.sessionId}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat ↗</button>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat<Icon name="open" size={14}/></button>
             </Show>
             <Show when={!props.card.archived}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onRequestList(props.card)}>☰ Lists</button>
+              <button type="button" class="imsg-chip-btn" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={14}/>Lists</button>
             </Show>
             <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>
-              <button type="button" class="imsg-chip-btn ack" onClick={() => void props.onArchive(props.card)}>Archive thread ✓</button>
+              <button type="button" class="imsg-chip-btn ack" onClick={() => void props.onArchive(props.card)}><Icon name="check" size={14}/>Archive thread</button>
             </Show>
           </div>
         </div>
@@ -380,11 +381,10 @@ export function InboxThreadPane(props: {
             aria-label={voice.recording() ? 'Stop recording' : 'Record voice'}
             onClick={() => void voice.toggleMic()}
           >
-            {voice.recording() ? `${voice.recSec()}s` : '🎙'}
+            {voice.recording() ? `${voice.recSec()}s` : <Icon name="mic" size={19}/>}
           </button>
           <AttachButton
             buttonClass="imsg-bar-icon"
-            label="＋"
             multiple
             light
             onFiles={list => { void handleFilePick(list) }}
@@ -395,12 +395,12 @@ export function InboxThreadPane(props: {
             ref={replyInputRef}
             data-reply-id={props.card.id}
             class="imsg-bar-input"
-            placeholder={voice.recording() ? 'Recording… tap ↑ to transcribe & send' : replyPlaceholderFor(props.card)}
+            placeholder={voice.recording() ? 'Recording… tap Send to transcribe and send' : replyPlaceholderFor(props.card)}
             value={draft()}
             onInput={e => setDraft(e.currentTarget.value)}
             onPaste={handlePaste}
           />
-          <button type="submit" class="imsg-send" disabled={busy()} aria-label="Send">{busy() ? '…' : '↑'}</button>
+          <button type="submit" class="imsg-send" disabled={busy()} aria-label="Send"><Icon name={busy() ? 'loading' : 'up'} size={19} class={busy() ? 'spin' : ''}/></button>
         </form>
       </div>
     </>

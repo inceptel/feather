@@ -36,7 +36,7 @@ async function run(args, { session = driver, sessions = [{ id: driver }], messag
     }
     reads.push(route)
     if (route === '/api/sessions?id=' + driver) return Response.json({ sessions })
-    if (route === '/api/sessions/' + driver + '/messages?limit=500') return Response.json({ messages })
+    if (route === '/api/sessions/' + driver + '/messages?limit=500&view=chat') return Response.json({ messages })
     if (route === '/api/sidecar/group-1') return Response.json({ group: activeGroup })
     throw new Error('Unexpected request ' + route)
   }

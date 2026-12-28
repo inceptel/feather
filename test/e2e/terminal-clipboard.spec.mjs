@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -36,7 +37,7 @@ test('Playwright E2E: mobile terminal Paste (1-tap + fallback), Select & Copy, a
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-term-e2e-'))
   const stateDir = path.join(root, 'state')
   const projectsDir = path.join(root, 'projects')
-  const sid = `trm${Date.now().toString(36).slice(-5)}1234`
+  const sid = randomUUID()
   const cwd = seedChat(root, stateDir, projectsDir, sid)
 
   // Launch an interactive cat inside the session tmux pane so pasted text echoes straight back
@@ -82,7 +83,7 @@ test('Playwright E2E: mobile terminal Paste (1-tap + fallback), Select & Copy, a
     })
 
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
-    await page.locator('.pill', { hasText: 'Terminal' }).click()
+    await page.getByRole('button', { name: 'Terminal', exact:true }).tap()
     await page.waitForSelector('.terminal-host canvas', { timeout: 10000 })
     await page.waitForSelector('.term-key-paste', { timeout: 5000 })
 
@@ -166,7 +167,7 @@ test('Playwright E2E: mobile terminal Paste (1-tap + fallback), Select & Copy, a
     assert.equal(await page.locator('.terminal-select').count(), 0)
 
     // 5. Standalone #shell terminal on mobile: verify >=44px touch targets across all 3 rows + Copy/Paste buttons
-    await page.goto(`${base}/#shell`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${base}/?layout=desktop#shell`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.terminal-host canvas', { timeout: 10000 })
     await page.waitForSelector('.terminal-keys-tabs button', { timeout: 5000 })
     const shellMetrics = await page.evaluate(() => {

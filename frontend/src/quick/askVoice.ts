@@ -1,5 +1,5 @@
 import { createSignal, onCleanup } from 'solid-js'
-import { quickVoice } from './voice'
+import { askRecording } from './askRecording'
 
 type Speech = {
   interimResults: boolean
@@ -26,7 +26,7 @@ export function askVoice(update:(value:string)=>void, warn:(text:string)=>void) 
   let timer:ReturnType<typeof setTimeout>|undefined
   let prefix=''
   let live=!!Recognize
-  const fallback=quickVoice(text=>update(prefix+text),warn)
+  const fallback=askRecording(text=>update(prefix+text),warn)
   function release() {
     const old=active
     active=undefined

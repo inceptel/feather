@@ -1,4 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
+import { Icon } from './Icon'
+import { agentTitle } from '../lib/agentLabel'
 import { fileBugReport, uploadFile, type AgentInfo } from '../api'
 import { resizeImage } from '../lib/attachments'
 import { captureScreenBlob, collectBugContext, type BugContext } from '../lib/bugCapture'
@@ -158,7 +160,7 @@ export function BugReportModal(props: {
         >
           <div class="bug-modal-head">
             <strong>File Bug Report</strong>
-            <button type="button" class="btn btn-icon btn-ghost" aria-label="Close" disabled={submitting()} onClick={props.onClose}>✕</button>
+            <button type="button" class="btn btn-icon btn-ghost" aria-label="Close" disabled={submitting()} onClick={props.onClose}><Icon name="close" size={18}/></button>
           </div>
 
           <div class="bug-shot-frame">
@@ -180,13 +182,13 @@ export function BugReportModal(props: {
               onChange={e => { void applyPickedFile(e.currentTarget.files?.[0]); e.currentTarget.value = '' }}
             />
             <button type="button" class="btn" disabled={retaking() || submitting()} onClick={() => void retakeScreenshot()}>
-              {retaking() ? 'Capturing…' : '↻ Retake'}
+              <Icon name="refresh" size={15}/>{retaking() ? 'Capturing…' : 'Retake'}
             </button>
             <button type="button" class="btn" disabled={submitting()} onClick={() => void pasteFromClipboard()}>
-              📋 Paste
+              <Icon name="paste" size={15}/>Paste
             </button>
             <button type="button" class="btn" disabled={submitting()} onClick={() => fileInputRef?.click()}>
-              🖼 Pick photo
+              <Icon name="image" size={15}/>Pick photo
             </button>
             <Show when={shotBlob()}>
               <button type="button" class="btn btn-ghost" disabled={submitting()} onClick={() => setScreenshot(null)}>
@@ -220,7 +222,7 @@ export function BugReportModal(props: {
               >
                 <option value="">Default agent</option>
                 <For each={availableAgents()}>{(a) => (
-                  <option value={a.id}>{a.label}</option>
+                  <option value={a.id}>{agentTitle(a.label)}</option>
                 )}</For>
               </select>
             </Show>
@@ -251,12 +253,12 @@ export function BugFiledToast(props: {
       <div class="bug-toast" role="status" data-bug-ignore="true">
         <span class="bug-toast-text">Filed: {n().title}</span>
         <button type="button" class="btn btn-primary" onClick={() => { props.onDismiss(); props.onOpenChat(n().sessionId) }}>
-          Open chat ↗
+          Open chat<Icon name="open" size={15}/>
         </button>
         <button type="button" class="btn" onClick={() => { props.onDismiss(); props.onOpenInbox() }}>
           Inbox
         </button>
-        <button type="button" class="btn btn-icon btn-ghost" aria-label="Dismiss" onClick={props.onDismiss}>✕</button>
+        <button type="button" class="btn btn-icon btn-ghost" aria-label="Dismiss" onClick={props.onDismiss}><Icon name="close" size={18}/></button>
       </div>
     )}</Show>
   )

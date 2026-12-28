@@ -9,6 +9,10 @@ export function ReviewVideo(props: {
   sessionId?: string
   inline?: boolean
   visible?: boolean
+  restore?: (e:Event) => void
+  save?: () => void
+  progress?: () => void
+  failed?: () => void
 }) {
   const origin = props.sessionId
   const [auto, setAuto] = createSignal(!!props.inline)
@@ -52,12 +56,14 @@ export function ReviewVideo(props: {
   }
 
   function seeked() {
+    props.save?.()
     if (!shown() || !video.paused || !played || !auto()) return
     // Register the pending JPEG before a quick Send can use the old frame.
     void capture()
   }
   function pausedHere() {
     setPaused(true)
+    props.save?.()
     if (hiddenPause) { hiddenPause = false; return }
     if (shown()) void capture()
   }
@@ -81,8 +87,9 @@ export function ReviewVideo(props: {
   return <div class="frame-review" classList={{ 'in-reply': !!props.inline }}>
     <video src={fileUrl(props.path)} controls playsinline preload="metadata"
       ref={video} aria-label={props.path.split('/').pop()}
+      onLoadedMetadata={e => props.restore?.(e)} onTimeUpdate={() => props.progress?.()}
       onPlaying={() => { played = true; hiddenPause = false; lastCaptured = -1; setPaused(false); report('') }}
-      onPause={pausedHere} onSeeked={seeked}/>
+      onPause={pausedHere} onSeeked={seeked} onError={() => props.failed?.()}/>
     <Show when={available() && props.sessionId === origin}>
       <div class="frame-actions">
         <button type="button" class="frame-auto" aria-pressed={auto()}

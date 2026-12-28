@@ -33,7 +33,8 @@ export function linkTarget(input: unknown, cwd?: string, pathname?: string): Lin
   if (/^(https?:\/\/|mailto:|tel:)/i.test(raw) || raw.startsWith('//')) return { kind: 'web', href: raw }
   if (/^www\./i.test(raw)) return { kind: 'web', href: `https://${raw}` }
 
-  for (const route of ['/api/file', appUrl('/api/file', pathname)]) {
+  if (/^\/v3\/(?:api\/page\/|#)/.test(raw)) return { kind: 'web', href: raw }
+  for (const route of ['/api/file', '/v3/api/file', '/api/files/raw', '/api/files/html', '/api/files/media', appUrl('/api/file', pathname)]) {
     if (raw.startsWith(`${route}?`)) {
       const value = new URL(raw, 'https://feather.invalid').searchParams.get('path')
       return value && /^(\/|~\/)/.test(value) && !/[\u0000-\u001f\u007f]/.test(value)

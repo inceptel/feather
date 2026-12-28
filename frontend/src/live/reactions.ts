@@ -38,7 +38,7 @@ export function reactions(root: HTMLElement, announce: (moved: boolean) => void)
 
   function react(action: Effect) {
     if (performance.now() - last < 400 || root.querySelector('.composer-fullscreen')) return
-    const label = action === 'pulse-attach' ? 'Attach files or paste image' : 'Sent message history'
+    const label = action === 'pulse-attach' ? 'Attach or paste files' : 'Sent message history'
     const target = root.querySelector<HTMLElement>(`.composer button[aria-label="${label}"]`)
     if (!target || target.ariaExpanded === 'true') return
     last = performance.now()

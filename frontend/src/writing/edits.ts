@@ -23,7 +23,7 @@ function distance(a:string,b:string) {
   return prev[b.length]
 }
 
-function plausible(from:string,to:string,left:string,right:string,hints:string) {
+function plausible(from:string,to:string,left:string,right:string,hints:string,phone:boolean) {
   if (from===to || from.length>48 || to.length>48 || !source.test(from) || !target.test(to)) return false
   const a=bare(from), b=bare(to)
   if (!a || !b || /[A-Z]{2}/.test(from+' '+to)) return false
@@ -45,7 +45,15 @@ function plausible(from:string,to:string,left:string,right:string,hints:string) 
     keyDistance(from.slice(0,6),'should')<=.6 && /^\s*\?/.test(right)
   const negative=split && /nt$/i.test(from) && denial.test(to.split(' ').at(-1)!)
   const testTo=question ? to.slice(7) : negative ? to.replace(/n['’]?t$/i,'') : to
-  if (guarded(from) || guarded(testTo)) return false
+  if (guarded(from) || guarded(testTo)) {
+    // A very narrow exception for a phone replacement in an adjective
+    // phrase, e.g. "is. X always easy". Never reverse an existing negation.
+    const missed = from.split('. ')[1]
+    const seemsNegative=phone && missed?.length===3 && keyDistance(missed,'not')<=.8 &&
+      from.split('. ')[0]+' not'===to && /\b(?:is|it['’]s|that['’]s|was|it is)\.?\s+[a-z]{3}$/i.test(left+' '+from)
+      && /\bnot$/i.test(to) && /^ (?:always |very |so |particularly )?(?:easy|simple|obvious|clear|hard|fun)\b/i.test(right)
+    if (!seemsNegative || guarded(from) || guarded(to.replace(/\bnot$/i,''))) return false
+  }
   if (changed.some(w=>/^[A-Z]/.test(w) && w.length>2 && !/[.!?…]$/.test(left.trimEnd()) && left.trim()
       && !from.includes('. ') && !names.includes(to) && distance(bare(w),b)>1)) return false
   if (/[A-Z]/.test(to.replace(/\bI\b/g,'i').slice(1)) && !names.includes(to)) return false
@@ -54,10 +62,11 @@ function plausible(from:string,to:string,left:string,right:string,hints:string) 
   const d=distance(a,b)
   if (d<=Math.max(1,Math.floor(a.length/3))) return true
   if (a.length>=3 && d===2 && [...a].sort().join('')===[...b].sort().join('')) return true
+  if (/\bnot$/i.test(to) && /\b(?:is|it['’]s|that['’]s|was)\b/i.test(left+' '+from)) return true
   return a.length>=6 && a[0]===b[0] && a.at(-1)===b.at(-1) && d<=a.length/2
 }
 
-export function checkedEdits(sample:Sample,values:unknown):Change[] {
+export function checkedEdits(sample:Sample,values:unknown,phone=true):Change[] {
   const {draft,topic,recent,reply}=sample
   const hints=[topic,reply,...recent].join(' ')
   const out:Change[]=[]
@@ -74,7 +83,7 @@ export function checkedEdits(sample:Sample,values:unknown):Change[] {
     if (at<0) continue
     const left=draft.slice(0,at), right=draft.slice(at+from.length)
     if ((left.match(/["“”]/g)?.length||0)%2 || /[“"]$/.test(left) || /^["”]/.test(right)) continue
-    if (!plausible(from,to,left,right,hints)) continue
+    if (!plausible(from,to,left,right,hints,phone)) continue
     if (out.some(e=>at<e.start+e.from.length && at+from.length>e.start)) continue
     out.push({start:at,from,to})
   }

@@ -1,78 +1,85 @@
 import { createSignal, onCleanup } from 'solid-js'
 import { transcribeAudio } from '../api'
+import { createVoiceRecorder } from '../lib/useVoiceRecorder'
+import { readPhrase } from './phrase'
 
-// Recording is a separate, explicit fallback. Never start a second mic
-// after a speech recognition error or add an Ask clip to the chat outbox.
-export function quickVoice(done:(value:string)=>void, warn:(msg:string)=>void) {
-  const [phase,setPhase]=createSignal<'idle'|'opening'|'listening'|'reading'>('idle')
-  let pending:AbortController|undefined
-  let recorder:MediaRecorder|undefined
-  let timer:ReturnType<typeof setTimeout>|undefined
+type Phase = 'idle'|'opening'|'listening'|'reading'
+export function quickVoice(done: (text: string, send: boolean) => void, error: (msg: string) => void) {
+  const [phase,setPhase] = createSignal<Phase>('idle')
+  let timer: ReturnType<typeof setInterval> | undefined
+  let active: AbortController | undefined
+  let closed = false
+  let take = 0
+  let shouldCheckGo = false
 
-  function cancel() {
-    pending?.abort()
-    pending=undefined
-    clearTimeout(timer)
-    const old=recorder
-    recorder=undefined
-    if (old) {
-      if (old.state!=='inactive') old.stop()
-      old.stream.getTracks().forEach(t=>t.stop())
-    }
-    setPhase('idle')
-  }
-  function finish() {
-    if (recorder?.state!=='recording') return
-    clearTimeout(timer)
+  const recorder = createVoiceRecorder({
+    dictation: true,
+    getSessionId: () => 'quick-'+take,
+    onError: () => {
+      if (closed || phase()==='idle') return
+      clearInterval(timer)
+      setPhase('idle')
+      error('Couldn’t record. Check microphone access or type it instead.')
+    },
+    onCaptured: async (blob, session, tappedSend) => {
+      if (session!=='quick-'+take) return
+      clearInterval(timer)
+      if (closed || document.hidden || phase()==='idle') return
+      setPhase('reading')
+      const ac = active = new AbortController()
+      const timeout = setTimeout(()=>ac.abort(),20_000)
+      try {
+        const transcript = await transcribeAudio(blob,undefined,ac.signal)
+        if (closed || document.hidden || ac.signal.aborted) return
+        setPhase('idle')
+        if (!transcript) { error('I didn’t catch that. Speak again or type it instead.'); return }
+        done(transcript,tappedSend || (shouldCheckGo && readPhrase(transcript).go))
+      } catch (e) {
+        if (closed || active!==ac) return
+        console.warn('[quick] speech unavailable',e)
+        setPhase('idle')
+        error('Couldn’t transcribe that. Try the microphone again or type it instead.')
+      } finally { clearTimeout(timeout); if (active===ac) active=undefined }
+    },
+  })
+  function finish(send = false) {
+    if (!recorder.recording()) return
+    clearInterval(timer)
+    shouldCheckGo = !send
     setPhase('reading')
-    recorder.stop()
-    recorder.stream.getTracks().forEach(t=>t.stop())
+    if (send) recorder.stopAndSend()
+    else recorder.leave()
   }
   async function listen() {
-    if (phase()!=='idle') return
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder==='undefined') {
-      warn('Recording is unavailable. Try your keyboard mic.')
-      return
-    }
+    if (closed || phase()!=='idle') return
+    shouldCheckGo=false
     setPhase('opening')
-    const ac=pending=new AbortController()
-    let stream:MediaStream|undefined
-    try {
-      stream=await navigator.mediaDevices.getUserMedia({audio:true})
-      if (ac.signal.aborted) { stream.getTracks().forEach(t=>t.stop()); return }
-      const mic=recorder=new MediaRecorder(stream)
-      const parts:Blob[]=[]
-      mic.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
-      mic.onerror=()=>{
-        if (ac.signal.aborted) return
-        cancel()
-        warn('Recording interrupted. Try your keyboard mic.')
-      }
-      mic.onstop=async()=>{
-        if (ac.signal.aborted) return
-        clearTimeout(timer)
-        mic.stream.getTracks().forEach(t=>t.stop())
-        setPhase('reading')
-        try {
-          const clip=new Blob(parts,{type:mic.mimeType || parts[0]?.type})
-          const text=clip.size ? await transcribeAudio(clip,undefined,ac.signal) : ''
-          if (ac.signal.aborted) return
-          if (text) done(text)
-          else warn('No speech detected. Tap the mic to try again.')
-        } catch {
-          if (!ac.signal.aborted) warn('Couldn’t transcribe that recording. Try your keyboard mic.')
-        } finally { if (ac===pending) cancel() }
-      }
-      mic.start()
-      setPhase('listening')
-      timer=setTimeout(finish,25_000)
-    } catch {
-      stream?.getTracks().forEach(t=>t.stop())
-      if (ac.signal.aborted) return
-      cancel()
-      warn('Allow microphone access or use your keyboard mic.')
-    }
+    await recorder.toggleMic()
+    if (closed || !recorder.recording() || phase()!=='opening') return
+    setPhase('listening')
+    // A pause ends capture. Only an explicit tap or a final spoken "go"
+    // can authorize delivery. Quiet devices always have a Finish button.
+    let loud = 0, lastSound = 0
+    const began=performance.now()
+    timer = setInterval(() => {
+      const now=performance.now()
+      if (recorder.audioLevel()>=0.045) { lastSound=now; loud++ }
+      if ((loud>=4 && now-lastSound>1250) || now-began>25_000) finish()
+    },60)
   }
-  onCleanup(cancel)
-  return {phase,cancel,listen,finish}
+  function cancel() {
+    take++
+    clearInterval(timer)
+    active?.abort()
+    active=undefined
+    setPhase('idle')
+    recorder.discard()
+  }
+  onCleanup(() => {
+    closed=true
+    active?.abort()
+    clearInterval(timer)
+    recorder.cleanup()
+  })
+  return { listen, phase, finish, cancel, level: recorder.audioLevel, seconds: recorder.recSec }
 }

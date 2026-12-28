@@ -1,5 +1,6 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
-import type { ChatMessage, ContentBlock } from '../api'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
+import { Count, Icon } from './Icon'
+import { fetchToolResult, type ChatMessage, type ContentBlock } from '../api'
 import { ansiToHtml, renderMarkdown } from '../lib/markdown'
 import { excludeImagesByKey, extractImagesFromToolBlocks, toolOutputImageSrc, type InlineImageItem } from '../lib/mediaExtract'
 import { fileUrl } from '../lib/path'
@@ -19,6 +20,7 @@ import {
 import { ImageGallery } from './ImageGallery'
 
 export function ToolBlock(props: {
+  sessionId: string
   block: ContentBlock
   result?: ContentBlock
   cwd?: string
@@ -35,7 +37,24 @@ export function ToolBlock(props: {
   const steps = createMemo(() => pres().name === 'Steps' ? extractSteps(inp()) : null)
   const isAgent = () => pres().name === 'Agent'
   const viewImg = () => toolImagePath(props.block.name || '', inp(), props.cwd)
-  const output = createMemo(() => toolOutputDisplay(props.result))
+  const [detail, setDetail] = createSignal<ContentBlock>()
+  const [loadStatus, setLoadStatus] = createSignal<'idle' | 'loading' | 'error'>('idle')
+  const output = createMemo(() => toolOutputDisplay(detail() ?? props.result))
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  async function loadOutput() {
+    const ref = props.result
+    if (!ref?.deferredCursor || detail() || loadStatus() === 'loading') return
+    setLoadStatus('loading')
+    try {
+      const result = await fetchToolResult(props.sessionId, ref, request.signal)
+      if (!request.signal.aborted) { setDetail(result); setLoadStatus('idle') }
+    } catch (error) {
+      if (request.signal.aborted) return
+      console.warn('[chat] could not fetch tool output:', error)
+      setLoadStatus('error')
+    }
+  }
   const resultImgSrcs = createMemo(() => output().images.map(toolOutputImageSrc).filter(Boolean))
   const [useFallbackImg, setUseFallbackImg] = createSignal(false)
   const [imgFailed, setImgFailed] = createSignal(false)
@@ -48,8 +67,8 @@ export function ToolBlock(props: {
   const lineCount = () => output().text ? output().text.split('\n').length : 0
   const kvRows = createMemo(() => formatReadableKv(inp()))
 
-  const icon = () => TOOL_ICONS[pres().name] || '⚙'
-  const statusMark = () => props.result?.is_error ? '✗' : props.result ? '✓' : '●'
+  const icon = () => TOOL_ICONS[pres().name] || 'tool'
+  const statusMark = () => props.result?.is_error ? 'failed' : props.result ? 'check' : 'progress'
   const statusColor = () => props.result?.is_error ? 'var(--danger)' : props.result ? 'var(--accent)' : 'var(--warn)'
   const lineRange = () => {
     const s = inp()?.StartLine ?? inp()?.offset
@@ -59,10 +78,10 @@ export function ToolBlock(props: {
   }
 
   return (
-    <details class="tool-card">
+    <details class="tool-card" onToggle={e => { if (e.currentTarget.open) void loadOutput() }}>
       <summary>
-        <span style={{ color: statusColor(), 'font-weight': '700', 'flex-shrink': '0' }}>{statusMark()}</span>
-        <span style={{ 'font-weight': '600', 'white-space': 'nowrap', 'flex-shrink': '0' }}>{icon()} {pres().name}</span>
+        <span class="tool-state" style={{ color: statusColor() }}><Icon name={statusMark()} size={14}/></span>
+        <span class="tool-name"><Icon name={icon()} size={14}/>{pres().name}</span>
         <span style={{ color: 'var(--text-muted)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pres().summary}</span>
       </summary>
       <div class="tool-body">
@@ -115,7 +134,7 @@ export function ToolBlock(props: {
           <div class="tool-steps">
             <For each={list()}>{(s) => (
               <div class={`tool-step tool-step-${s.status}`}>
-                <span class="tool-step-mark">{s.status === 'done' ? '✓' : s.status === 'in_progress' ? '◉' : s.status === 'failed' ? '✗' : '○'}</span>
+                <span class="tool-step-mark"><Icon name={s.status === 'done' ? 'done' : s.status === 'in_progress' ? 'progress' : s.status === 'failed' ? 'failed' : 'circle'} size={14}/></span>
                 <span>{s.title}</span>
               </div>
             )}</For>
@@ -126,7 +145,7 @@ export function ToolBlock(props: {
           <>
             <Show when={fp()}>
               <div class="tool-file-bar">
-                <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}>✂️ {fp()}</button>
+                <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}><Icon name="diff" size={14}/>{fp()}</button>
               </div>
             </Show>
             <div class="diff-box">
@@ -149,7 +168,7 @@ export function ToolBlock(props: {
         <Show when={!diff() && isRead() && fp()}>
           <div class="tool-file-bar">
             <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp(), Number(inp()?.StartLine) || undefined)}>
-              📄 {fp()}{lineRange() ? ` · ${lineRange()}` : ''}
+              <Icon name="file" size={14}/>{fp()}{lineRange() ? ` · ${lineRange()}` : ''}
             </button>
           </div>
         </Show>
@@ -157,7 +176,7 @@ export function ToolBlock(props: {
         <Show when={!diff() && writeText()}>
           <Show when={fp()}>
             <div class="tool-file-bar">
-              <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}>✏️ {fp()}</button>
+              <button type="button" class="tool-file-link" onClick={() => props.onOpenFile?.(fp())}><Icon name="pencil" size={14}/>{fp()}</button>
             </div>
           </Show>
           <pre class="tool-pre diff-add">{writeText().slice(0, 2500)}</pre>
@@ -191,6 +210,10 @@ export function ToolBlock(props: {
           </div>
         </Show>
 
+        <Show when={loadStatus() === 'loading'}><div class="muted" role="status">Loading output…</div></Show>
+        <Show when={loadStatus() === 'error'}>
+          <button type="button" class="btn" onClick={loadOutput}>Retry loading output</button>
+        </Show>
         <Show when={resultImgSrcs().length > 0 && !viewImg()}>
           <div class="msg-attachments" style={{ padding: '8px 10px', 'border-top': '1px solid var(--border)' }}>
             <For each={resultImgSrcs()}>{(src, idx) => {
@@ -222,7 +245,7 @@ export function ToolBlock(props: {
               </Show>
               <Show when={output().truncatedFile}>{(tf) => (
                 <button type="button" class="tool-file-link" style={{ 'margin-left': 'auto', 'font-size': '11px' }} onClick={() => props.onOpenFile?.(tf())}>
-                  Full output ↗
+                  Full output<Icon name="open" size={13}/>
                 </button>
               )}</Show>
             </div>
@@ -237,6 +260,7 @@ export function ToolBlock(props: {
 }
 
 export function ActivityGroup(props: {
+  sessionId: string
   groupKey: string
   messages: ChatMessage[]
   resultsById: Map<string, ContentBlock>
@@ -249,6 +273,9 @@ export function ActivityGroup(props: {
   onOpenLightbox: (images: InlineImageItem[], index?: number) => void
   onOpenFile?: (path: string, line?: number) => void
 }) {
+  // Long sessions can have hundreds of hidden tools. Build their cards only
+  // while the activity is expanded, leaving the summary and counts available.
+  const [expanded, setExpanded] = createSignal(props.open)
   const flatBlocks = createMemo(() => {
     const out: ContentBlock[] = []
     for (const m of props.messages) {
@@ -289,23 +316,24 @@ export function ActivityGroup(props: {
     <div class="activity-wrap">
       <details
         class="activity-group"
-        open={props.open}
-        onToggle={e => props.onToggle((e.currentTarget as HTMLDetailsElement).open)}
+        open={expanded()}
+        onToggle={e => { setExpanded(e.currentTarget.open); props.onToggle(e.currentTarget.open) }}
       >
         <summary class="activity-summary">
           <span class="activity-dot" style={{ color: indicatorColor() }}>
-            {stats().pending > 0 ? '●' : stats().errors > 0 ? '✗' : '✓'}
+            <Icon name={stats().pending > 0 ? 'progress' : stats().errors > 0 ? 'failed' : 'done'} size={15}/>
           </span>
           <span class="activity-title">Activity</span>
           <span class="activity-desc">{stats().latestLabel}</span>
-          <span class="activity-count">{stats().count} {stats().count === 1 ? 'step' : 'steps'}</span>
+          <span class="activity-count"><Count n={stats().count} max={999}/>{' '}{stats().count === 1 ? 'step' : 'steps'}</span>
+          <Icon name="chevron-down" size={15} class="turn"/>
         </summary>
         <div class="activity-body">
-          <For each={flatBlocks()}>{(block) => (
+          <For each={expanded() ? flatBlocks() : []}>{(block) => (
             <>
               <Show when={block.type === 'thinking' && block.thinking}>
                 <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                  <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
+                  <summary style={{ color: 'var(--purple)' }}><Icon name="brain" size={14}/>Reasoning</summary>
                   <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
                     <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
                   </div>
@@ -313,6 +341,7 @@ export function ActivityGroup(props: {
               </Show>
               <Show when={block.type === 'tool_use'}>
                 <ToolBlock
+                  sessionId={props.sessionId}
                   block={block}
                   result={block.id ? props.resultsById.get(block.id) : undefined}
                   cwd={props.cwd}

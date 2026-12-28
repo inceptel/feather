@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
+import { Count, Icon } from './Icon'
 import { deleteFile, fetchDiff, fetchFiles, type ChatMessage } from '../api'
 import { fileKind, pageUrl } from '../lib/path'
 import { extractFilePath } from '../lib/tools'
@@ -93,10 +94,10 @@ export function FilesView(props: {
         <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
           <Show when={referenced().length > 0}>
             <button class={`pill ${tab() === 'browse' ? 'active' : ''}`} onClick={() => setTab('browse')}>All files</button>
-            <button class={`pill ${tab() === 'referenced' ? 'active' : ''}`} onClick={() => setTab('referenced')}>Referenced ({referenced().length})</button>
+            <button class={`pill ${tab() === 'referenced' ? 'active' : ''}`} onClick={() => setTab('referenced')}>Referenced <Count n={referenced().length}/></button>
           </Show>
           <Show when={tab() === 'browse'}>
-            <button class="btn" onClick={() => void load(parent())}>↑ Up</button>
+            <button class="btn" onClick={() => void load(parent())}><Icon name="up" size={15}/>Up</button>
             <div class="breadcrumbs" style={{ flex: '1', 'min-width': '160px' }}>
               <button class="crumb" onClick={() => void load('/')}>/</button>
               <For each={breadcrumbs()}>{(c) => (
@@ -118,7 +119,7 @@ export function FilesView(props: {
             <For each={referenced()}>{(r) => (
               <button class="chat-row" onClick={() => openEntry(r.path)}>
                 <div class="chat-row-top">
-                  <span>📄</span>
+                  <Icon name="file" size={17} class="file-icon"/>
                   <span class="chat-row-title">{r.path}</span>
                   <span class="badge badge-claude">{r.actions.slice(0, 2).join(', ')}</span>
                 </div>
@@ -129,16 +130,16 @@ export function FilesView(props: {
 
         <Show when={tab() === 'browse'}>
           <div class="card" style={{ padding: '6px' }}>
-            <For each={sorted()} fallback={<div class="muted" style={{ padding: '12px' }}>Empty folder</div>}>{(e) => (
+            <For each={sorted()} fallback={<div class="muted empty-line">Empty folder</div>}>{(e) => (
               <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
                 <button class="chat-row" style={{ flex: '1' }} onClick={() => e.type === 'dir' ? void load(e.path) : openEntry(e.path)}>
                   <div class="chat-row-top">
-                    <span>{e.type === 'dir' ? '📁' : '📄'}</span>
+                    <Icon name={e.type === 'dir' ? 'folder' : 'file'} size={17} class={e.type === 'dir' ? 'file-icon is-folder' : 'file-icon'}/>
                     <span class="chat-row-title">{e.name}</span>
                     <Show when={e.type === 'file'}><span class="chat-row-time">{e.size < 1024 ? `${e.size}B` : `${Math.round(e.size / 1024)}K`}</span></Show>
                   </div>
                 </button>
-                <button class="btn btn-ghost btn-icon" title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`} onClick={ev => void handleDelete(ev, e)}>✕</button>
+                <button class="btn btn-ghost btn-icon" title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`} onClick={ev => void handleDelete(ev, e)}><Icon name="trash"/></button>
               </div>
             )}</For>
           </div>
@@ -186,7 +187,7 @@ export function DiffTab(props: { sessionId: string }) {
         <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
         <Show when={data()?.isGit} fallback={<div class="card" style={{ color: 'var(--text-muted)' }}>This chat's workspace folder is not a Git repository.</div>}>
           <div class="card">
-            <strong>Changed files ({data()!.files.length})</strong>
+            <strong class="with-count">Changed files <Count n={data()!.files.length}/></strong>
             <For each={data()!.files} fallback={<div style={{ color: 'var(--text-muted)' }}>Working tree clean.</div>}>{(f) => (
               <div style={{ 'font-family': 'var(--mono)', 'font-size': '12.5px' }}>
                 <span style={{ color: 'var(--warn)', 'margin-right': '8px' }}>{f.status}</span>{f.path}

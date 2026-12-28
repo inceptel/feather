@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { Icon } from './Icon'
 import type { InlineImageItem } from '../lib/mediaExtract'
 
 // Pinch-to-zoom (1x–5x), drag-to-pan, double-tap 2.5x toggle, swipe/arrow carousel, and Escape-to-close lightbox.
@@ -141,7 +142,7 @@ export function Lightbox(props: {
           <div class="lb-actions">
             <Show when={scale() > 1.05}>
               <button type="button" class="lb-btn" onClick={reset} title="Reset zoom">
-                {scale().toFixed(1)}×
+                {scale().toFixed(1)}x
               </button>
             </Show>
             <Show when={!cur().src.startsWith('data:')}>
@@ -153,7 +154,7 @@ export function Lightbox(props: {
                 title="Open raw image in new tab"
                 aria-label="Open raw image in new tab"
               >
-                ↗
+                <Icon name="open" size={18}/>
               </a>
             </Show>
             <button
@@ -162,7 +163,7 @@ export function Lightbox(props: {
               aria-label="Close image"
               onClick={props.onClose}
             >
-              ×
+              <Icon name="close" size={22}/>
             </button>
           </div>
         </div>
@@ -174,7 +175,7 @@ export function Lightbox(props: {
             aria-label="Previous image"
             onClick={(e) => { e.stopPropagation(); step(-1) }}
           >
-            ‹
+            <Icon name="chevron-left" size={26}/>
           </button>
           <button
             type="button"
@@ -182,7 +183,7 @@ export function Lightbox(props: {
             aria-label="Next image"
             onClick={(e) => { e.stopPropagation(); step(1) }}
           >
-            ›
+            <Icon name="chevron-right" size={26}/>
           </button>
         </Show>
 

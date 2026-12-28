@@ -1,58 +1,78 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { createQuickSend } from './quick/send'
+import { QuickLayer } from './quick/QuickSend'
+import { createAgentList } from './lib/useAgents'
 import {
-  clearInboxForChat, createChat, deleteChat,
+  clearInboxForChat, deleteChat, fetchInbox, fetchPins, fetchQuickLinks,
   interruptChat, renameChat, resumeChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
+  type PinMeta, type QuickLink,
 } from './api'
-import { hashForRoute, routeFromHash, updateFavicon } from './lib/shellHelpers'
+import { apiUrl } from './lib/path'
+import { checkStaleBuildVersion, hashForRoute, routeFromHash } from './lib/shellHelpers'
+import { setTabIcon } from './lib/featherMark'
 import { SIDEBAR_COLLAPSED_KEY, readBoolPref, writeBoolPref } from './lib/sidebarPrefs'
+import { createDesktopDirectory } from './lib/desktopDirectory'
+import { createChatModels } from './lib/chatModels'
 import { pageTitle } from './lib/pageTitle'
-import { createWorkspace } from './lib/useWorkspace'
-import { createTypeAhead } from './lib/typeAhead'
+import { createChatSession } from './lib/useChatSession'
+import { createChatLauncher } from './lib/chatWindow'
+import type { ComposerApi } from './components/Composer'
+import { bindDesktopInput } from './lib/desktopInput'
+import { attachBrowserNetworkListeners, createNetworkMonitor, type NetworkPhase } from './lib/networkStatus'
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { ConnectionBar } from './components/ConnectionBar'
-import { createChatInput } from './lib/chatInput'
-import type { ComposerApi } from './components/Composer'
-import { SessionTabs, Terminal } from './components/SessionTabs'
-import { createQuickSend } from './quick/send'
-import { AskLayer } from './quick/AskLayer'
 import { InboxView } from './components/InboxView'
 import { BriefView } from './components/BriefView'
 import { WikiView } from './components/WikiView'
+import { DesktopSession, Terminal } from './components/DesktopSession'
 import { FilePreviewDrawer, FilesView } from './components/FilesView'
 import { SchedulerView } from './components/SchedulerView'
 import { CostsView } from './components/CostsView'
+import { FontDialog } from './components/FontPicker'
 import { Modal, type ModalSpec } from './components/Modal'
 import { BugFiledToast, BugReportModal, createBugReporter } from './components/BugReportModal'
 
 declare const __BUILD_VERSION__: string | undefined
 declare const __BUILD_TIME__: string | undefined
 
-
 export default function App() {
   const [route, setRouteSignal] = createSignal<RouteView>(routeFromHash(window.location.hash))
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false))
-  const [creating, setCreating] = createSignal(false)
+  const { agents, refreshAgents } = createAgentList()
+  const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
+  const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>([])
+  const [inboxUnread, setInboxUnread] = createSignal(0)
+  const [inboxTick, setInboxTick] = createSignal(0)
+  const [briefTick, setBriefTick] = createSignal(0)
+  const [frontTick, setFrontTick] = createSignal(0)
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
   const [modalSpec, setModalSpec] = createSignal<ModalSpec | null>(null)
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const [fontsOpen, setFontsOpen] = createSignal(false)
   const [promptsOnly, setPromptsOnly] = createSignal(false)
-  const typeAhead = createTypeAhead()
+  const [dragging, setDragging] = createSignal(false)
+  const [netPhase, setNetPhase] = createSignal<NetworkPhase>(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online')
+
+  let dragDepth = 0
+  const launcher = createChatLauncher(id => {
+    navigate({ kind: 'chat', id, tab: 'chat' })
+    requestAnimationFrame(() => composerApi?.focus())
+    void refreshSessions()
+  })
+  let globalEvents: EventSource | null = null
   let composerApi: ComposerApi | null = null
 
   const currentChatId = createMemo(() => route().kind === 'chat' ? (route() as Extract<RouteView, { kind: 'chat' }>).id : null)
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
-  const {
-    agents, sessions, currentSession, pins, setPins, quickLinks, setQuickLinks, inboxUnread, setInboxUnread,
-    inboxTick, setInboxTick, briefTick, frontTick, searchQuery, searching, showArchived,
-    setShowArchived, netPhase, net, chat, refreshSessions, onSearch,
-  } = createWorkspace(currentChatId, () => setMenuOpen(false))
+  const { sessions, currentSession, refreshSessions, searchQuery, searching, onSearch, showArchived, setShowArchived, include } =
+    createDesktopDirectory(currentChatId)
+  const modelFor = createChatModels(sessions,currentChatId,currentTab)
 
   function navigate(next: RouteView) {
-    const sameChat = next.kind === 'chat' && route().kind === 'chat' && next.id === currentChatId()
+    if (next.kind === 'chat' && next.id === currentChatId() && (!next.tab || next.tab === 'chat')) chat.reload()
     setRouteSignal(next)
-    if (sameChat && (chat.loadError() || chat.showingCached())) chat.retry()
     const desired = hashForRoute(next)
     if (window.location.hash !== desired) window.location.hash = desired || '#'
   }
@@ -60,12 +80,56 @@ export default function App() {
   const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
   const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
-  const quick = createQuickSend(s => {
-    setSidebarOpen(false)
-    setMenuOpen(false)
-    navigate({ kind: 'chat', id: s.id, tab: 'chat' })
-  }, () => void refreshSessions())
-  quick.connect(currentChatId,chat.handleSend,chat.retry)
+  function inboxBadgeCount(r: { counts?: { action?: number; updates?: number }; actionCount?: number; unread?: number }): number {
+    if (r.counts && (r.counts.action !== undefined || r.counts.updates !== undefined)) {
+      return (r.counts.action || 0) + (r.counts.updates || 0)
+    }
+    return r.actionCount ?? r.unread ?? 0
+  }
+
+  function openGlobalEvents() {
+    if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
+    const es = new EventSource(apiUrl('/api/events'))
+    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(inboxBadgeCount(r))).catch(() => {}) })
+    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
+    es.addEventListener('sessions_changed', () => void refreshSessions())
+    es.onerror = () => {
+      if (es === globalEvents && typeof navigator !== 'undefined' && navigator.onLine === false) net.handleOffline()
+    }
+    globalEvents = es
+  }
+
+  const net = createNetworkMonitor({
+    probe: async (signal) => {
+      try {
+        const res = await fetch(apiUrl('/api/health'), { cache: 'no-store', signal })
+        return res.ok
+      } catch { return false }
+    },
+    onPhaseChange: (next) => {
+      setNetPhase(next)
+      if (next === 'offline') chat.pauseStream()
+    },
+    onReconnectNeeded: () => {
+      openGlobalEvents()
+      chat.reconnectNow()
+    },
+    onRecovered: () => {
+      void refreshSessions()
+      void checkBuildVersion()
+      setInboxTick(t => t + 1)
+    },
+  })
+
+  const chat = createChatSession({
+    currentChatId,
+    onFrontUpdated: () => setFrontTick(t => t + 1),
+    onSessionsChanged: () => void refreshSessions(),
+    onResetMenu: () => setMenuOpen(false),
+    onStreamStatus: st => st === 'connected' ? net.reportStreamConnected() : net.reportStreamDisconnected(),
+  })
+
+  const checkBuildVersion = () => checkStaleBuildVersion(typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '')
   const bugReporter = createBugReporter({
     getRouteKind: () => route().kind,
     getSessionId: currentChatId,
@@ -73,6 +137,16 @@ export default function App() {
     buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
     onFiled: () => { void refreshSessions(); setInboxTick(t => t + 1) },
   })
+  const quick = createQuickSend(s => {
+    setSidebarOpen(false)
+    setMenuOpen(false)
+    include(s)
+    navigate({ kind:'chat', id:s.id, tab:'chat' })
+  }, () => void refreshSessions())
+  quick.connect(currentChatId,chat.handleSend,chat.reload)
+
+  createEffect(() => { if (currentTab() === 'sidecar') void refreshAgents() })
+
 
   createEffect(() => {
     document.title = route().kind === 'inbox' ? 'Feather Inbox' : pageTitle(currentSession()?.title)
@@ -81,13 +155,7 @@ export default function App() {
   })
   createEffect(() => { const cid = currentChatId(); setPromptsOnly(false); if (cid) void clearInboxForChat(cid).catch(() => {}) })
 
-  // Dynamic active/idle favicon
-  createEffect(() => {
-    const s = currentSession()
-    if (!s) updateFavicon('#3b4252')
-    else if (chat.working() || s.isActive) updateFavicon('#4aba6a')
-    else updateFavicon('#6e7681')
-  })
+  createEffect(() => setTabIcon(!!currentSession() && (chat.working() || !!currentSession()!.isActive)))
 
   onMount(() => {
     const onHash = () => {
@@ -96,24 +164,41 @@ export default function App() {
       setRouteSignal(parsed)
     }
     window.addEventListener('hashchange', onHash)
+    void Promise.all([
+      fetchPins().catch(() => ({})),
+      fetchQuickLinks().catch(() => []),
+      fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
+    ]).then(([pl,ql,ib]) => {
+      setPins(pl)
+      setQuickLinks(ql)
+      setInboxUnread(inboxBadgeCount(ib))
+    })
+    void refreshSessions('')
+
     // Idle-prefetch Terminal WASM bundle
     const ric = (window as any).requestIdleCallback
     if (ric) ric(() => void import('./components/Terminal').catch(() => {}))
 
-    onCleanup(() => window.removeEventListener('hashchange', onHash))
-  })
+    const onVis = () => { if (!document.hidden && navigator.onLine !== false) { void refreshSessions(); void checkBuildVersion() } }
+    const detachNet = attachBrowserNetworkListeners(net)
+    const detachInput = bindDesktopInput({
+      composer:()=>composerApi, sidebarOpen, setSidebarOpen, toggleSidebar, currentChatId, currentTab, route, launcher, chat,
+      blocked:()=>!!(bugReporter.draft() || quick.mode() || modalSpec() || preview() || fontsOpen() || document.querySelector('dialog[open]')),
+    })
+    document.addEventListener('visibilitychange', onVis)
+    const pollSessions = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refreshSessions() }, 15_000)
+    const pollHealth = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void checkBuildVersion() }, 60_000)
 
-  async function handleNewChat(agent?: string) {
-    typeAhead.reset()
-    setCreating(true)
-    try {
-      const created = await createChat({ agent, requestId: crypto.randomUUID() })
-      typeAhead.flushTo(created.id)
-      navigate({ kind: 'chat', id: created.id, tab: 'chat' })
-      requestAnimationFrame(() => composerApi?.focus())
-    } finally { setCreating(false); typeAhead.reset() }
-    void refreshSessions()
-  }
+    openGlobalEvents()
+
+    onCleanup(() => {
+      detachNet()
+      window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis)
+      detachInput()
+      clearInterval(pollSessions); clearInterval(pollHealth)
+      if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
+    })
+  })
 
   async function handleAddQuickLink() {
     const label = await askPrompt('Link label', 'e.g. Jelly, Grafana, CAD')
@@ -146,11 +231,6 @@ export default function App() {
     if (id) setRouteSignal({ kind: 'chat', id, tab })
   }
 
-  const input = createChatInput({
-    composer: () => composerApi, sidebarOpen, setSidebarOpen, toggleSidebar,
-    currentChatId, currentTab, route, typeAhead, creating, chat, showChat: () => setChatTab('chat'),
-    blocked: () => !!(modalSpec() || preview() || bugReporter.draft() || document.querySelector('dialog[open]')),
-  })
   const buildStamp = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : ''
 
   return (
@@ -159,8 +239,10 @@ export default function App() {
         open={sidebarOpen()} desktopCollapsed={sidebarCollapsed()} onClose={() => setSidebarOpen(false)} onCollapse={toggleSidebar}
         route={route()}
         onNavigate={navigate}
-        agents={agents()}
+        agents={agents}
+        onOpenAgentMenu={refreshAgents}
         sessions={sessions()}
+        modelFor={modelFor}
         pins={pins()}
         quickLinks={quickLinks()}
         inboxUnread={inboxUnread()}
@@ -171,17 +253,31 @@ export default function App() {
         onToggleArchived={() => { const next = !showArchived(); setShowArchived(next); void refreshSessions(searchQuery(), next) }}
         onRestoreChat={async (id) => { await unarchiveChat(id); await refreshSessions(searchQuery(), showArchived()) }}
         onRenameChat={async (id, title) => { await renameChat(id, title); await refreshSessions() }}
-        onNewChat={handleNewChat}
-        creating={creating()}
+        onNewChat={launcher.launch}
+        startFailed={launcher.failed()}
+        creating={launcher.creating()}
         onAddQuickLink={handleAddQuickLink}
         onRemoveQuickLink={handleRemoveQuickLink}
+        onFonts={() => setFontsOpen(true)}
       />
 
-      <main class="main-pane" {...input.handlers}>
-        <Show when={input.dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
+      <main
+        class="main-pane"
+        onDragEnter={e => { if (route().kind !== 'chat') return; e.preventDefault(); dragDepth++; setDragging(true) }}
+        onDragOver={e => { if (route().kind === 'chat') e.preventDefault() }}
+        onDragLeave={() => { if (route().kind !== 'chat') return; dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) setDragging(false) }}
+        onDrop={e => {
+          if (route().kind !== 'chat') return
+          const handled = e.defaultPrevented
+          e.preventDefault(); dragDepth = 0; setDragging(false)
+          if (handled) return
+          if (e.dataTransfer?.files?.length) { setChatTab('chat'); composerApi?.addFiles(e.dataTransfer.files) }
+        }}
+      >
+        <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
-        <ChatHeader
-          onAsk={quick.launch} askBlocked={quick.blocked()}
+        <ChatHeader quick={quick}
+          model={modelFor(currentChatId())}
           route={route()}
           currentChatId={currentChatId()}
           currentSession={currentSession()}
@@ -229,9 +325,9 @@ export default function App() {
 
         <ChatStatusBanners
           visible={route().kind === 'chat' && netPhase() !== 'offline' && netPhase() !== 'reconnecting'}
-          loadError={chat.loadError()}
+          loadError={chat.historyStatus() === 'error' ? 'Couldn’t load chat history. Retrying…' : null}
           showingCached={chat.showingCached()}
-          onRetry={chat.retry}
+          onRetry={chat.reload}
         />
 
         <Show when={route().kind === 'inbox'}>
@@ -266,25 +362,21 @@ export default function App() {
           </Suspense>
         </Show>
 
-        <Show when={route().kind === 'chat' ? currentChatId() : null} keyed>{id => (
-          <SessionTabs
-            sessionId={id} session={currentSession()} tab={currentTab()} chat={chat}
-            setChatTab={setChatTab} navigate={navigate} frontTick={frontTick()} agents={agents()}
-            refreshSessions={refreshSessions} askConfirm={askConfirm}
-            active={!quick.mode() && !preview() && !modalSpec() && !bugReporter.draft()}
-            setPreview={setPreview} promptsOnly={promptsOnly()} onExitPromptsOnly={() => setPromptsOnly(false)}
-            onComposer={api => { composerApi = api }}
-          />
+        <Show when={route().kind === 'chat' && currentChatId()}>{(id) => (
+          <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()} setChatTab={setChatTab}
+            navigate={navigate} frontTick={frontTick()} agents={agents} refreshSessions={refreshSessions} askConfirm={askConfirm}
+            active={!preview() && !fontsOpen() && !quick.mode() && !modalSpec() && !bugReporter.draft() && !menuOpen()} setPreview={setPreview}
+            promptsOnly={promptsOnly()} onExitPromptsOnly={() => setPromptsOnly(false)} onComposer={api => { composerApi = api }}/>
         )}</Show>
       </main>
 
       <Show when={preview()} keyed>{(pr) => (
-        <FilePreviewDrawer sessionId={currentTab() === 'chat' ? currentChatId() || undefined : undefined}
-          path={pr.path} line={pr.line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
+        <FilePreviewDrawer sessionId={currentTab()==='chat' ? currentChatId() || undefined : undefined} path={pr.path} line={pr.line} onClose={() => setPreview(null)} onOpenFile={(p, line) => setPreview({ path: p, line })} />
       )}</Show>
+      <QuickLayer quick={quick} sessions={sessions()}/>
+      <FontDialog open={fontsOpen()} onClose={() => setFontsOpen(false)}/>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
-      <BugReportModal draft={bugReporter.draft()} agents={agents()} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
-      <AskLayer quick={quick} sessions={sessions()} />
+      <BugReportModal draft={bugReporter.draft()} agents={agents} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
       <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => navigate({ kind: 'inbox' })} onDismiss={bugReporter.dismissNotice} />
     </div>
   )

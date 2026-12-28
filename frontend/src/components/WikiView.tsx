@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
+import { Count, Icon } from './Icon'
 import { consolidateMemory, deleteWikiPage, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 
@@ -159,12 +160,12 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
             {memBusy() ? 'Consolidating…' : 'Consolidate memory'}
           </button>
           <button class="btn" disabled={notFound()} onClick={() => setShowHistory(!showHistory())}>
-            {historyLoaded() ? `History (${commits().length})` : 'History'}
+            History <Show when={historyLoaded()}><Count n={commits().length}/></Show>
           </button>
           <button class="btn btn-primary" disabled={notFound()} onClick={() => editing() ? void save() : setEditing(true)}>{editing() ? 'Save' : 'Edit'}</button>
           <Show when={editing()}><button class="btn" onClick={() => setEditing(false)}>Cancel</button></Show>
           <Show when={!editing() && !notFound() && !PROTECTED_PAGES.has(selected())}>
-            <button class="btn btn-danger" onClick={() => void removeCurrent()}>🗑 Delete</button>
+            <button class="btn btn-danger" onClick={() => void removeCurrent()}><Icon name="trash" size={15}/>Delete</button>
           </Show>
         </div>
 
@@ -177,7 +178,7 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
 
         <Show when={hits().length > 0}>
           <div class="card">
-            <strong>Search matches ({hits().length})</strong>
+            <strong class="with-count">Search matches <Count n={hits().length}/></strong>
             <For each={hits()}>{(h) => (
               <button class="chat-row" style={{ padding: '8px' }} onClick={() => { setQuery(''); setHits([]); void openPage(h.page) }}>
                 <strong style={{ 'font-size': '13px' }}>{h.title} <span style={{ color: 'var(--text-muted)', 'font-weight': '400' }}>({h.page})</span></strong>

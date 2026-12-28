@@ -21,10 +21,10 @@
 .live-thread .live-open[hidden] { display:none }
 .live-thread .live-open { color:var(--accent); margin:-9px 0 -9px 4px; font-size:12px; vertical-align:middle }
 .live-card button:focus-visible, .live-thread .live-open:focus-visible, .clock-landing button:focus-visible {
-  outline:2px solid var(--accent); outline-offset:-3px; border-radius:8px;
+  outline:2px solid var(--accent); outline-offset:-3px; border-radius:calc(8px * var(--sq));
 }
 .live-card {
-  background:var(--bg-panel); border:1px solid var(--border); border-radius:16px;
+  background:var(--bg-panel); border:1px solid var(--border); border-radius:calc(16px * var(--sq));
   overflow:hidden; width:100%; display:flex; flex-direction:column; margin:6px 0;
   height:clamp(280px,53cqh,500px); min-width:0; flex:none;
 }

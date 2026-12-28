@@ -1,12 +1,12 @@
 import { For } from 'solid-js'
 import { getInputHistory } from '../lib/composerUtils'
-import { ActionIcon } from '../components/ActionIcon'
+import { X } from 'lucide-solid'
 
 export function ComposerHistory(props:{close:()=>void; choose:(item:string)=>void}) {
   return <div class="history-popover">
     <div class="history-popover-head">
       <span>Sent history</span>
-      <button type="button" class="icon-btn" aria-label="Close sent history" onClick={props.close}><ActionIcon name="close" size={17}/></button>
+      <button type="button" class="icon-btn" aria-label="Close sent history" onClick={props.close}><X size={17}/></button>
     </div>
     <For each={getInputHistory().slice(-25).reverse()}
       fallback={<div class="muted" style={{padding:'8px','font-size':'12px'}}>No history yet</div>}>{item=>

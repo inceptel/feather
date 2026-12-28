@@ -1,13 +1,14 @@
 import { mountPrefix } from '../lib/path'
 import { createSignal, createMemo, createContext, onCleanup, onMount, useContext, type Accessor } from 'solid-js'
-import { needsPreference } from './liaison'
+import { routingPreference, preferenceSent } from './liaison'
 import type { SessionItem } from '../api'
 import { quote, validQuote, type ContextNote, type Quoted } from './format'
 import { warnStorage } from '../lib/drafts'
 
 type Mark = { id:string; pending?:string }
-const marksKey = (sid:string) => 'feather.thumbs.'+mountPrefix()+'.'+sid
-const replyKey = (sid:string) => 'feather.reply.'+mountPrefix()+'.'+sid
+const scoped = (sid:string) => mountPrefix() ? mountPrefix()+'.'+sid : sid
+const marksKey = (sid:string) => 'feather.thumbs.'+scoped(sid)
+const replyKey = (sid:string) => 'feather.reply.'+scoped(sid)
 function loadMarks(sid:string):Mark[] {
   try {
     const saved=JSON.parse(localStorage.getItem(marksKey(sid)) || '[]')
@@ -57,19 +58,30 @@ export function createReplies(session:Accessor<string>) {
     if (rest.length===marks().length) rest.push({id,pending:quote(id,text,150).text})
     save(sid,rest)
   }
-  function prepare(sid:string, session?:SessionItem|null, message="") {
+  function snapshot(sid:string, session?:SessionItem|null, message="") {
     const now=current()
     const replyTo=now.sid===sid ? now.reply() : undefined
     const likes=now.sid===sid ? now.marks().filter(m=>!!m.pending).slice(0,8).map(m=>({id:m.id,text:m.pending!})) : []
     const note:ContextNote={}
-    if (needsPreference(session,sid,message)) note.liaison=true
+    const mode=routingPreference(session,sid,message)
+    if (mode) note.liaison=mode
     if (replyTo) note.replyTo=replyTo
     if (likes.length) note.thumbsUp=likes
+    return note
+  }
+  function prepare(sid:string, session?:SessionItem|null, message="", captured?:ContextNote) {
+    const note=captured ?? snapshot(sid,session,message)
+    const {replyTo,thumbsUp:likes=[]}=note
+    const selected=current().sid===sid ? current().reply() : undefined
     const sent=()=>{
+      if (note.liaison===true) preferenceSent(sid)
       if (replyTo) {
         const saved=loadQuote(sid)
+        // A reloaded quote has a new object identity. Clear it only when
+        // the confirmed message still matches the user's current selection.
         if (saved?.id===replyTo.id && saved.text===replyTo.text) writeQuote(sid)
-        if (current().sid===sid && current().reply()===replyTo) current().setReply(undefined)
+        if (selected?.id===replyTo.id && selected.text===replyTo.text &&
+            current().sid===sid && current().reply()===selected) current().setReply(undefined)
       }
       if (likes.length) {
         const marks=current().sid===sid ? current().marks() : loadMarks(sid)
@@ -88,7 +100,7 @@ export function createReplies(session:Accessor<string>) {
   })
   const marked=createMemo(()=>new Set(current().marks().map(m=>m.id)))
   return {
-    liked:(id:string)=>marked().has(id),toggle,select,prepare,reply:()=>current().reply(),
+    liked:(id:string)=>marked().has(id),toggle,select,snapshot,prepare,reply:()=>current().reply(),
     bind(fn:()=>void) {focus=fn; onCleanup(()=>{if(focus===fn)focus=undefined})},
   }
 }

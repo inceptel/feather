@@ -57,6 +57,7 @@ export function normalizeAnthropicUsage(doc) {
   const windows = []
   for (const [name, value] of Object.entries(doc)) {
     if (!value || typeof value !== 'object') continue
+    if (value.utilization == null) continue
     const utilization = Number(value.utilization)
     if (!Number.isFinite(utilization)) continue
     const resetsAt = value.resets_at ?? value.resetsAt ?? null
@@ -71,19 +72,40 @@ export function normalizeAnthropicUsage(doc) {
   return windows
 }
 
+// The plan's own list of limits. A scoped limit names the model it meters, which
+// is how the top model's weekly allowance shows up separately from the total.
+export function normalizeAnthropicLimits(doc) {
+  const limits = []
+  for (const item of Array.isArray(doc?.limits) ? doc.limits : []) {
+    const used = Number(item?.percent_precise ?? item?.percent)
+    if (!item || !Number.isFinite(used)) continue
+    const reset = Date.parse(item.resets_at)
+    limits.push({
+      kind: String(item.kind || ''),
+      group: String(item.group || ''),
+      model: item.scope?.model?.display_name || null,
+      usedPercent: used,
+      resetsAt: Number.isFinite(reset) ? new Date(reset).toISOString() : null,
+      active: Boolean(item.is_active),
+    })
+  }
+  return limits
+}
+
 export function normalizeCodexRateLimits(rateLimits) {
   if (!rateLimits || typeof rateLimits !== 'object') return []
   const windows = []
   for (const key of ['primary', 'secondary']) {
     const value = rateLimits[key]
     if (!value || typeof value !== 'object') continue
+    if (value.used_percent == null) continue
     const utilization = Number(value.used_percent)
     if (!Number.isFinite(utilization)) continue
     const minutes = Number(value.window_minutes)
     windows.push({
       name: Number.isFinite(minutes) ? (minutes >= 1440 ? `${Math.round(minutes / 1440)}d` : `${Math.round(minutes / 60)}h`) : key,
       utilization: utilization / 100,
-      resetsAt: Number.isFinite(Number(value.resets_at)) ? new Date(Number(value.resets_at) * 1000).toISOString() : null,
+      resetsAt: Number(value.resets_at) > 0 && Number(value.resets_at) <= 8.64e12 ? new Date(Number(value.resets_at) * 1000).toISOString() : null,
     })
   }
   return windows
@@ -141,6 +163,8 @@ export function createProviderLimits({
     const winMap = Object.fromEntries(cached.anthropic.data.windows.map(w => [w.name, { utilization: w.utilization, resets_at: w.resetsAt }]))
     state.anthropic.data = {
       windows: normalizeAnthropicUsage(winMap),
+      limits: Array.isArray(cached.anthropic.data.limits) ? cached.anthropic.data.limits : [],
+      extraUsage: cached.anthropic.data.extraUsage ?? null,
       tokenSource: cached.anthropic.data.tokenSource || null,
       tokenExpiresAt: cached.anthropic.data.tokenExpiresAt || null,
     }
@@ -181,6 +205,8 @@ export function createProviderLimits({
       })
       slot.data = {
         windows: normalizeAnthropicUsage(doc),
+        limits: normalizeAnthropicLimits(doc),
+        extraUsage: doc?.extra_usage && typeof doc.extra_usage === 'object' ? Boolean(doc.extra_usage.is_enabled) : null,
         tokenSource: auth.source,
         tokenExpiresAt: auth.expiresAt ? new Date(auth.expiresAt).toISOString() : null,
       }
@@ -287,6 +313,8 @@ export function createProviderLimits({
     }
     return {
       windows: state.anthropic.data?.windows || [],
+      limits: state.anthropic.data?.limits || [],
+      extraUsage: state.anthropic.data?.extraUsage ?? null,
       tokenSource: state.anthropic.data?.tokenSource || null,
       tokenExpiresAt: state.anthropic.data?.tokenExpiresAt || null,
       error: state.anthropic.error,
@@ -341,6 +369,9 @@ export function createProviderLimits({
       : {
           windows: normalizeCodexRateLimits(codexRateLimits),
           observedAt: codexRateLimits?.at ? new Date(codexRateLimits.at).toISOString() : null,
+          planType: typeof codexRateLimits?.plan_type === 'string' ? codexRateLimits.plan_type : null,
+          creditBalance: codexRateLimits?.credits && !codexRateLimits.credits.unlimited && Number.isFinite(Number.parseFloat(codexRateLimits.credits.balance))
+            ? Number.parseFloat(codexRateLimits.credits.balance) : null,
           credits: codexRateLimits?.credits && typeof codexRateLimits.credits === 'object'
             ? { hasCredits: Boolean(codexRateLimits.credits.has_credits), unlimited: Boolean(codexRateLimits.credits.unlimited), balance: String(codexRateLimits.credits.balance ?? '') }
             : null,
@@ -356,5 +387,11 @@ export function createProviderLimits({
     }
   }
 
-  return { snapshot }
+  // Plan limits alone, for a first paint that does not wait for the history read.
+  async function anthropicLimits() {
+    await Promise.all([refreshDue('anthropic', refreshAnthropic), refreshDue('broker', refreshBroker)])
+    return anthropicView((state.broker.data || {}).anthropic)
+  }
+
+  return { snapshot, anthropicLimits }
 }

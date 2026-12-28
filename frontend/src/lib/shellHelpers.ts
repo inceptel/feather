@@ -16,6 +16,8 @@ export function routeFromHash(rawHash: string): RouteView {
   if (hash === 'files') return { kind: 'files' }
   if (hash.startsWith(FILES_DIR_PREFIX)) return { kind: 'files', dir: safeDecode(hash.slice(FILES_DIR_PREFIX.length)) || undefined }
   if (hash === 'shell' || hash === 'terminal') return { kind: 'shell' }
+  const child = hash.match(/^([a-f0-9-]{36})\/(files|read|terminal|tabs|sidecar)(?:\/|$)/i)
+  if (child) return { kind: 'chat', id: child[1], tab: child[2] === 'terminal' || child[2] === 'sidecar' ? child[2] : child[2] === 'files' ? 'page' : 'chat' }
   if (hash && hash.length >= 8) return { kind: 'chat', id: hash, tab: 'chat' }
   return { kind: 'inbox' }
 }

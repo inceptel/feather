@@ -1,3 +1,5 @@
+import { Count, Icon } from './Icon'
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createSignal, onMount } from 'solid-js'
 import {
   captureIntake, createChat, deleteBriefItem, discussBriefItem, fetchBrief,
@@ -101,7 +103,6 @@ export function BriefView(props: {
   }
 
   async function handleDiscuss(item: BriefItem) {
-    if (item.chatId) { props.onOpenChat(item.chatId); return }
     setStatusMsg('Opening chat…')
     try {
       const res = await discussBriefItem(item.id)
@@ -172,15 +173,15 @@ export function BriefView(props: {
         </form>
 
         <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap', 'align-items': 'center' }}>
-          <button class={`pill ${tab() === 'read' ? 'active' : ''}`} onClick={() => selectTab('read')}>Read{loaded() ? ` (${counts().read})` : ''}</button>
-          <button class={`pill ${tab() === 'buy' ? 'active' : ''}`} onClick={() => selectTab('buy')}>Buy{loaded() ? ` (${counts().buy})` : ''}</button>
-          <button class={`pill ${tab() === 'watch' ? 'active' : ''}`} onClick={() => selectTab('watch')}>Watch{loaded() ? ` (${counts().watch})` : ''}</button>
+          <button class={`pill ${tab() === 'read' ? 'active' : ''}`} onClick={() => selectTab('read')}>Read <Show when={loaded()}><Count n={counts().read}/></Show></button>
+          <button class={`pill ${tab() === 'buy' ? 'active' : ''}`} onClick={() => selectTab('buy')}>Buy <Show when={loaded()}><Count n={counts().buy}/></Show></button>
+          <button class={`pill ${tab() === 'watch' ? 'active' : ''}`} onClick={() => selectTab('watch')}>Watch <Show when={loaded()}><Count n={counts().watch}/></Show></button>
           <button class={`pill ${tab() === 'write' ? 'active' : ''}`} onClick={() => selectTab('write')}>Write</button>
           <button class={`pill ${tab() === 'prefs' ? 'active' : ''}`} onClick={() => selectTab('prefs')}>Prefs</button>
           <button class={`pill ${tab() === 'shortcut' ? 'active' : ''}`} onClick={() => selectTab('shortcut')}>iOS Shortcut</button>
           <Show when={tab() === 'read' || tab() === 'buy' || tab() === 'watch'}>
             <button class="btn btn-ghost" style={{ 'margin-left': 'auto' }} onClick={() => { setShowArchived(v => !v); void loadItems() }}>
-              {showArchived() ? 'Show open' : (loaded() ? `Archived (${counts().archived})` : 'Archived')}
+              {showArchived() ? 'Show open' : <>Archived <Show when={loaded()}><Count n={counts().archived}/></Show></>}
             </button>
           </Show>
         </div>
@@ -218,11 +219,13 @@ export function BriefView(props: {
               </Show>
               <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap', 'margin-top': '4px' }}>
                 <Show when={item.url}>
-                  <a class="btn" href={item.url} target="_blank" rel="noopener">Open ↗</a>
+                  <a class="btn" href={item.url} target="_blank" rel="noopener">Open<Icon name="open" size={15}/></a>
                 </Show>
-                <button class="btn" onClick={() => void handleDiscuss(item)}>
-                  {item.chatId ? 'Open chat' : 'Discuss in chat'}
-                </button>
+                <Show when={item.chatId} fallback={
+                  <button class="btn" onClick={() => void handleDiscuss(item)}>Discuss in chat</button>
+                }>
+                  <ChatLink class="btn" chatId={item.chatId} open={props.onOpenChat}>Open chat</ChatLink>
+                </Show>
                 <button class="btn" onClick={() => void handleToggleArchive(item)}>
                   {item.status === 'archived' ? 'Restore' : 'Archive'}
                 </button>
@@ -273,21 +276,21 @@ export function BriefView(props: {
 
         <Show when={tab() === 'shortcut' ? intakeCfg() : null} keyed>{(cfg) => (
           <div class="card">
-            <strong>iOS Share Sheet → Feather Auto-Router</strong>
+            <strong>iOS Share Sheet to Feather Auto-Router</strong>
             <div class="muted" style={{ 'font-size': '13px', 'line-height': '1.5' }}>
               Create a 3-step Apple Shortcut (enable “Show in Share Sheet” for URLs &amp; Text) to flick any link from X, Safari, Amazon, or YouTube straight into Feather with zero prompting:
             </div>
             <ol style={{ margin: '0', 'padding-left': '20px', color: 'var(--text-secondary)', 'font-size': '13px', 'line-height': '1.6' }}>
-              <li>Action: <strong>Get Contents of URL</strong> → Method <code>POST</code></li>
+              <li>Action: <strong>Get Contents of URL</strong>, Method <code>POST</code></li>
               <li>URL: <code>{cfg.publicUrl || cfg.localUrl}</code></li>
               <li>Header: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code> · JSON body: <code>{`{"text": Shortcut Input}`}</code></li>
             </ol>
             <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
               <button class="btn" onClick={() => void copyText('url', cfg.publicUrl || cfg.localUrl)}>
-                {copied() === 'url' ? 'Copied URL ✓' : 'Copy Endpoint URL'}
+                {copied() === 'url' ? <><Icon name="check" size={15}/>Copied URL</> : 'Copy Endpoint URL'}
               </button>
               <button class="btn" onClick={() => void copyText('token', `Bearer ${cfg.token}`)}>
-                {copied() === 'token' ? 'Copied Header ✓' : 'Copy Bearer Header'}
+                {copied() === 'token' ? <><Icon name="check" size={15}/>Copied Header</> : 'Copy Bearer Header'}
               </button>
               <button class="btn btn-ghost" style={{ color: 'var(--warn)' }} onClick={async () => {
                 if (!(await props.confirm('Rotate intake token?', 'Existing shortcuts will need the new token.'))) return

@@ -1,4 +1,6 @@
 import { Show, createSignal } from 'solid-js'
+import { plainLabel } from '../lib/plainLabel'
+import { Icon } from './Icon'
 import type { InboxCard } from '../api'
 import {
   ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
@@ -8,6 +10,7 @@ import {
 
 export function InboxSwipeRow(props: {
   card: InboxCard
+  now: number
   index: number
   selected: boolean
   filter: InboxFilter
@@ -81,14 +84,14 @@ export function InboxSwipeRow(props: {
 
   const leftCue = () => {
     const a = action()
-    if (a === 'dismiss') return '✕ Dismiss'
-    return props.card.archived ? '↩ Restore' : '✓ Archive'
+    if (a === 'dismiss') return <><Icon name="close" size={18}/>Dismiss</>
+    return props.card.archived ? <><Icon name="undo" size={18}/>Restore</> : <><Icon name="check" size={18}/>Archive</>
   }
 
   const rightCue = () => {
     const a = action()
-    if (a === 'list') return '☰ Lists'
-    return '⏰ Snooze'
+    if (a === 'list') return <><Icon name="list" size={18}/>Lists</>
+    return <><Icon name="alarm" size={18}/>Snooze</>
   }
 
   return (
@@ -129,15 +132,15 @@ export function InboxSwipeRow(props: {
             <Show when={props.card.liveActivity?.working}>
               <span class="imsg-tag working" data-testid="row-working-pill">
                 <i class="imsg-work-dot" aria-hidden="true" />
-                Working · {formatElapsedDuration(props.card.liveActivity?.since)}
+                Working · {formatElapsedDuration(props.card.liveActivity?.since, props.now)}
               </span>
             </Show>
             <Show when={(props.card.attachments?.length || 0) > 0}><span class="imsg-tag vis">Visual</span></Show>
-            <Show when={ack()}><span class="imsg-tag ack">✓ Archive OK</span></Show>
+            <Show when={ack()}><span class="imsg-tag ack"><Icon name="check" size={12}/>Archive OK</span></Show>
           </div>
           <Show when={!props.card.archived && props.card.suggestion ? props.card.suggestion : null} keyed>{(sug) => (
             <div class={`imsg-sug-row act-${sug.action}`} onClick={e => e.stopPropagation()}>
-              <span class="imsg-sug-lbl" title={sug.reason}>✨ {sug.label}</span>
+              <span class="imsg-sug-lbl" title={sug.reason}><Icon name="sparkles" size={14}/><span>{plainLabel(sug.label)}</span></span>
               <Show when={props.onApplySuggestion}>
                 <button
                   type="button"
@@ -145,7 +148,7 @@ export function InboxSwipeRow(props: {
                   data-testid="row-apply-suggestion"
                   onClick={() => props.onApplySuggestion?.(props.card)}
                 >
-                  {sug.action === 'reply' ? 'Draft →' : 'Do it'}
+                  {sug.action === 'reply' ? 'Draft' : 'Do it'}
                 </button>
               </Show>
             </div>
@@ -153,8 +156,8 @@ export function InboxSwipeRow(props: {
         </div>
         <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
           <Show when={!props.card.archived}>
-            <button type="button" class="imsg-mini-act" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onList(props.card)}>☰</button>
-            <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}>⏰</button>
+            <button type="button" class="imsg-mini-act" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onList(props.card)}><Icon name="list" size={16}/></button>
+            <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}><Icon name="alarm" size={16}/></button>
           </Show>
           <button
             type="button"
@@ -162,7 +165,7 @@ export function InboxSwipeRow(props: {
             title={props.card.archived ? 'Restore to Inbox' : 'Archive (e)'}
             aria-label={props.card.archived ? 'Restore' : 'Archive'}
             onClick={() => props.onArchive(props.card)}
-          >{props.card.archived ? '↩' : '✓'}</button>
+          ><Icon name={props.card.archived ? 'undo' : 'check'}/></button>
         </div>
       </div>
     </div>

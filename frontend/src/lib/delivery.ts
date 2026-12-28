@@ -298,7 +298,7 @@ export function reconcileIncomingMessage(
   incoming: ChatMessage,
   opts: ReconcileOptions = {},
 ): ChatMessage[] {
-  if (incoming.uuid && prev.some(m => m.uuid === incoming.uuid)) return prev
+  if (incoming.uuid && prev.some(m => messageKey(m) === messageKey(incoming))) return prev
 
   const maxBackwardMs = opts.maxBackwardMs ?? DEFAULT_MAX_BACKWARD_MS
   const maxForwardMs = opts.maxForwardMs ?? DEFAULT_MAX_FORWARD_MS
@@ -332,4 +332,26 @@ export function reconcileIncomingMessage(
   }
 
   return insertBeforeTrailingOptimistic(prev, incoming)
+}
+
+// Codex reuses the call ID for the assistant call and its user-role result.
+// A page boundary or live replay can put them in different batches.
+function messageKey(msg: ChatMessage): string {
+  return `${msg.role}:${msg.uuid}`
+}
+
+export function prependHistory(older: ChatMessage[], current: ChatMessage[]): ChatMessage[] {
+  const seen = new Set(current.map(messageKey))
+  return [...older.filter(m => !seen.has(messageKey(m))), ...current]
+}
+export function mergeChatPage(previous: ChatMessage[], page: ChatMessage[], hasMore: boolean, later: ChatMessage[]) {
+  const undelivered = (m: ChatMessage) => m.delivery === 'sent'
+  const anchor = hasMore && page.length
+    ? previous.findIndex(m => messageKey(m) === messageKey(page[0]))
+    : -1
+  const prefix = anchor > 0 ? previous.slice(0, anchor).filter(m => !undelivered(m)) : []
+  const fresh = page.map(m => m.role === 'user' ? { ...m, delivery: 'delivered' as const } : m)
+  let messages = mergeSnapshotWithPending([...prefix, ...fresh], previous.filter(undelivered))
+  for (const msg of later) messages = reconcileIncomingMessage(messages, msg)
+  return { messages, keptOlder: prefix.length > 0 }
 }

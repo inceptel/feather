@@ -1,10 +1,14 @@
+import { QuickBar } from '../quick/QuickSend'
+import { hasToday } from '../lib/navigation'
+import { ModelLabel } from './ModelLabel'
+import { agentName } from '../mobile/library'
+import type { QuickSend } from '../quick/send'
 import { Show, createSignal, createEffect } from 'solid-js'
 import { ChatHelpers } from '../replies/ChatHelpers'
-import type { PinMeta, SessionItem } from '../api'
-import { apiUrl } from '../lib/path'
+import type { ChatModel, PinMeta, SessionItem } from '../api'
 import type { RouteView } from './Sidebar'
-import { MocapMenuItem } from './VoiceMotionBar'
-import { KeyboardBumpControl } from './KeyboardBumpControl'
+import { ChatOverflow } from './ChatOverflow'
+import { Icon } from './Icon'
 
 export function ChatStatusBanners(props: {
   visible: boolean
@@ -22,7 +26,11 @@ export function ChatStatusBanners(props: {
   )
 }
 
+const PLACES: Record<RouteView['kind'], string> = { inbox: 'Inbox', brief: 'Brief', chat: 'Chat', wiki: 'Wiki', files: 'Files', scheduler: 'Jobs', costs: 'Usage', shell: 'Terminal' }
+
 export function ChatHeader(props: {
+  model?: ChatModel
+  quick: QuickSend
   route: RouteView
   currentChatId: string | null
   currentSession: SessionItem | null
@@ -35,8 +43,6 @@ export function ChatHeader(props: {
   onCaptureBug: () => void
   onOpenMenu: () => void
   onToggleOverflow: () => void
-  onAsk: () => void
-  askBlocked: boolean
   onCloseOverflow: () => void
   onTogglePromptsOnly: () => void
   onToggleAutopilot: () => Promise<void>
@@ -55,7 +61,7 @@ export function ChatHeader(props: {
         class={`btn btn-icon menu-btn ${props.sidebarCollapsed ? 'is-collapsed' : ''}`}
         aria-label="Menu"
         aria-expanded={!props.sidebarCollapsed}
-        title={props.sidebarCollapsed ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+        title={props.sidebarCollapsed ? 'Expand sidebar (Command B)' : 'Collapse sidebar (Command B)'}
         onClick={props.onOpenMenu}
       >
         <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -71,66 +77,48 @@ export function ChatHeader(props: {
       </button>
       <Show when={props.route.kind === 'chat'} fallback={
         <div class="topbar-title">
-          <strong>Feather v3</strong>
-          <span>{props.route.kind === 'shell' ? 'terminal (bash)' : props.route.kind}{props.buildStamp ? ` · ${props.buildStamp}` : ''}</span>
+          <strong>{PLACES[props.route.kind]}</strong>
+          <span>Feather{props.buildStamp ? ` · ${props.buildStamp}` : ''}</span>
         </div>
       }>
         <div class="topbar-title">
           <strong>{props.currentSession?.title || props.currentChatId?.slice(0, 8)}</strong>
-          <span>{props.currentSession?.agent || 'chat'} · {props.currentSession?.cwd || ''}</span>
-        </div>
-        <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
-          <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">
-            Stop<span class="auto-label"> auto</span>
-          </Show>
-        </button>
-        <div class="overflow-wrap">
-          <button class="btn btn-icon" aria-label="Chat actions" title="More actions" onClick={props.onToggleOverflow}>⋯</button>
-          <Show when={props.menuOpen}>
-            <button type="button" class="overflow-backdrop" aria-label="Close chat actions" onClick={props.onCloseOverflow} />
-            <div class="overflow-menu" role="menu">
-              <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onTogglePin() }}>
-                {props.pins[props.currentChatId || '']?.pinned ? '★ Unpin chat' : '☆ Pin chat'}
-              </button>
-              <button
-                type="button"
-                class={`overflow-item overflow-toggle ${props.promptsOnly ? 'is-on' : ''}`}
-                data-testid="toggle-prompts-only"
-                onClick={() => { props.onCloseOverflow(); props.onTogglePromptsOnly() }}
-              >
-                <span style={{ flex: '1' }}>💬 Prompts only</span>
-                <span class="overflow-state">{props.promptsOnly ? 'On' : 'Off'}</span>
-              </button>
-              <Show when={!props.currentSession?.autopilot?.enabled}>
-                <button class="overflow-item compact-auto" onClick={() => { props.onCloseOverflow(); void props.onToggleAutopilot() }}>Keep working</button>
-              </Show>
-              <Show when={props.currentSession}>
-                <button class="overflow-item" onClick={() => { props.onCloseOverflow(); openHelpers(props.currentSession?.id) }}>Chat helpers</button>
-              </Show>
-              <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onRename() }}>✎ Rename chat</button>
-              <button class="overflow-item" onClick={() => { props.onCloseOverflow(); window.open(apiUrl(`/api/sessions/${props.currentChatId}/export`), '_blank') }}>⬇ Export Markdown</button>
-              <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onInterrupt() }}>⏹ Interrupt (Ctrl+C)</button>
-              <button class="overflow-item" onClick={() => { props.onCloseOverflow(); void props.onResume() }}>↻ Resume tmux</button>
-              <MocapMenuItem onDone={props.onCloseOverflow} />
-              <KeyboardBumpControl />
-              <div class="overflow-sep" />
-              <button class="overflow-item danger" onClick={() => { props.onCloseOverflow(); void props.onArchive() }}>🗑 Archive chat</button>
-            </div>
-          </Show>
+          <span class="desktop-summary">
+            {agentName(props.currentSession?.agent || '')}
+            <Show when={props.model}>{info=><ModelLabel info={info()}/>}</Show>
+            <Show when={props.currentSession?.cwd}><span class="desktop-cwd">· {props.currentSession?.cwd}</span></Show>
+          </span>
         </div>
       </Show>
-      <button type="button" class="btn ask-toggle" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog"
-        title="Ask (Ctrl or ⌘ K)" disabled={props.askBlocked} onClick={props.onAsk}>Ask</button>
-      <button
-        type="button"
-        class="btn btn-icon bug-capture-btn"
-        aria-label="Screenshot bug report"
-        title="Capture screenshot & file bug"
-        disabled={props.capturingBug}
-        onClick={props.onCaptureBug}
-      >
-        {props.capturingBug ? '…' : '📸'}
-      </button>
+      <div class="topbar-actions">
+        <Show when={hasToday()} fallback={<QuickBar quick={props.quick}/>}>
+          <a class="btn" href="/friend/" target="feather-friend">Friend</a>
+        </Show>
+        <Show when={props.route.kind === 'chat'}>
+          <button class={`btn topbar-auto ${props.currentSession?.autopilot?.enabled ? 'btn-danger' : ''}`} onClick={() => void props.onToggleAutopilot()}>
+            <Show when={props.currentSession?.autopilot?.enabled} fallback="Keep working">
+              Stop<span class="auto-label"> auto</span>
+            </Show>
+          </button>
+          <ChatOverflow open={props.menuOpen} chatId={props.currentChatId} pinned={!!props.pins[props.currentChatId || '']?.pinned} promptsOnly={props.promptsOnly}
+            onHelpers={props.currentSession ? () => openHelpers(props.currentSession?.id) : undefined}
+            onKeepWorking={props.currentSession?.autopilot?.enabled ? undefined : props.onToggleAutopilot}
+            onToggle={props.onToggleOverflow} onClose={props.onCloseOverflow} onTogglePromptsOnly={props.onTogglePromptsOnly} onTogglePin={props.onTogglePin}
+            onRename={props.onRename} onInterrupt={props.onInterrupt} onResume={props.onResume} onArchive={props.onArchive}/>
+        </Show>
+        <button
+          type="button"
+          class="btn btn-icon bug-capture-btn"
+          aria-label="Screenshot bug report"
+          title="Capture screenshot & file bug"
+          disabled={props.capturingBug}
+          onClick={props.onCaptureBug}
+        >
+          {props.capturingBug ? <Icon name="loading" size={19} class="spin"/> : <Icon name="camera" size={19}/>}
+        </button>
+        <button type="button" class="btn ask-toggle" aria-haspopup="dialog"
+          aria-keyshortcuts="Control+Shift+k Meta+Shift+k" title="Ask (Ctrl or Command Shift K)" disabled={props.quick.blocked()} onClick={()=>props.quick.launch('ask')}>Ask</button>
+      </div>
       <Show when={helpersFor() && helpersFor() === props.currentSession?.id}>
         <ChatHelpers session={props.currentSession} close={() => openHelpers(undefined)}/>
       </Show>

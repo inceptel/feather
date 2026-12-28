@@ -1,11 +1,10 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js'
+import { attachSwipe, createScroller, scrollKind } from '../lib/terminalScroll'
+import { TerminalKeys } from './TerminalKeys'
+import { createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { FitAddon, Terminal as GhosttyTerm, init } from 'ghostty-web'
 import { fetchScreenText, fetchShellScreenText, sendKeys } from '../api'
 import { wsUrl } from '../lib/path'
 import {
-  ARROW_ROW,
-  TAB_ROW,
-  TOP_ROW,
   createOscFilter,
   extractSelectionIn,
   formatTerminalPaste,
@@ -24,7 +23,7 @@ function ensureInit() {
 const REPEAT_DELAY_MS = 380
 const REPEAT_EVERY_MS = 75
 
-export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; onDisconnected?: () => void }) {
+export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'; agent?: string; onDisconnected?: () => void }) {
   let host: HTMLDivElement | undefined
   let selectBody: HTMLPreElement | undefined
   let pasteInput: HTMLTextAreaElement | undefined
@@ -33,6 +32,9 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   let fitAddon: FitAddon | null = null
   let ro: ResizeObserver | null = null
   let gen = 0
+  let overlay = 0
+  let scroller: ReturnType<typeof createScroller> | null = null
+  const [connected, setConnected] = createSignal(false)
   let repeatTimer: ReturnType<typeof setTimeout> | null = null
   let toastTimer: ReturnType<typeof setTimeout> | null = null
   let copiedTimer: ReturnType<typeof setTimeout> | null = null
@@ -60,6 +62,11 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   }
 
   function disconnect() {
+    setConnected(false)
+    scroller = null
+    pendingTermSelection = ''
+    overlay++
+    stopRepeat()
     ro?.disconnect(); ro = null
     ws?.close(); ws = null
     term?.dispose(); term = null
@@ -97,7 +104,20 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     term.loadAddon(fitAddon)
     term.open(host)
     try { fitAddon.fit() } catch {}
-    term.focus()
+    term.attachCustomWheelEventHandler(e => {
+      if (e.ctrlKey) return false
+      const unit = e.deltaMode === 1 ? rowHeight() : e.deltaMode === 2 ? host!.clientHeight : 1
+      scrollBy(-e.deltaY * unit)
+      return true
+    })
+    // On a phone, wait for a tap: focusing raises the keyboard over the output.
+    const typing = !matchMedia('(pointer:coarse)').matches
+    if (typing) term.focus()
+    else {
+      const drop = () => { if (host?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur() }
+      drop(); setTimeout(drop) // opening focuses twice, now and on the next tick
+    }
+
 
     const sendResize = () => {
       if (!fitAddon || ws?.readyState !== WebSocket.OPEN) return
@@ -112,14 +132,15 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
 
     const filterOsc = createOscFilter()
     ws = new WebSocket(wsUrl(targetUrl))
-    ws.onopen = () => { sendResize(); term?.focus() }
+    ws.onopen = () => { if (myGen === gen) { setConnected(true); sendResize(); if (typing) term?.focus() } }
     ws.onmessage = e => {
-      if (typeof e.data !== 'string') return
+      if (myGen !== gen || typeof e.data !== 'string') return
       const cleaned = filterOsc(e.data)
       if (cleaned) term?.write(cleaned)
     }
     ws.onclose = (ev) => {
       if (myGen !== gen) return
+      setConnected(false)
       term?.write(`\r\n\x1b[90m[terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}]\x1b[0m\r\n`)
       if (ev.reason === 'session not active') props.onDisconnected?.()
     }
@@ -181,9 +202,11 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     }
     host?.addEventListener('paste', onHostPaste, true)
     host?.addEventListener('beforeinput', onHostBeforeInput as EventListener, true)
+    const detach = attachSwipe(host!, scrollBy, () => scroller?.reset(), () => ['wheel', 'shell'].includes(scroller?.kind || ''))
     window.addEventListener('resize', onResize)
     onCleanup(() => {
       gen++
+      detach()
       stopRepeat()
       if (toastTimer) clearTimeout(toastTimer)
       if (copiedTimer) clearTimeout(copiedTimer)
@@ -200,8 +223,22 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     const raw = typeof q.raw === 'function' ? q.raw(appCursor) : q.raw
     if (ws?.readyState === WebSocket.OPEN) { ws.send(raw); return }
     if ((props.mode || 'session') === 'session' && props.sessionId && q.key) {
-      void sendKeys(props.sessionId, [q.key]).catch(() => {})
+      void sendKeys(props.sessionId, [q.key]).catch(() => showToast('Could not send key'))
     }
+  }
+
+  const rowHeight = () => (host?.clientHeight || 0) / (term?.rows || 1) || 16
+
+  function scrollBy(px: number) {
+    const kind = scrollKind(props.agent, props.mode || 'session')
+    if (scroller?.kind !== kind) {
+      scroller = createScroller(kind, {
+        send: keys => { if (ws?.readyState === WebSocket.OPEN) ws.send(keys) },
+        openHistory: () => { if (selectText() === null) void openSelect() },
+        screen: () => ({ cols: term?.cols || 80, rows: term?.rows || 24, rowHeight: rowHeight() }),
+      })
+    }
+    scroller.move(px)
   }
 
   function stopRepeat() {
@@ -244,6 +281,7 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   async function openSelect() {
     stopRepeat()
     closePaste()
+    const request = ++overlay
     let text = bufferText()
     // A tmux-attached terminal only holds the visible screen; ask the server for the pane's history too.
     const mode = props.mode || 'session'
@@ -251,13 +289,14 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
       try {
         const r = await fetchScreenText(props.sessionId)
         if (r.text?.trim()) text = r.text
-      } catch {}
+      } catch { console.warn('[terminal] could not fetch history, using the visible buffer') }
     } else if (mode === 'shell') {
       try {
         const r = await fetchShellScreenText()
         if (r.text?.trim()) text = r.text
-      } catch {}
+      } catch { console.warn('[terminal] could not fetch shell history, using the visible buffer') }
     }
+    if (request !== overlay) return
     setCopied('')
     setSelectedText('')
     setSelectText(text.replace(/\n{3,}/g, '\n\n') || '(nothing on screen yet)')
@@ -265,6 +304,7 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   }
 
   function closeSelect() {
+    overlay++
     window.getSelection()?.removeAllRanges()
     setSelectedText('')
     setSelectText(null)
@@ -317,7 +357,9 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
     stopRepeat()
     if (pasteOpen()) { closePaste(); return }
     closeSelect()
+    const request = ++overlay
     const res = await readClipboardText(navigator.clipboard)
+    if (request !== overlay) return
     if (res.ok) {
       if (sendPaste(res.text)) showToast('Pasted')
       return
@@ -333,23 +375,6 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
       showToast('Pasted')
     }
   }
-
-  const keyButton = (q: QuickKey) => (
-    <button
-      type="button"
-      class="btn term-key"
-      classList={{ 'term-key-arrow': !!q.repeat, 'term-key-wide': !!q.wide }}
-      title={q.title}
-      aria-label={q.title}
-      onPointerDown={e => onKeyDown(q, e)}
-      onMouseDown={e => e.preventDefault()}
-      onPointerUp={stopRepeat}
-      onPointerCancel={stopRepeat}
-      onPointerLeave={stopRepeat}
-      onContextMenu={e => e.preventDefault()}
-      onClick={e => onKeyClick(q, e)}
-    >{q.label}</button>
-  )
 
   return (
     <div class="terminal-wrap">
@@ -380,32 +405,11 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
           onClosePaste={closePaste}
         />
       </div>
-      <div class="terminal-keys">
-        {TOP_ROW.map(keyButton)}
-        <button
-          type="button"
-          class="btn term-key term-key-select"
-          classList={{ active: selectText() !== null }}
-          title="Select and copy text"
-          aria-label="Select and copy text"
-          onPointerDown={() => {
-            try { pendingTermSelection = term?.hasSelection() ? term.getSelection() : '' } catch { pendingTermSelection = '' }
-          }}
-          onClick={() => void handleCopyButton()}
-        >{selectText() === null ? 'Copy' : 'Done'}</button>
-        <button
-          type="button"
-          class="btn term-key term-key-paste"
-          classList={{ active: pasteOpen() }}
-          title="Paste from clipboard"
-          aria-label="Paste from clipboard"
-          onClick={() => void handlePasteButton()}
-        >{pasteOpen() ? 'Done' : 'Paste'}</button>
-        {ARROW_ROW.map(keyButton)}
-        <Show when={props.mode === 'shell'}>
-          <div class="terminal-keys-tabs">{TAB_ROW.map(keyButton)}</div>
-        </Show>
-      </div>
+      <TerminalKeys connected={connected()} codex={props.agent==='codex'} shell={props.mode==='shell'}
+        selecting={selectText()!==null} pasting={pasteOpen()} onKeyDown={onKeyDown} onKeyClick={onKeyClick}
+        stopRepeat={stopRepeat} copy={handleCopyButton} paste={handlePasteButton} rememberSelection={()=>{
+          pendingTermSelection = term?.hasSelection() ? term.getSelection() : ''
+        }}/>
     </div>
   )
 }

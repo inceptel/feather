@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { setup } from './chatFixture.mjs'
+import { setup } from './mobileFixture.mjs'
 
 const counter = `<!doctype html>
   <h1>Counter</h1><button id="points" onclick="this.textContent=1+Number(this.textContent)">0</button>
@@ -27,6 +27,9 @@ for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',
     assert.equal(await page.locator('.live-card').count(),0)
     a.say('[Score](./score.html#live)')
     await page.evaluate(() => dispatchEvent(new Event('online')))
+    await button('Open here · Score').waitFor()
+    assert.equal(await page.locator('.live-card iframe').count(),0)
+    await button('Open here · Score').click()
     const player = page.frameLocator('.live-card iframe')
     const score = player.locator('#points')
     const live = page.locator('.live-card')
@@ -174,6 +177,9 @@ test('a running page with no Feather code can gain, lose and regain a rule', asy
     '<button id="total" onclick="this.textContent=1+Number(this.textContent)">8</button>')
   a.say('[Tally](./tally.html#live)')
   await open(a.id)
+  await button('Open here · Tally').waitFor()
+  assert.equal(await page.locator('.live-card iframe').count(),0)
+  await button('Open here · Tally').click()
   const total = page.frameLocator('.live-card iframe').locator('#total')
   const effects = button('Chat effects')
   await total.click()
@@ -224,7 +230,7 @@ for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',
     await button('Frame on pause').click()
     await video.evaluate(v=>v.currentTime=2.1)
     await chip.waitFor({state:'attached'})
-    await button('Close file preview').click()
+    await button(desktop ? 'Close file preview' : 'Close tab').click()
     await chip.getByText(/00:00:02\.100/).waitFor()
     assert.equal(await chip.count(),1)
     await button('Review here · Footage').click()
@@ -256,7 +262,7 @@ test('pressing Send as a paused seek finishes waits for the replacement frame', 
     HTMLCanvasElement.prototype.toBlob = function(cb, ...args) {
       encode.call(this, jpeg => setTimeout(()=>cb(jpeg),250), ...args)
     }
-    v.addEventListener('seeked',()=>document.querySelector('.composer .btn-primary').click(),{once:true})
+    v.addEventListener('seeked',()=>document.querySelector('.composer [aria-label="Send"]').click(),{once:true})
     v.currentTime=2.75
   })
   await frame.waitFor({state:'detached'})

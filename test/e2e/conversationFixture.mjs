@@ -71,7 +71,7 @@ export async function setup(t, engine, desktop = false) {
   const button = name => page.getByRole('button', { name, exact: true })
   const compose = page.locator('.composer-input')
   async function helpers() {
-    await page.locator('.topbar-title strong', {hasText:a.id.slice(0,8)}).waitFor({state:'hidden'})
+    await page.locator('.chat-info strong, .topbar-title strong', {hasText:a.id.slice(0,8)}).waitFor({state:'hidden'})
     await button('Chat actions').tap()
     await button('Chat helpers').tap()
     await page.getByRole('dialog',{name:'Chat helpers'}).waitFor()

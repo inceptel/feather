@@ -123,7 +123,6 @@ export function enhanceMarkdownTables(
       const glyph = doc.createElement('span')
       glyph.className = 'md-table-expand-glyph'
       glyph.setAttribute('aria-hidden', 'true')
-      glyph.textContent = '↗'
       expand.appendChild(glyph)
       expand.addEventListener('click', (ev) => {
         ev.stopPropagation()

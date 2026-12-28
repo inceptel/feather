@@ -1,7 +1,8 @@
+import { Icon } from './Icon'
 import { ReplyActions, SentNote } from '../replies/ReplyActions'
-import { readNote } from '../replies/format'
+import type { ContextNote } from '../replies/format'
 import { LiveSlot } from '../live/LiveSlot'
-import { For, Show, createMemo } from 'solid-js'
+import { For, Show, createMemo, type JSX } from 'solid-js'
 import type { ChatMessage, ContentBlock } from '../api'
 import { agentNotice } from '../lib/agentNotice'
 import { extractAttachments } from '../lib/attachments'
@@ -12,9 +13,9 @@ import {
   extractImagesFromToolBlocks,
   type InlineImageItem,
 } from '../lib/mediaExtract'
-import { fileKind, fileUrl } from '../lib/path'
 import { ToolBlock } from './ActivityGroup'
 import { ImageGallery } from './ImageGallery'
+import { TextWithAttachments } from './TextWithAttachments'
 
 export function formatClock(iso?: string): string {
   if (!iso) return ''
@@ -25,7 +26,7 @@ export function formatClock(iso?: string): string {
 export function plainMessageText(msg: ChatMessage): string {
   return (msg.content || [])
     .filter(b => b.type === 'text' && b.text)
-    .map(b => extractAttachments(msg.role === 'user' ? readNote(b.text!).text : b.text!).cleanText)
+    .map(b => extractAttachments(b.text!).cleanText)
     .filter(Boolean)
     .join('\n\n')
 }
@@ -37,7 +38,7 @@ export function imagesForMessage(
 ): InlineImageItem[] {
   const items: InlineImageItem[] = []
   for (const b of msg.content || []) {
-    if (b.type === 'text' && b.text) items.push(...extractImagesFromText(msg.role === 'user' ? readNote(b.text).text : b.text, cwd))
+    if (b.type === 'text' && b.text) items.push(...extractImagesFromText(b.text, cwd))
   }
   items.push(...extractImagesFromToolBlocks(msg.content || [], resultsById, cwd))
   return dedupeImages(items)
@@ -54,37 +55,11 @@ function noticeFor(msg: ChatMessage) {
   return agentNotice(textBlocks.map(b => b.text!).join('\n'))
 }
 
-function TextWithAttachments(props: {
-  text: string
-  onPdf: (src: string, name: string) => void
-  onOpenFile: (path: string, line?: number) => void
-}) {
-  const parsed = createMemo(() => extractAttachments(props.text))
-  return (
-    <>
-      <Show when={parsed().files.length > 0}>
-        <div class="msg-attachments">
-          <For each={parsed().files}>{(f) => (
-            <button
-              class="chip"
-              style={{ cursor: 'pointer' }}
-              onClick={() => fileKind(f.path) === 'pdf' ? props.onPdf(fileUrl(f.path), f.name) : props.onOpenFile(f.path)}
-            >
-              📎 {f.name}
-            </button>
-          )}</For>
-        </div>
-      </Show>
-      <Show when={parsed().cleanText}>
-        <div class="markdown" innerHTML={renderMarkdown(parsed().cleanText)} />
-      </Show>
-    </>
-  )
-}
-
 export function MessageBubble(props: {
   sessionId: string
-  last: boolean
+  // A question card stands in for the text it was built from.
+  card?: JSX.Element
+  hasCard?: boolean
   msg: ChatMessage
   cwd?: string
   resultsById: Map<string, ContentBlock>
@@ -95,13 +70,16 @@ export function MessageBubble(props: {
   onOpenLightbox: (images: InlineImageItem[], index?: number) => void
   onPdf: (src: string, name: string) => void
   onOpenFile: (path: string, line?: number) => void
+  last?: boolean
   promptsOnly?: boolean
-  onJump: (id:string) => boolean
   onViewReply?: () => void
+  canReply: boolean
+  note?: ContextNote
+  onJump: (id:string) => boolean
 }) {
   let bubble!: HTMLDivElement
   const notice = createMemo(() => noticeFor(props.msg))
-  const imgs = createMemo(() => imagesForMessage(props.msg, props.resultsById, props.cwd))
+  const imgs = createMemo(() => props.hasCard ? [] : imagesForMessage(props.msg, props.resultsById, props.cwd))
 
   function onBubbleClick(e: MouseEvent) {
     const target = e.target as HTMLElement | null
@@ -114,7 +92,7 @@ export function MessageBubble(props: {
     if (idx >= 0) {
       props.onOpenLightbox(list, idx)
     } else if (src) {
-      props.onOpenLightbox([{ src, label: (imgRef.textContent || '').replace(/^🖼️\s*/, '') || 'image' }], 0)
+      props.onOpenLightbox([{ src, label: imgRef.textContent?.trim() || 'image' }], 0)
     }
   }
 
@@ -122,9 +100,9 @@ export function MessageBubble(props: {
     <Show
       when={!notice()}
       fallback={
-        <details class="agent-notice">
+        <details data-message-id={props.msg.uuid} class="agent-notice">
           <summary>
-            <span>{notice()!.icon}</span>
+            <Icon name={notice()!.icon} size={14}/>
             <span>{notice()!.label}</span>
             <Show when={props.msg.timestamp}><span class="agent-notice-time">{formatClock(props.msg.timestamp)}</span></Show>
           </summary>
@@ -137,10 +115,11 @@ export function MessageBubble(props: {
       <div
         ref={bubble}
         class={props.msg.role === 'user' ? 'msg-user' : 'msg-assistant'}
-        data-msg-uuid={props.msg.uuid}
+        data-message-id={props.msg.uuid}
         data-has-gallery={imgs().length > 0 ? '1' : undefined}
         onClick={onBubbleClick}
       >
+        <Show when={props.note}>{note=><SentNote note={note()} jump={props.onJump}/>}</Show>
         <Show when={props.msg.role === 'user' && imgs().length > 0}>
           <ImageGallery
             images={imgs()}
@@ -150,21 +129,19 @@ export function MessageBubble(props: {
           />
         </Show>
 
-        <For each={props.msg.content || []}>{(block) => (
+        <Show when={props.hasCard}>{props.card}</Show>
+        <For each={props.hasCard ? [] : props.msg.content || []}>{(block) => (
           <>
             <Show when={block.type === 'text' && block.text}>
-              <Show when={props.msg.role === 'user' && readNote(block.text!).note}>
-                {note => <SentNote note={note()} jump={props.onJump}/>}
-              </Show>
               <TextWithAttachments
-                text={props.msg.role === 'user' ? readNote(block.text!).text : block.text!}
+                text={block.text!}
                 onPdf={props.onPdf}
                 onOpenFile={props.onOpenFile}
               />
             </Show>
             <Show when={block.type === 'thinking' && block.thinking}>
               <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                <summary style={{ color: 'var(--purple)' }}>◉ Reasoning</summary>
+                <summary style={{ color: 'var(--purple)' }}><Icon name="brain" size={14}/>Reasoning</summary>
                 <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
                   <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
                 </div>
@@ -172,6 +149,7 @@ export function MessageBubble(props: {
             </Show>
             <Show when={block.type === 'tool_use'}>
               <ToolBlock
+                sessionId={props.sessionId}
                 block={block}
                 result={block.id ? props.resultsById.get(block.id) : undefined}
                 cwd={props.cwd}
@@ -182,10 +160,9 @@ export function MessageBubble(props: {
           </>
         )}</For>
 
-        <Show when={props.msg.role === 'assistant' && /\.(?:html?|mp4|mov|m4v|webm|mkv)\b/i.test(plainMessageText(props.msg))}>
-          <LiveSlot bubble={bubble} row={props.msg.uuid} sessionId={props.sessionId} cwd={props.cwd} last={props.last} />
+        <Show when={props.msg.role === 'assistant' && !props.hasCard && /\.(?:html?|mp4|mov|m4v|webm|mkv)\b/i.test(plainMessageText(props.msg))}>
+          <LiveSlot bubble={bubble} row={props.msg.uuid} sessionId={props.sessionId} cwd={props.cwd} last={!!props.last}/>
         </Show>
-
         <Show when={props.msg.role !== 'user' && imgs().length > 0}>
           <ImageGallery
             images={imgs()}
@@ -201,20 +178,20 @@ export function MessageBubble(props: {
             <Show when={props.msg.role === 'user' && props.msg.delivery}>
               <span
                 title={props.msg.delivery === 'delivered' ? 'Received by agent' : 'Sent to terminal'}
-                style={{ color: props.msg.delivery === 'delivered' ? 'var(--accent)' : 'var(--text-muted)', 'font-weight': '700' }}
+                class="msg-delivery" classList={{ received: props.msg.delivery === 'delivered' }}
               >
-                {props.msg.delivery === 'delivered' ? '✓✓' : '✓'}
+                <Icon name={props.msg.delivery === 'delivered' ? 'check-all' : 'check'} size={15}/>
               </span>
             </Show>
             <Show when={props.promptsOnly && props.onViewReply}>
               <button type="button" class="msg-act-btn msg-view-reply-btn" onClick={props.onViewReply}>
-                View reply ↗
+                View reply<Icon name="open" size={14}/>
               </button>
             </Show>
             <Show when={plainMessageText(props.msg)}>
               <span class="msg-actions">
-                <Show when={props.msg.role === 'assistant' && props.msg.uuid}>
-                  <ReplyActions id={props.msg.uuid} text={plainMessageText(props.msg)} />
+                <Show when={props.msg.role==='assistant'}>
+                  <ReplyActions id={props.msg.uuid} text={plainMessageText(props.msg)} enabled={props.canReply}/>
                 </Show>
                 <button class="msg-act-btn" title="Copy message" onClick={props.onCopy}>
                   {props.copied ? 'Copied' : 'Copy'}

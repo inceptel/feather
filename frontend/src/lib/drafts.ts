@@ -28,7 +28,7 @@ export function clearSentDraft(id: string, sent: string) {
 // reloads until we get a real acknowledgement, without saving a second copy
 // of the text. A different payload always receives a different ID.
 export async function deliveryAttempt(id: string, payload: string, fallback: string) {
-  const key = 'feather.delivery.' + mountPrefix() + '.' + id
+  const key = 'feather.delivery.' + (mountPrefix() ? mountPrefix() + '.' : '') + id
   try {
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload)))
     const digest = Array.from(hash, n => n.toString(16).padStart(2,'0')).join('')

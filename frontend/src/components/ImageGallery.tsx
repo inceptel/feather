@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
+import { Icon } from './Icon'
 import type { InlineImageItem } from '../lib/mediaExtract'
 
 export function ImageGallery(props: {
@@ -174,6 +175,7 @@ export function ImageGallery(props: {
       <div
         class={`img-gal ${localCollapsed() ? 'is-collapsed' : 'is-open'} ${isCarousel() ? 'is-carousel' : 'is-single'}`}
         data-testid="image-gallery"
+        data-image-files={JSON.stringify(validImages().filter(i => i.localPath).map(i => [i.localPath, i.label]))}
       >
         <div class="img-gal-bar">
           <button
@@ -183,7 +185,7 @@ export function ImageGallery(props: {
             aria-label={localCollapsed() ? 'Expand image gallery' : 'Collapse image gallery'}
             onClick={toggleCollapsed}
           >
-            <span class="img-gal-chev" aria-hidden="true">{localCollapsed() ? '▸' : '▾'}</span>
+            <Icon name={localCollapsed() ? 'chevron-right' : 'chevron-down'} size={14} class="img-gal-chev"/>
             <Show when={localCollapsed()} fallback={
               <svg class="img-gal-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" />
@@ -212,7 +214,7 @@ export function ImageGallery(props: {
               aria-pressed={viewMode() === 'grid'}
               onClick={() => setViewMode(m => m === 'grid' ? 'carousel' : 'grid')}
             >
-              {viewMode() === 'grid' ? '▭' : '⊞'}
+              <Icon name={viewMode() === 'grid' ? 'carousel' : 'grid'} size={15}/>
             </button>
           </Show>
           <button
@@ -222,7 +224,7 @@ export function ImageGallery(props: {
             aria-label="Open fullscreen"
             onClick={() => openFullscreen()}
           >
-            ⤢
+            <Icon name="expand" size={14}/>
           </button>
         </div>
 
@@ -253,7 +255,7 @@ export function ImageGallery(props: {
                       aria-label="Previous image"
                       onClick={(e) => { e.stopPropagation(); step(-1) }}
                     >
-                      ‹
+                      <Icon name="chevron-left" size={20}/>
                     </button>
                     <button
                       type="button"
@@ -261,7 +263,7 @@ export function ImageGallery(props: {
                       aria-label="Next image"
                       onClick={(e) => { e.stopPropagation(); step(1) }}
                     >
-                      ›
+                      <Icon name="chevron-right" size={20}/>
                     </button>
                   </Show>
                 </div>

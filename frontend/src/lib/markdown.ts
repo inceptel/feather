@@ -220,7 +220,8 @@ function normalizeMarkdownImages(md: HTMLElement, opts?: { inlineImages?: boolea
     chip.type = 'button'
     chip.className = 'md-img-ref'
     chip.setAttribute('data-img-src', resolvedSrc)
-    chip.textContent = `🖼️ ${label}`
+    chip.classList.add('glyph-image')
+    chip.textContent = label
     img.parentNode?.replaceChild(chip, img)
   }
 }

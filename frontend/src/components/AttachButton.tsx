@@ -1,9 +1,9 @@
 import { Show, createSignal } from 'solid-js'
+import { Icon } from './Icon'
 import { readClipboardMedia } from '../lib/composerUtils'
 
 export function AttachButton(props: {
   buttonClass: string
-  label?: string
   multiple?: boolean
   light?: boolean
   onFiles: (files: FileList | File[]) => void
@@ -52,7 +52,7 @@ export function AttachButton(props: {
         aria-expanded={open()}
         onClick={() => setOpen(v => !v)}
       >
-        {props.label || '+'}
+        <Icon name="plus" size={20}/>
       </button>
       <Show when={open()}>
         <div class="attach-menu-backdrop" onClick={() => setOpen(false)} />
@@ -64,7 +64,7 @@ export function AttachButton(props: {
             disabled={pasting()}
             onClick={() => void pasteFromClipboard()}
           >
-            {pasting() ? 'Reading clipboard…' : '📋 Paste from clipboard'}
+            <Icon name="paste" size={17}/>{pasting() ? 'Reading clipboard…' : 'Paste from clipboard'}
           </button>
           <button
             type="button"
@@ -72,7 +72,7 @@ export function AttachButton(props: {
             role="menuitem"
             onClick={() => { setOpen(false); fileInputRef?.click() }}
           >
-            🖼 Photo or file
+            <Icon name="image" size={17}/>Photo or file
           </button>
         </div>
       </Show>

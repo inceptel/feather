@@ -1,13 +1,31 @@
+import { Icon } from './Icon'
 import { ReviewVideo } from '../live/ReviewVideo'
 import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { enhanceMarkdownDom, highlightSource, renderMarkdown } from '../lib/markdown'
+import { deliverFile, fetchLocalFile, isIosTouchDevice } from '../lib/fileTransfer'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
+import { createFileFullscreen, FullscreenButton } from './FileFullscreen'
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 
+export function AttachmentPdf(props: { src: string; name: string; close: () => void }) {
+  let modal!: HTMLDivElement
+  const view = createFileFullscreen(() => modal)
+  return <div ref={modal} class="md-table-modal pdf-attachment" role="dialog" aria-modal="true"
+    aria-label={props.name} classList={view.classes()}>
+    <div class="md-table-modal-bar viewer-bar">
+      <span>{props.name}</span>
+      <FullscreenButton view={view}/>
+      <a class="btn" href={props.src} target="_blank" rel="noopener">Open<Icon name="open" size={15}/></a>
+      <button class="btn btn-ghost" aria-label="Close PDF" onClick={props.close}><Icon name="close" size={18}/></button>
+    </div>
+    <iframe src={props.src} title={props.name} />
+  </div>
+}
+
 export function FilePreviewDrawer(props: {
-  path: string
   sessionId?: string
+  path: string
   line?: number
   onClose: () => void
   onOpenFile?: (path: string, line?: number) => void
@@ -20,6 +38,8 @@ export function FilePreviewDrawer(props: {
   const [imgError, setImgError] = createSignal(false)
   const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   let bodyRef: HTMLDivElement | undefined
+  let panel!: HTMLDivElement
+  const view = createFileFullscreen(() => panel)
   let loadGen = 0
 
   const kind = () => fileKind(props.path)
@@ -88,12 +108,35 @@ export function FilePreviewDrawer(props: {
     onCleanup(() => { loadGen++; window.removeEventListener('keydown', onKey) })
   })
 
+  const [saving, setSaving] = createSignal(false)
+  const [readyToTap, setReadyToTap] = createSignal(false)
+  let cachedFile: { path: string; file: File } | null = null
+  const ios = isIosTouchDevice()
+  async function handleDownload() {
+    if (saving()) return
+    const fname = props.path.split('/').filter(Boolean).at(-1) || 'file'
+    try {
+      let file = cachedFile?.path === props.path ? cachedFile.file : null
+      if (!file) {
+        setSaving(true)
+        file = await fetchLocalFile(props.path, fname)
+        cachedFile = { path: props.path, file }
+        setSaving(false)
+      }
+      const outcome = await deliverFile(file)
+      setReadyToTap(outcome === 'needs-tap')
+    } catch (e) {
+      setSaving(false)
+      console.warn('[preview] download failed', e)
+    }
+  }
+
   const numberedLines = () => content().split('\n')
 
   return (
     <div class="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) props.onClose() }}>
-      <div class="modal" style={{ width: 'min(920px, 100%)', height: '86vh', padding: '0', gap: '0' }}>
-        <div class="topbar" style={{ 'border-radius': '12px 12px 0 0', 'flex-wrap': 'wrap', gap: '6px' }}>
+      <div class="modal file-preview" ref={panel} classList={view.classes()}>
+        <div class="topbar viewer-bar" style={{ 'flex-wrap': 'wrap', gap: '6px' }}>
           <strong style={{ flex: '1', 'font-size': '13px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'min-width': '120px' }}>
             {props.path}{props.line ? `:${props.line}` : ''}
           </strong>
@@ -105,13 +148,16 @@ export function FilePreviewDrawer(props: {
             <button class={`pill ${wrap() ? 'active' : ''}`} onClick={() => setWrap(v => !v)}>Wrap</button>
           </Show>
           <Show when={kind() === 'html'}>
-            <a class="btn btn-primary" href={pageUrl(props.path)} target="_blank" rel="noopener">Live ↗</a>
+            <a class="btn btn-primary" href={pageUrl(props.path)} target="_blank" rel="noopener">Live<Icon name="open" size={15}/></a>
           </Show>
-          <a class="btn" href={fileUrl(props.path, undefined, true)} download="">Download</a>
-          <button class="btn btn-ghost" aria-label="Close file preview" onClick={props.onClose}>✕</button>
+          <Show when={kind() === 'video' || kind() === 'pdf'}><FullscreenButton view={view}/></Show>
+          <button type="button" class="btn" disabled={saving()} onClick={() => void handleDownload()}>
+            {saving() ? 'Preparing…' : readyToTap() ? 'Tap to save' : ios ? 'Save / Share' : 'Download'}
+          </button>
+          <button class="btn btn-ghost" aria-label="Close file preview" onClick={props.onClose}><Icon name="close" size={18}/></button>
         </div>
 
-        <div ref={bodyRef} class="scroll-body" style={{ padding: kind() === 'pdf' || (kind() === 'html' && mode() === 'preview') ? '0' : '16px' }}>
+        <div ref={bodyRef} class="scroll-body" style={{ padding: view.active() || kind() === 'pdf' || (kind() === 'html' && mode() === 'preview') ? '0' : '16px' }}>
           <Show when={kind() === 'image'}>
             <Show
               when={!imgError()}
@@ -126,13 +172,13 @@ export function FilePreviewDrawer(props: {
             </Show>
           </Show>
           <Show when={kind() === 'video'}>
-            <ReviewVideo sessionId={props.sessionId} path={props.path} />
+            <ReviewVideo path={props.path} sessionId={props.sessionId}/>
           </Show>
           <Show when={kind() === 'audio'}>
             <audio src={fileUrl(props.path)} controls style={{ width: '100%' }} />
           </Show>
           <Show when={kind() === 'pdf'}>
-            <iframe src={fileUrl(props.path)} style={{ width: '100%', height: '100%', border: 'none' }} />
+            <iframe title="PDF preview" src={fileUrl(props.path)} style={{ width: '100%', height: '100%', border: 'none' }} />
           </Show>
           <Show when={kind() === 'html' && mode() === 'preview'}>
             <iframe src={fileUrl(props.path)} sandbox="" style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }} />
@@ -174,7 +220,7 @@ export function FilePreviewDrawer(props: {
           <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
             <div class="md-table-modal-bar">
               <span>Table</span>
-              <button class="btn btn-ghost" aria-label="Close expanded table" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setExpandedTable(null)}>×</button>
+              <button class="btn btn-ghost" aria-label="Close expanded table" onClick={() => setExpandedTable(null)}><Icon name="close" size={19}/></button>
             </div>
             <div class="md-table-modal-body" innerHTML={html()} />
           </div>

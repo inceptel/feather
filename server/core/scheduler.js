@@ -329,6 +329,15 @@ export function createScheduler({
       const rule = doc.rules[run.ruleId]
       const timeout = rule?.timeoutMs || 30 * 60_000
       const elapsed = t - Date.parse(run.startedAt)
+      // A completion written during a service outage takes precedence
+      // over a wrap-up nudge or a timeout on the first tick back.
+      if (run.kind === 'chat' && run.sessionId) {
+        const st = checkChatStatus(run)
+        if (st === 'done' || st === 'failed') {
+          finishRun(run.runId, st, st === 'failed' ? 'Chat ended without a recorded completion. Check it before retrying.' : '')
+          continue
+        }
+      }
       if (elapsed >= timeout) {
         if (run.command?.pid && pidAlive(run.command.pid)) { try { process.kill(-run.command.pid, 'SIGTERM') } catch {} }
         finishRun(run.runId, 'timeout', 'timed out')
@@ -347,9 +356,6 @@ export function createScheduler({
         } else if (!pidAlive(run.command.pid)) {
           finishRun(run.runId, 'failed', readCommandTail(run.command.logFile) || 'exited without code')
         }
-      } else if (run.kind === 'chat' && run.sessionId) {
-        const st = checkChatStatus(run)
-        if (st === 'done' || st === 'failed') finishRun(run.runId, st)
       }
     }
     if (t - bootAt < bootGraceMs) return
@@ -370,12 +376,16 @@ export function createScheduler({
     }
   }
 
-  function onSessionTurnEnd(sessionId, detail = '') {
+  function onSessionTurnEnd(sessionId, detail = '', event = {}) {
     if (!sessionId) return
     const active = state.read().active || []
     for (const run of active) {
       if (run.kind === 'chat' && run.sessionId === sessionId) {
-        finishRun(run.runId, 'done', String(detail || '').slice(0, 300))
+        const started = Date.parse(run.startedAt)
+        if (Date.parse(event.timestamp) < started) continue
+        if (Number.isFinite(event.startedAtSeconds) && event.startedAtSeconds < Math.floor(started/1000)) continue
+        if (event.aborted) finishRun(run.runId, 'failed', 'The Codex turn was interrupted. Check saved work before retrying.')
+        else finishRun(run.runId, 'done', String(detail || '').slice(0, 300))
       }
     }
   }

@@ -26,7 +26,7 @@ export function TerminalOverlays(props: {
         <div class="terminal-select" role="dialog" aria-label="Select and copy terminal text">
           <div class="terminal-select-bar">
             <span class="terminal-select-hint">
-              {props.copied || (props.selectedText ? `${props.selectedText.length} chars selected` : 'Press and hold text to select')}
+              {props.copied || (props.selectedText ? `${props.selectedText.length} chars selected` : 'Hold text to select it. Done shows the live screen.')}
             </span>
             <button
               type="button"

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { setup } from './chatFixture.mjs'
+import { setup } from './mobileFixture.mjs'
 
 const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="teal"/></svg>'
 const settled = page => page.evaluate(() => new Promise(resolve =>
@@ -19,7 +19,7 @@ async function closeTo(actual, expected) {
 for (const [engine, desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
   const device = engine + (desktop ? ' desktop' : ' phone')
   test(device + ' · let me read even just above the latest reply, and follow again when I return', async t => {
-    const {page, open, b, button} = await setup(t, engine, desktop)
+    const {page, open, b, button} = await setup(t, engine, desktop, 'block')
     for (let i=0; i<30; i++) b.say('Earlier note ' + i + '. This reply stretches across several lines on a phone.')
     await open(b.id)
     const pane = page.locator('.msg-wrap > .scroll-body')
@@ -59,7 +59,7 @@ for (const [engine, desktop] of [['webkit',false],['chromium',false],['chromium'
 
   for (const partial of [false,true]) test(device + ' · hold the same line across a late image ' +
       (partial ? 'partly in view' : 'above the screen') + ', a stream update and a fresh snapshot', async t => {
-    const {page, open, root, b} = await setup(t, engine, desktop)
+    const {page, open, root, b} = await setup(t, engine, desktop, 'block')
     let release
     const gate = new Promise(resolve => { release = resolve })
     t.after(release)
@@ -110,7 +110,8 @@ for (const [engine, desktop] of [['webkit',false],['chromium',false],['chromium'
 
 for (const engine of ['webkit','chromium']) {
   test(engine + ' · more tool calls leave an open step and the selected activity picture in place', async t => {
-    const {page, open, root, b} = await setup(t, engine)
+    const {page, open, root, b} = await setup(t, engine, false, 'block')
+    const file = path.join(root,'.codex','sessions','rollout-'+b.externalId+'.jsonl')
     function inspect(name) {
       const image = path.join(root, name+'.svg')
       fs.writeFileSync(image,picture)
@@ -118,7 +119,9 @@ for (const engine of ['webkit','chromium']) {
         { type:'function_call', call_id:name, name:'view_image', arguments:JSON.stringify({path:image}) },
         { type:'function_call_output', call_id:name, output:'Inspected' },
       ]
-      rows.forEach(b.append)
+      fs.appendFileSync(file, rows.map(payload => JSON.stringify({
+        type:'response_item', timestamp:new Date().toISOString(), payload,
+      }) + '\n').join(''))
     }
     inspect('first')
     inspect('second')
@@ -135,6 +138,29 @@ for (const engine of ['webkit','chromium']) {
     assert.ok(await step.evaluate(el => el.open))
     assert.ok(await stage.evaluate(el => el.isConnected && el.src.includes('second.svg')))
     assert.equal(await activity.locator('.img-gal-counter').textContent(),'2 / 3')
+  })
+
+  test(engine + ' · another match does not pull the reader back to a search hit', async t => {
+    const {page, open, b, touch} = await setup(t, engine, false, 'block')
+    for (let i=0; i<40; i++) b.say('Entry ' + i + (i===20 ? ' with the search term' : ' in the history'))
+    await open(b.id)
+    const pane = page.locator('.msg-wrap > .scroll-body')
+    await pane.getByText('Entry 39 in').waitFor()
+    await touch('Chat actions')
+    await touch('Find in chat')
+    await page.getByLabel('Find in this chat').fill('search term')
+    const hit = pane.locator('.match-focus')
+    await hit.waitFor()
+    await pane.evaluate(el => el.scrollTop += 148)
+    await settled(page)
+    const before = await top(pane)
+    b.say('New entry with the search term')
+    await pane.getByText('New entry with the search term').waitFor()
+    await settled(page)
+    await closeTo(top(pane),before)
+    assert.match(await hit.innerText(), /Entry 20/)
+    await touch('Next match')
+    await pane.locator('.match-focus').filter({ hasText:'New entry' }).waitFor()
   })
 }
 

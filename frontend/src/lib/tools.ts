@@ -13,8 +13,8 @@ const ALIASES: Record<string, string> = Object.assign(Object.create(null), {
 })
 
 export const TOOL_ICONS: Record<string, string> = Object.assign(Object.create(null), {
-  Read: '📄', Write: '✏️', Edit: '✂️', Patch: '✂️', Bash: '⚡', Grep: '🔍',
-  Glob: '🗂️', WebFetch: '🌐', WebSearch: '🔎', Web: '🌐', Agent: '🤖', Steps: '☰', Input: '↵', Image: '🖼️', IPython: '🐍', Eval: 'λ',
+  Read: 'file', Write: 'pencil', Edit: 'diff', Patch: 'diff', Bash: 'terminal', Grep: 'grep',
+  Glob: 'files', WebFetch: 'web', WebSearch: 'search', Web: 'web', Agent: 'agent', Steps: 'steps', Input: 'enter', Image: 'image', IPython: 'code', Eval: 'code',
 })
 
 function str(v: unknown): string { return typeof v === 'string' ? v : '' }

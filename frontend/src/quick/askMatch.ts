@@ -1,7 +1,7 @@
 import type { SessionItem } from '../api'
 import { prose } from '../lib/prose.ts'
 import { prepareDirectory, near } from './match.ts'
-import { readPhrase, wordsOf } from './phrase.ts'
+import { messageFor, readPhrase, wordsOf } from './phrase.ts'
 
 // A question can name its subject anywhere. Keep what the person actually
 // wrote separate from the words used to find it.
@@ -50,16 +50,19 @@ function intent(raw:string) {
   const address=explicit || course ? p.address : original.replace(goTo,'')
   const literal=address.trim().toLowerCase().replace(/[.?!]+$/,'')
   const words=keys(address).slice(0,100)
-  const message=(bare:boolean) => {
+  if (course && p.body && !explicit) words.push(...keys(p.body))
+  const message=(chat:Index['chats'][number],bare:boolean) => {
     if (nav) return ''
     if (explicit) return p.body || ''
+    if (course && (p.body || /^(?:data\s*)?\d{3,6}[ .,]*(?:(?:more|new|check|student|my|some)\s+)*(?:e-?mails?|messages?)\b/i.test(p.address)))
+      return messageFor(p,chat.keys)
     return bare ? '' : original
   }
   return {original,nav,literal,words,message,explicit,course,body:p.body}
 }
 
 // Use at most a few topic words for a debounced lookup in Feather's own
-// index. Keep likely sensitive text and explicit addresses out of query URLs.
+// index. No search for incomplete addresses, paths, URLs or pasted secrets.
 function topics(raw:string, words:string[]) {
   if (!prose(raw,1200) || /:|\bkey\b/iu.test(raw)) return []
   // Hyphens keep a short quoted name together in the server's full-text
@@ -100,11 +103,11 @@ export function askMatches(raw:string,index:Index):AskResult {
     const strong=whole || named || (hits.length>=2 && specificity.length>0) || oneName
     const compound=hits.some(k=>k.length>=6 && joined.has(k))
     const score=(whole?100:0) + (adjacent?12:0) + (compound?7:0) + hits.length*2 + specificity.length*4 +
-      (unique?2:0) + (folderMatch?1:0) + (similar?1:0)
+      (unique?2:0) + (number && hits.some(k=>k==='message' || k==='grade')?4:0) + (folderMatch?1:0) + (similar?1:0)
     const bare=whole || (words.length>0 && (words.every(k=>chat.names.has(k)) ||
       chat.words.join('').includes(words.join(''))) &&
       !/[?]|\b(?:can|could|please|send|where|when|who|why|how|what|do|check|show|tell|find|make|fix|help|ask|give|get)\b/i.test(req.original))
-    ranked.push({chat, score, strong, whole, named, choice:{session:chat.s,message:req.message(bare)}})
+    ranked.push({chat, score, strong, whole, named, choice:{session:chat.s,message:req.message(chat,bare)}})
   }
   // Activity orders equally good suggestions, never resolves a tie for delivery.
   ranked.sort((a,b)=>b.score-a.score || a.chat.rank-b.chat.rank)
