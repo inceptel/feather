@@ -2,6 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setup} from './mobileFixture.mjs'
 
+test('opening a chat loads only the saved web font, including Roboto Slab', async t => {
+  const { page, open, a } = await setup(t, 'chromium', true, 'block')
+  const fonts = []
+  page.on('request', request => {
+    if (request.resourceType() === 'font') fonts.push(new URL(request.url()).pathname)
+  })
+  await page.addInitScript(() => localStorage.setItem('feather.font.1', 'Roboto Slab'))
+  await open(a.id)
+  await page.locator('.composer-input').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  assert.equal(fonts.length, 1)
+  assert.match(fonts[0], /roboto-slab-latin-wght-normal-.+\.woff2$/)
+  assert.equal(await page.evaluate(() => document.fonts.check('16px "Roboto Slab"')), true)
+})
+
 test('a saved font that is no longer installed quietly uses the default', async t => {
   const { page, open, a, button } = await setup(t, 'webkit', false, 'block')
   await page.addInitScript(() => localStorage.setItem('feather.font.1', 'Absent Demo Font'))
@@ -13,7 +28,7 @@ test('a saved font that is no longer installed quietly uses the default', async 
   assert.match(await current.textContent(), /New York/)
   assert.equal(await page.locator('.font-note').count(), 0)
   assert.equal(await page.evaluate(() => localStorage.getItem('feather.font.1')), 'Absent Demo Font')
-  for (const name of ['Inter', 'Lora', 'JetBrains Mono', 'Atkinson Hyperlegible Next']) {
+  for (const name of ['Inter', 'Lora', 'JetBrains Mono', 'Atkinson Hyperlegible Next', 'Newsreader', 'Roboto Slab']) {
     assert.equal(await page.getByRole('radio', { name, exact:true }).count(), 1)
   }
 })
