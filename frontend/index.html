@@ -13,27 +13,20 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./mobile/feather-192.png" />
     <title>Feather</title>
     <script>
-      // Proven iOS Safari / PWA keyboard fix: pin #root to the visual viewport so no black gap appears
+      // In an installed iOS app even innerHeight can exclude the status bar.
+      // Let CSS size the page unless a text field has a keyboard in front of it.
       function syncViewport() {
         var vv = window.visualViewport;
-        if (vv && vv.scale > 1.01) return;
-        var layoutH = window.innerHeight;
-        var visualH = vv ? vv.height : layoutH;
-        var inset = layoutH - visualH;
-        var ae = document.activeElement;
-        var editing = !!ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable);
-        var floatingBar = editing && inset > 0 && inset < 150;
-        var stale = !editing && inset > 0;
-        var h = (floatingBar || stale) ? layoutH : visualH;
-        var root = document.getElementById('root');
-        if (root) {
-          var nextH = h + 'px';
-          var nextTop = ((floatingBar || stale) ? 0 : (vv ? vv.offsetTop : 0)) + 'px';
-          if (root.style.height !== nextH) root.style.height = nextH;
-          if (root.style.top !== nextTop) root.style.top = nextTop;
-          document.documentElement.style.setProperty('--visual-height', nextH);
-          document.documentElement.style.setProperty('--visual-top', nextTop);
+        var page = document.documentElement;
+        var field = document.activeElement;
+        var editing = field && (field.tagName === 'TEXTAREA' || field.tagName === 'INPUT' || field.isContentEditable);
+        var keyboard = !!(editing && vv && vv.scale <= 1.01 && page.clientHeight - vv.height > 150);
+        page.classList.toggle('keyboard', keyboard);
+        if (keyboard) {
+          page.style.setProperty('--visual-height', vv.height + 'px');
+          page.style.setProperty('--visual-top', vv.offsetTop + 'px');
         }
+        if (vv && vv.scale > 1.01) return;
         if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
       }
       function resyncSoon() {

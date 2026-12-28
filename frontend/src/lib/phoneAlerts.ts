@@ -1,3 +1,4 @@
+import { installedApp } from './navigation'
 import { appUrl } from './path'
 import { post, req } from './request'
 
@@ -16,7 +17,7 @@ function appleMobile() {
 
 export function unavailable() {
   if (!window.isSecureContext) return 'Open Feather over HTTPS to use phone alerts.'
-  if (appleMobile() && !matchMedia('(display-mode: standalone)').matches && !(navigator as Navigator & { standalone?: boolean }).standalone) {
+  if (appleMobile() && !installedApp()) {
     return 'In Safari, tap Share, then Add to Home Screen. Open Feather from its Home Screen icon and return to Phone alerts.'
   }
   if (!navigator.serviceWorker || !window.PushManager || !window.Notification || !Notification.requestPermission) {

@@ -1,7 +1,7 @@
 import { createSignal, Show, onCleanup, onMount } from 'solid-js'
 import { Archive, ArrowUpRight, Bug, CalendarClock, ChartNoAxesColumn, ChevronRight, Download, FolderOpen,
   LibraryBig, Monitor, Share } from 'lucide-solid'
-import { desktopUrl } from '../lib/navigation'
+import { desktopUrl, installedApp } from '../lib/navigation'
 import { SettingsRows } from '../components/SettingsDialog'
 import { PhoneAlerts } from '../components/PhoneAlerts'
 import { FontPicker } from '../components/FontPicker'
@@ -10,8 +10,7 @@ import { Sheet } from './controls'
 type InstallPrompt = Event & { prompt: () => Promise<unknown>; userChoice: Promise<{ outcome: string }> }
 export function installState() {
   const [event, setEvent] = createSignal<InstallPrompt>()
-  const standalone = matchMedia('(display-mode: standalone)')
-  const [installed, setInstalled] = createSignal(standalone.matches || !!(navigator as Navigator & { standalone?: boolean }).standalone)
+  const [installed, setInstalled] = createSignal(installedApp())
   const [err,setErr] = createSignal('')
   const prompt = (e: Event) => { e.preventDefault(); setEvent(e as InstallPrompt) }
   const done = () => { setEvent(undefined); setInstalled(true) }

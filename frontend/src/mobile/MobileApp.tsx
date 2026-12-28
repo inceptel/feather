@@ -88,17 +88,10 @@ export default function MobileApp() {
     if (search || creating()) history.replaceState(null,'','#chats')
     const connected = () => setOffline(false)
     const disconnected = () => setOffline(true)
-    const viewport = window.visualViewport
-    function resize() {
-      const shown = !!viewport && viewport.scale <= 1.01 && window.innerHeight - viewport.height > 150
-      document.documentElement.classList.toggle('keyboard', shown)
-    }
-    viewport?.addEventListener('resize',resize)
     window.addEventListener('online',connected)
     window.addEventListener('offline',disconnected)
     onCleanup(() => {
       clearTimeout(timer)
-      viewport?.removeEventListener('resize',resize)
       window.removeEventListener('online',connected)
       window.removeEventListener('offline',disconnected)
     })

@@ -61,6 +61,11 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
 
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'standalone',{value:true})
+      Object.defineProperty(window,'innerHeight',{value:785})
+      Object.defineProperties(window.visualViewport,{height:{value:785}, offsetTop:{value:59}})
+    })
     const button = name => page.getByRole('button',{name,exact:true})
     for (const hash of ['', '#inbox', '#'+sid]) {
       await page.goto(base+'/'+hash, { waitUntil: 'domcontentloaded' })
@@ -90,6 +95,8 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
       return img ? { complete: img.complete, w: img.naturalWidth, h: img.naturalHeight } : null
     })
     assert.ok(imgDims && imgDims.w > 0 && imgDims.h > 0, `expected real captured screenshot image, got ${JSON.stringify(imgDims)}`)
+
+    assert.equal(imgDims.h,844,'capture must include the full root even when innerHeight is short')
 
     const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
     const picture = {name:'shot.png', mimeType:'image/png', buffer:Buffer.from(pngB64,'base64')}
@@ -122,6 +129,10 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
       page.locator('.bug-modal button', { hasText: 'File Bug' }).click(),
     ])
     assert.equal(bugResp.status(), 200, bugResp.ok() ? undefined : (await bugResp.json()).error)
+    assert.deepEqual(bugResp.request().postDataJSON().context.layout,{
+      installed:true,innerHeight:785,visualHeight:785,offsetTop:59,offsetLeft:0,
+      rootHeight:844,bodyHeight:844,screenHeight:844,safeArea:[0,0,0,0],
+    })
     const filed = await bugResp.json()
     assert.equal(filed.ok, true)
     assert.ok(filed.session?.id && filed.session.id !== sid, 'must create a new separate bug chat')

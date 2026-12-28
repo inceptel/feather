@@ -17,7 +17,7 @@ test('Pinned chats precede one activity list. Opening keeps an unnamed chat visi
   await page.route(/\/api\/sessions\?/,route=>route.fulfill({ json:{ sessions:
     new URL(route.request().url()).searchParams.get('q') ? [] : rows } }))
   await page.route('**/api/chat-pins',route=>route.fulfill({ json:{ [b.id]:{ pinned:true } } }))
-  const tabs=Array.from({ length:53 },(_,i)=>({id:randomUUID(),kind:'file',target:'/maps/'+i,title:'Trail '+i}))
+  const tabs=Array.from({ length:53 },(_,i)=>({id:randomUUID(),kind:'file',target:'/maps/'+i,title:'Trailhead '+i}))
   await page.addInitScript(ws=>{
     localStorage.setItem('feather.mobile.workspace.1',JSON.stringify(ws))
   },{groups:[{id:a.id,tabs}],recent:[rows[0].id,rows[1].id,b.id,a.id,rows[4].id],seen:{[a.id]:1}})
@@ -32,7 +32,7 @@ test('Pinned chats precede one activity list. Opening keeps an unnamed chat visi
   assert.equal(await detail.locator('small').textContent(),'CodexWorkshop')
   assert.equal(await detail.locator('.tab-child').count(),0)
   assert.deepEqual(await page.locator('.library-rows h2').allTextContents(),['Pinned','Today'])
-  await page.getByLabel('Search chats and messages').fill('Trail 51')
+  await page.getByLabel('Search chats and messages').fill('Trailhead 51')
   assert.deepEqual(await titles.allTextContents(),['Last opened'])
   await page.getByLabel('Search chats and messages').fill('worker')
   await page.getByText('Map worker',{exact:true}).waitFor()
@@ -75,6 +75,7 @@ for (const engine of ['webkit','chromium']) {
       assert.deepEqual(await sheet.locator('.tab-child strong').allTextContents(),['Map 52','Map 51','Map 50'])
       await touch('All 53 open files')
       await button('Close all').waitFor()
+      await sheet.evaluate(el=>Promise.all(el.parentElement.getAnimations().map(a=>a.finished)))
       assert.deepEqual(await sheet.locator('.tab-child strong').allTextContents(),tabs.map(t=>t.title).reverse())
       await sheet.locator('.tab-child').last().scrollIntoViewIfNeeded()
       await sheet.evaluate(el=>el.scrollTop=el.scrollHeight)
