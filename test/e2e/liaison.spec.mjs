@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setup} from './mobileFixture.mjs'
+import {openChatSettings} from './conversationFixture.mjs'
 import {helperPreferenceText,preference,readNote} from '../../frontend/src/replies/format.ts'
 
 const message='Please look for the file and verify the edit.'
@@ -35,18 +36,17 @@ async function arrange(t,engine,desktop=false) {
 }
 
 for(const [engine,desktop] of [['webkit',false],['chromium',true]]){
-  test(engine+' keeps a per-chat helper setting across reloads, separate from the visible question',async t=>{
+  test(engine+' keeps a browser-wide helper setting across reloads, separate from the visible question',async t=>{
     const {open,page,button,a,prefs,sent}=await arrange(t,engine,desktop)
     await open(a.id)
     const input=page.locator('.composer-input')
     const bubble=page.locator('.msg-assistant').last()
     await bubble.waitFor()
-    await button('Chat actions').click()
-    await button('Chat helpers').click()
-    const jobs=page.getByRole('checkbox',{name:/Longer jobs/})
+    const close = await openChatSettings(page,desktop)
+    const jobs=page.getByRole('switch',{name:/Longer jobs/})
     assert.equal(await jobs.isChecked(),false)
     await jobs.check()
-    await button('Done').click()
+    await close()
     await bubble.locator('.msg-reply').click()
     await input.fill(message)
     assert.equal(sent.length,0)
@@ -71,16 +71,71 @@ for(const [engine,desktop] of [['webkit',false],['chromium',true]]){
     assert.deepEqual(prefs,[])
   })
 }
-for(const what of ['autopilot','default','automation','resuming']){
+test('Old choices carry over within a mount and turning a switch off wins on reload',async t=>{
+  const {open,a,b,page}=await arrange(t,'webkit')
+  await page.addInitScript(id=>{
+    for(const feature of ['sidecars','typing']) localStorage.setItem('feather.helpers.1..'+feature+'.'+id,'on')
+  },b.id)
+  await page.route('**/api/health',r=>r.fulfill({json:{capabilities:{typing:true}}}))
+  await open(a.id)
+  await openChatSettings(page)
+  const switches = page.getByRole('switch')
+  assert.equal(await switches.count(),2)
+  for(const s of await switches.all()) {
+    assert.equal(await s.isChecked(),true)
+    await s.uncheck()
+  }
+  await page.reload({waitUntil:'domcontentloaded'})
+  await switches.last().waitFor()
+  assert.equal(await switches.count(),2)
+  for(const s of await switches.all()) assert.equal(await s.isChecked(),false)
+})
+
+test('Unrelated mounts stay separate and unavailable settings do not enable delegation',async t=>{
+  const {open,a,b,page,sent}=await arrange(t,'chromium')
+  await page.addInitScript(id=>{
+    localStorage.setItem('feather.helpers.1./other.sidecars.'+id,'on')
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function(k,v) {
+      if(k.includes('helpers.2.') && v==='on') throw new DOMException('Storage full','QuotaExceededError')
+      return save.call(this,k,v)
+    }
+  },b.id)
+  await open(a.id)
+  const close=await openChatSettings(page)
+  const jobs=page.getByRole('switch',{name:/Longer jobs/})
+  assert.equal(await jobs.isChecked(),false)
+  await jobs.click()
+  await page.getByText('Couldn’t save changes in this browser.').waitFor()
+  assert.equal(await jobs.isDisabled(),true)
+  assert.equal(await jobs.isChecked(),false)
+  await close()
+  const input=page.locator('.composer-input')
+  await input.fill(message)
+  await input.press('Enter')
+  await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
+  assert.equal(sent[0].text,message)
+})
+
+for(const what of ['autopilot','default','automation','worker','resuming']){
   test(what+' receives just the question',async t=>{
     const {open,a,page,rows,prefs,sent}=await arrange(t,'chromium')
+    if(['autopilot','automation','worker'].includes(what)) {
+      await page.addInitScript(()=>{
+        for(const feature of ['sidecars','typing']) localStorage.setItem('feather.helpers.2..'+feature,'on')
+      })
+      await page.route('**/api/health',r=>r.fulfill({json:{capabilities:{typing:true}}}))
+    }
+    if(what==='worker')rows[0].isSidecarPeer=true
     if(what==='automation')rows[0].automated=true
     if(what==='autopilot')rows[0].autopilot={enabled:true}
     if(what==='resuming')rows[0].isActive=rows[0].hasTmux=false
     await open(a.id)
     await page.getByText('I can check the clip for you.',{exact:true}).first().waitFor()
     const input=page.locator('.composer-input')
-    await input.fill(message)
+    await input.focus()
+    await page.keyboard.insertText(message+' ')
+    await page.waitForTimeout(600)
     await input.press('Enter')
     await page.waitForFunction(()=>!document.querySelector('.composer-input').value)
     assert.equal(sent.length,1)

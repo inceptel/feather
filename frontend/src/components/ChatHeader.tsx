@@ -1,7 +1,6 @@
 import { ModelLabel } from './ModelLabel'
 import { agentName } from '../mobile/library'
-import { Show, createSignal, createEffect } from 'solid-js'
-import { ChatHelpers } from '../replies/ChatHelpers'
+import { Show } from 'solid-js'
 import type { ChatModel, PinMeta, SessionItem } from '../api'
 import type { RouteView } from './Sidebar'
 import { ChatOverflow } from './ChatOverflow'
@@ -48,8 +47,6 @@ export function ChatHeader(props: {
   onResume: () => Promise<void>
   onArchive: () => Promise<void>
 }) {
-  const [helpersFor, openHelpers] = createSignal<string>()
-  createEffect(() => { if (helpersFor() !== props.currentChatId) openHelpers(undefined) })
   return (
     <header class={`topbar ${props.route.kind === 'inbox' ? 'topbar-daylight' : ''}`}>
       <button
@@ -94,7 +91,6 @@ export function ChatHeader(props: {
             </Show>
           </button>
           <ChatOverflow open={props.menuOpen} chatId={props.currentChatId} pinned={!!props.pins[props.currentChatId || '']?.pinned} promptsOnly={props.promptsOnly}
-            onHelpers={props.currentSession ? () => openHelpers(props.currentSession?.id) : undefined}
             onKeepWorking={props.currentSession?.autopilot?.enabled ? undefined : props.onToggleAutopilot}
             onToggle={props.onToggleOverflow} onClose={props.onCloseOverflow} onTogglePromptsOnly={props.onTogglePromptsOnly} onTogglePin={props.onTogglePin}
             onRename={props.onRename} onInterrupt={props.onInterrupt} onResume={props.onResume} onArchive={props.onArchive}/>
@@ -110,9 +106,6 @@ export function ChatHeader(props: {
           {props.capturingBug ? <Icon name="loading" size={19} class="spin"/> : <Icon name="camera" size={19}/>}
         </button>
       </div>
-      <Show when={helpersFor() && helpersFor() === props.currentSession?.id}>
-        <ChatHelpers session={props.currentSession} close={() => openHelpers(undefined)}/>
-      </Show>
     </header>
   )
 }

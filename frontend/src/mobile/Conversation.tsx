@@ -16,7 +16,6 @@ import { Files } from './Files'
 import { Find, type SearchTarget } from './Find'
 import { agentName, titleFor } from './library'
 import { linkClick } from './links'
-import { ChatHelpers } from '../replies/ChatHelpers'
 import { ChatMenu } from './Menus'
 import { Reader } from './Reader'
 import type { Desk, Directory } from './state'
@@ -61,7 +60,6 @@ export function Conversation(props: {
 }) {
   const { desk, directory: dir, id } = props
   const replies = createReplies(() => id)
-  const [helpers, setHelpers] = createSignal(false)
   const [menu, setMenu] = createSignal(false)
   const [promptsOnly, setPromptsOnly] = createSignal(false)
   const [finding, setFinding] = createSignal<SearchTarget | undefined>(props.search)
@@ -163,7 +161,7 @@ export function Conversation(props: {
         <Show when={finding()}>{target =>
           <Find target={target()} chat={chat} active={page() === 'chat'} root={() => thread} close={() => setFinding(undefined)} />
         }</Show>
-        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu() && !helpers()}>
+        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu()}>
           <MessageView sessionId={id} agent={session()?.agent} inAppFiles
             onAnswer={session() && !session()?.archived ? send : undefined} cwd={session()?.cwd}
             messages={chat.messages()} hasMore={chat.hasMore()} loadingMore={chat.loadingMore()}
@@ -194,9 +192,8 @@ export function Conversation(props: {
         </Switch>
       </ErrorBoundary>
     </div>
-    <Show when={helpers()}><ChatHelpers session={session()} close={() => setHelpers(false)}/></Show>
     <Show when={menu()}>
-      <ChatMenu working={chat.working()} capture={props.capture} helpers={() => setHelpers(true)} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
+      <ChatMenu working={chat.working()} capture={props.capture} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
         find={() => { desk.chat(id); setPromptsOnly(false); setFinding({ text: '' }) }}
         promptsOnly={promptsOnly()} prompts={() => { desk.chat(id); setFinding(undefined); setPromptsOnly(v => !v) }} notify={props.notify}/>
     </Show>

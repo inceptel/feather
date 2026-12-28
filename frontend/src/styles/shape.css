@@ -12,7 +12,7 @@
   .new-btn, .nav-icon::before, .font-sample, .imsg-av, .imsg-send, .imsg-snooze-ic, .zero-art > span, .empty-mark, .phone .round.fill, .phone-dock .quick-dock > span, .phone .composer-row .btn-primary, .phone .menu-line > svg:first-child {
     clip-path: shape(from 0% 50%, curve to 50% 0% with 0% 4.5% / 4.5% 0%, curve to 100% 50% with 95.5% 0% / 100% 4.5%, curve to 50% 100% with 100% 95.5% / 95.5% 100%, curve to 0% 50% with 4.5% 100% / 0% 95.5%, close);
   }
-  .imsg-sug-do, .imsg-sweep-btn, .imsg-btn:is(.pri, .arch), .imsg-hotmic-btn.walkie, .btn-primary, .quick-bar, .phone-dock > .glide, .phone .filters.glides > .glide, .count {
+  .imsg-sug-do, .imsg-sweep-btn, .imsg-btn:is(.pri, .arch), .imsg-hotmic-btn.walkie, .btn-primary, .quick-bar, .phone-dock > .glide, .count {
     --r: 15px; --k: 1.35px;
     border-radius: 0;
     clip-path: shape(from 0% var(--r), curve to var(--r) 0% with 0% var(--k) / var(--k) 0%, hline to calc(100% - var(--r)), curve to 100% var(--r) with calc(100% - var(--k)) 0% / 100% var(--k), vline to calc(100% - var(--r)),

@@ -142,7 +142,6 @@ export function createDirectory(desk: Desk) {
   const byId = createMemo(() => new Map(sessions().map(s => [s.id, s])))
   const get = (id?: string) => id ? byId().get(id) : undefined
   const pinned = (id: string) => !!pins()[id]?.pinned
-  const live = createMemo(() => sessions().filter(s => !s.archived && (s.hasTmux || s.isActive)))
   let active: AbortController | undefined
   let inboxVersion = 0, pinsVersion = 0
   let scheduled: ReturnType<typeof setTimeout> | undefined
@@ -248,7 +247,7 @@ export function createDirectory(desk: Desk) {
       pinsVersion++
     })
   })
-  return { sessions, icons, modelFor, pinned, get, live, inbox, inboxTick, unread, setUnread, error, inboxError, pinsError, pending, clock,
+  return { sessions, icons, modelFor, pinned, get, inbox, inboxTick, unread, setUnread, error, inboxError, pinsError, pending, clock,
     refresh, refreshInbox, schedule, updatePins, include, reload }
 }
 export type Directory = ReturnType<typeof createDirectory>

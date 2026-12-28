@@ -5,11 +5,11 @@ import { ComposerHistory } from './ComposerHistory'
 import { readyForMessage } from '../live/frames'
 import { acceptFrames, AttachmentStrip, clearPreviews, type PendingAttachment } from './AttachmentStrip'
 import { typing, type TypingScope } from '../writing/typing'
-import { TypingToggle, TypingNotice } from '../writing/Controls'
+import { TypingNotice } from '../writing/Controls'
 import { ComposeActions } from './ComposeActions'
 import { History } from 'lucide-solid'
 import { Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from 'solid-js'
-import { type SessionItem, transcribeAudio } from '../api'
+import { transcribeAudio } from '../api'
 import { resizeImage } from '../lib/attachments'
 import {
   deleteMediaRecord, listMediaRecords, patchMediaRecord, putMediaRecord,
@@ -32,7 +32,7 @@ export interface ComposerApi {
 }
 
 interface Props {
-  context?: TypingScope & {session?:SessionItem|null}
+  context?: TypingScope
   sessionId: string
   phone?: boolean
   visible?: boolean
@@ -385,7 +385,6 @@ export function Composer(props: Props) {
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
           />
-          <TypingToggle edit={edit}/>
           <ComposeActions phone={props.phone} long={long()} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
             voice={voice} time={fmtTimer(voice.recSec())} sending={sending()}
             disabled={!!props.disabled || sending() || (!voice.recording() && !text().trim() && !files().length)}

@@ -1,23 +1,7 @@
 import { Show } from 'solid-js'
-import { SpellCheck, Undo2 } from 'lucide-solid'
+import { Undo2 } from 'lucide-solid'
 import type { Typing } from './typing'
 import './typing.css'
-
-export function TypingToggle(props:{edit:Typing}) {
-  const {edit}=props
-  const label=()=>!edit.enabled() ? 'Turn on AI autocorrect' : 'Turn off AI autocorrect'
-  return <Show when={edit.available() || edit.enabled()}>
-    <span class="typing-toggle">
-      <button type="button" classList={{checking:edit.working(),paused:edit.paused() && edit.enabled()}}
-        title={label()+' · uses Codex and recent text in this chat'} aria-label={label()} aria-pressed={edit.enabled()}
-        onMouseDown={e=>e.preventDefault()} onClick={edit.toggle}>
-        <Show when={edit.working()} fallback={<><SpellCheck size={18}/><span>AI</span></>}>
-          <span role="status">Checking…</span>
-        </Show>
-      </button>
-    </span>
-  </Show>
-}
 
 export function TypingNotice(props:{edit:Typing}) {
   const {edit}=props

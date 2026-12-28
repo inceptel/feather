@@ -82,6 +82,8 @@ html:has(.phone), body:has(.phone) { background: #101619; }
 .phone dialog { --inset:clamp(14px,4.8vw,22px); }
 .phone .sheet { position:fixed; inset:auto 0 0; width:min(100%, 560px); padding:0; border:0; margin:0 auto;
   max-width:none; max-height:min(86dvh,100%); background:transparent; color:var(--text); border-radius:calc(26px * var(--sq)) calc(26px * var(--sq)) 0 0; }
+.phone .chat-menu { max-height:min(94dvh, calc(100dvh - env(safe-area-inset-top,0px) - 8px)); overflow:hidden; }
+.phone .chat-menu .sheet-inner { max-height:inherit; overscroll-behavior:contain; }
 .phone .sheet::backdrop { background:#020607ab; backdrop-filter:blur(4px); }
 .sheet-inner { background:var(--bg-surface); padding:9px var(--inset) calc(18px + var(--bottom)); overflow:auto; }
 .sheet-grab { touch-action:none; flex:none; cursor:grab; }

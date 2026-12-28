@@ -8,7 +8,7 @@ import {
 } from '../lib/keyboardBump'
 import { Icon } from './Icon'
 
-export function KeyboardBumpControl() {
+export function KeyboardBumpControl(props: { phone?: boolean }) {
   const [snap, setSnap] = createSignal(keyboardBumpController.getSnapshot())
   const [expanded, setExpanded] = createSignal(false)
   const unsub = keyboardBumpController.subscribe(setSnap)
@@ -27,16 +27,16 @@ export function KeyboardBumpControl() {
     <div class="kb-bump" data-testid="keyboard-bump-control">
       <button
         type="button"
-        class={`overflow-item kb-bump-toggle ${snap().enabled ? 'kb-bump-on' : ''}`}
+        class={`${props.phone ? 'menu-line' : 'overflow-item'} kb-bump-toggle ${snap().enabled ? 'kb-bump-on' : ''}`}
         aria-expanded={snap().enabled && expanded()}
         data-testid="keyboard-bump-toggle"
         onClick={handleHeaderClick}
       >
         <Icon name="keyboard" size={17}/>
         <span class="kb-bump-label">Bump keyboard</span>
-        <span class="kb-bump-state">
+        <small class="kb-bump-state">
           {snap().enabled ? <>+{snap().effectivePx}px<Icon name={expanded() ? 'minus' : 'chevron-down'} size={14}/></> : 'Off'}
-        </span>
+        </small>
       </button>
 
       <Show when={snap().enabled && expanded()}>

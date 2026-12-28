@@ -58,9 +58,10 @@ export default function MobileApp() {
     target = undefined
     search = false
     if (view === 'chats' && home() === 'chats') {
+      directory.reload()
       library.setArchive(false)
       library.setQuery('')
-      library.setFilter('Recent')
+      library.setIncludeHelpers(false)
       library.scroll = 0
       document.querySelector('.library-rows')?.scrollTo(0,0)
     }
@@ -132,7 +133,7 @@ export default function MobileApp() {
             <More capture={capture} install={install} usage={() => select('usage')} archive={() => {
               library.setQuery(''); library.setArchive(true); library.scroll = 0
               select('chats')
-            }} refresh={() => { directory.reload(); notify('Refreshing chats…') }}/>
+            }}/>
           </Show>
           <Dock label="Feather">
             <DockItem label="Chats" active={home() === 'chats'} press={() => select('chats')}><MessagesSquare/></DockItem>

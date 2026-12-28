@@ -2,7 +2,6 @@ import { agyName } from '../lib/agentLabel.ts'
 import type { ChatMessage, SessionItem } from '../api'
 
 export const INITIAL_PAGE_SIZE = 45
-export type Filter = 'Recent' | 'Live' | 'Pinned' | 'All'
 export const agentName = (id: string) => ({ codex: 'Codex', claude: 'Claude', omp: 'OMP', agy: agyName() }[id] || id || 'Chat')
 
 export function shortTime(iso: string | number, now = Date.now()) {

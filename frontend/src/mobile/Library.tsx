@@ -1,19 +1,14 @@
 import { ModelLabel } from '../components/ModelLabel'
 import { ChatLink } from '../components/ChatLink'
 import { createEffect, createMemo, createSignal, For, Show, onCleanup, onMount } from 'solid-js'
-import { Dynamic } from 'solid-js/web'
-import { Clock, FolderOpen, Layers, MessagesSquare, Radio, PanelsTopLeft, Pin, Search, SearchX, SquarePen, X } from 'lucide-solid'
+import { FolderOpen, MessagesSquare, PanelsTopLeft, Pin, Search, SearchX, SquarePen, X } from 'lucide-solid'
 import { draftKey } from '../lib/typeAhead'
 import { fetchSessions, type SessionItem } from '../api'
 import { FeatherMark } from '../components/FeatherMark'
-import { Count } from '../components/Icon'
-import { glide } from '../lib/glide'
 import { ChatGlyph } from './ChatGlyph'
 import { Empty, Round, Warning } from './controls'
-import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor, type Filter } from './library'
+import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor } from './library'
 import type { Desk, Directory } from './state'
-
-const FILTER_ICONS = { Recent: Clock, Live: Radio, Pinned: Pin, All: Layers }
 
 function hasDraft(id: string) {
   try { return !!localStorage.getItem(draftKey(id)) }
@@ -22,10 +17,10 @@ function hasDraft(id: string) {
 
 export function createLibrary() {
   const [query, setQuery] = createSignal('')
-  const [filter, setFilter] = createSignal<Filter>('Recent')
+  const [includeHelpers, setIncludeHelpers] = createSignal(false)
   const [archive, setArchive] = createSignal(false)
   const [limit, setLimit] = createSignal(INITIAL_PAGE_SIZE)
-  return { query, setQuery, filter, setFilter, archive, setArchive, limit, setLimit, scroll: 0 }
+  return { query, setQuery, includeHelpers, setIncludeHelpers, archive, setArchive, limit, setLimit, scroll: 0 }
 }
 
 export function Library(props: {
@@ -44,10 +39,13 @@ export function Library(props: {
   const archive = () => m.archive()
   const groups = createMemo(() => new Map(desk.ws().groups.map(g => [g.id,g])))
   const all = createMemo(() => dir.sessions().filter(s => !!s.archived === archive()))
-  const pinned = createMemo(() => all().filter(s => dir.pinned(s.id)))
-  const recent = createMemo(() => desk.ws().recent.map(id => dir.get(id)).filter((s): s is SessionItem => !!s && !s.archived))
-  const resume = createMemo(() => !archive() && !q() && m.filter() === 'Recent' ? recent().slice(0, 2) : [])
-  const showError = () => dir.error() || (m.filter() === 'Pinned' ? dir.pinsError() : '')
+  const home = () => !archive() && !q()
+  const ordinary = (s:SessionItem) => !s.automated && !s.isSidecarPeer
+  const pinned = createMemo(() => home() ? all().filter(s => dir.pinned(s.id) && (ordinary(s) || m.includeHelpers())) : [])
+  const recent = createMemo(() => new Set(desk.ws().recent))
+  const resume = createMemo(() => home() ? [...recent()].map(id => dir.get(id)).filter((s): s is SessionItem =>
+    !!s && !s.archived && !dir.pinned(s.id) && ordinary(s)).slice(0, 2) : [])
+  const showError = () => dir.error() || dir.pinsError()
   let scroller!: HTMLDivElement, search!: HTMLInputElement
   function reset() { m.setLimit(INITIAL_PAGE_SIZE); scroller.scrollTop = m.scroll = 0 }
   function change(text: string) { m.setQuery(text); reset() }
@@ -93,18 +91,14 @@ export function Library(props: {
   })
   const list = createMemo(() => {
     if (q()) return matches()
-    if (archive() || m.filter() === 'All') return all()
-    if (m.filter() === 'Live') return dir.live()
-    if (m.filter() === 'Pinned') return pinned()
-    const skip = new Set(resume().map(s => s.id))
-    const keep = new Set(recent().map(s => s.id))
-    return all().filter(s => !skip.has(s.id) && (relevant(s) || keep.has(s.id) || dir.pinned(s.id)))
+    if (archive()) return all()
+    const skip = new Set([...pinned(), ...resume()].map(s => s.id))
+    return all().filter(s => !skip.has(s.id) && (m.includeHelpers() || relevant(s) || ordinary(s) && recent().has(s.id)))
   })
+  const hasHelpers = () => home() && all().length > list().length + pinned().length + resume().length
   function title() {
     if (q()) return searching() ? 'Searching messages…' : matches().length + (matches().length === 1 ? ' result' : ' results')
-    if (archive()) return 'Archived chats'
-    if (m.filter() === 'Live') return 'Open terminals'
-    return m.filter() === 'Pinned' ? 'Pinned chats' : ''
+    return archive() ? 'Archived chats' : ''
   }
   function row(s: SessionItem) {
     const name = titleFor(s)
@@ -159,21 +153,15 @@ export function Library(props: {
           onInput={e => change(e.currentTarget.value)} />
         <Show when={m.query()}><Round label="Clear search" press={() => { change(''); search.focus() }}><X size={18} /></Round></Show>
       </label>
-      <Show when={!archive() && !q()}>
-        <nav class="filters" aria-label="Filter chats" ref={el => glide(() => el, 'button[aria-pressed=true]')}>
-          <For each={['Recent','Live','Pinned','All'] as Filter[]}>{f =>
-            <button aria-pressed={m.filter() === f} onClick={() => { m.setFilter(f); reset() }}>
-              <Dynamic component={FILTER_ICONS[f]} size={16}/>{f}<Show when={f === 'Live' && dir.live().length}><Count n={dir.live().length}/></Show>
-              <Show when={f === 'All' && all().length}><Count n={all().length} max={999}/></Show>
-            </button>
-          }</For>
-        </nav>
-      </Show>
       <Show when={archive()}><button class="text-btn" onClick={() => { m.setArchive(false); reset() }}>Back to current chats</button></Show>
     </header>
     <div class="scroll library-rows" ref={scroller} onScroll={() => { m.scroll = scroller.scrollTop }}>
       <Show when={showError()}><Warning text={showError()} retry={dir.reload} login={!!dir.error()} /></Show>
       <Show when={searchError()}><p class="caption">Message search unavailable. Showing local matches.</p></Show>
+      <Show when={pinned().length}>
+        <h2 class="section-label">Pinned</h2>
+        <For each={pinned()}>{row}</For>
+      </Show>
       <Show when={resume().length}>
         <h2 class="section-label">Continue</h2>
         <div class="recent-card"><For each={resume()}>{s => row(s)}</For></div>
@@ -190,11 +178,16 @@ export function Library(props: {
       <Show when={list().length > m.limit()}>
         <button class="load-more" onClick={() => m.setLimit(l => l + 75)}>Show more chats</button>
       </Show>
-      <Show when={!list().length && !resume().length && !searching() && !showError()}>
+      <Show when={!list().length && !resume().length && !pinned().length && !searching() && !showError()}>
         <Empty icon={q() ? <SearchX/> : <MessagesSquare/>}
-          title={dir.pending() ? 'Loading chats…' : q() ? 'No matching chats' : m.filter() === 'Pinned' && !archive() ? 'No pins yet' : 'No chats here'}>
-          {dir.pending() ? '' : q() ? 'Try another name, phrase or project.' : m.filter() === 'Pinned' && !archive() ? 'Open a chat and choose Pin chat from its menu.' : ''}
+          title={dir.pending() ? 'Loading chats…' : q() ? 'No matching chats' : 'No chats here'}>
+          {q() ? 'Try another name, phrase or project.' : ''}
         </Empty>
+      </Show>
+      <Show when={hasHelpers() || home() && m.includeHelpers()}>
+        <button class="load-more" aria-expanded={m.includeHelpers()} onClick={() => { m.setIncludeHelpers(!m.includeHelpers()); reset() }}>
+          {m.includeHelpers() ? 'Hide' : 'Show'} automated and helper chats
+        </button>
       </Show>
     </div>
   </>

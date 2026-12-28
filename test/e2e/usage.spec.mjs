@@ -46,7 +46,7 @@ test('phone · Usage opens from More with the top model’s remaining allowance,
   await page.route('**/api/usage/claude',r=>r.fulfill({json:claude}))
   await page.route('**/api/usage?*',r=>r.fulfill({json:history}))
   await open('more')
-  await page.getByRole('button',{name:'Usage and limits'}).tap()
+  await page.getByRole('button',{name:'Usage',exact:true}).tap()
   const limit=page.locator('[aria-label="Claude allowance"]')
   await limit.getByText('68% left',{exact:true}).waitFor()
   assert.match(await limit.innerText(),/Fable · weekly[\s\S]*Resets .* ET[\s\S]*stops at a limit/i)

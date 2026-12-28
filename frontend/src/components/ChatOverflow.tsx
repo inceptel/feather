@@ -2,14 +2,12 @@ import { Show } from 'solid-js'
 import { apiUrl } from '../lib/path'
 import { createPresence } from '../lib/presence'
 import { Icon } from './Icon'
-import { KeyboardBumpControl } from './KeyboardBumpControl'
 
 export function ChatOverflow(props: {
   open: boolean
   chatId: string | null
   pinned: boolean
   promptsOnly?: boolean
-  onHelpers?: () => void
   onKeepWorking?: () => Promise<void>
   onToggle: () => void
   onClose: () => void
@@ -30,9 +28,6 @@ export function ChatOverflow(props: {
         <Show when={props.onKeepWorking}>
           <button type="button" class="overflow-item compact-auto" onClick={run(() => props.onKeepWorking?.())}><Icon name="repeat"/>Keep working</button>
         </Show>
-        <Show when={props.onHelpers}>
-          <button type="button" class="overflow-item" onClick={run(() => props.onHelpers?.())}><Icon name="settings"/>Chat helpers</button>
-        </Show>
         <a class="overflow-item" href={'#' + props.chatId} target="_blank" rel="noopener" onClick={props.onClose}><Icon name="open"/>Open in new tab</a>
         <button class="overflow-item" onClick={run(props.onTogglePin)}><Icon name={props.pinned ? 'unpin' : 'pin'}/>{props.pinned ? 'Unpin chat' : 'Pin chat'}</button>
         <button type="button" class={`overflow-item overflow-toggle ${props.promptsOnly ? 'is-on' : ''}`} data-testid="toggle-prompts-only" onClick={run(props.onTogglePromptsOnly)}>
@@ -42,7 +37,6 @@ export function ChatOverflow(props: {
         <button class="overflow-item" onClick={run(() => window.open(apiUrl(`/api/sessions/${props.chatId}/export`), '_blank'))}><Icon name="download"/>Export Markdown</button>
         <button class="overflow-item" onClick={run(props.onInterrupt)}><Icon name="stop"/>Interrupt (Ctrl+C)</button>
         <button class="overflow-item" onClick={run(props.onResume)}><Icon name="refresh"/>Resume tmux</button>
-        <KeyboardBumpControl/>
         <div class="overflow-sep"/>
         <button class="overflow-item danger" onClick={run(props.onArchive)}><Icon name="archive"/>Archive chat</button>
       </div>

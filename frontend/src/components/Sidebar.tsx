@@ -9,6 +9,8 @@ import { Count, Icon } from './Icon'
 import { NewChatButton } from './NewChatButton'
 import { SidebarChatRow } from './SidebarChatRow'
 import { Bell } from 'lucide-solid'
+import { ChatHelpers } from '../replies/ChatHelpers'
+import { KeyboardBumpControl } from './KeyboardBumpControl'
 import { PhoneAlerts } from './PhoneAlerts'
 import { SettingsDialog } from './SettingsDialog'
 import { SidebarNav } from './SidebarNav'
@@ -62,7 +64,7 @@ export function Sidebar(props: {
   onRemoveQuickLink: (index: number) => void
   onFonts: () => void
 }) {
-  const [alerts, setAlerts] = createSignal(false)
+  const [settings, setSettings] = createSignal<'Phone alerts' | 'Settings'>()
   const [subTab, setSubTab] = createSignal<'chats' | 'links'>('chats')
   const [collapsedSections, setCollapsedSections] = createSignal<Set<string>>(readStringSetPref(COLLAPSED_SECTIONS_KEY))
   let tabs!: HTMLDivElement
@@ -217,12 +219,19 @@ export function Sidebar(props: {
           </div>
         </Show>
         <div class="layout-access">
-          <button class="btn alerts-link" onClick={() => setAlerts(true)}><Bell size={16}/>Phone alerts</button>
+          <button class="btn" onClick={() => setSettings('Phone alerts')}><Bell size={16}/>Phone alerts</button>
+          <button class="btn" onClick={() => setSettings('Settings')}><Icon name="settings"/>Settings</button>
           <a class="btn phone-link" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}><Icon name="phone"/>Phone layout</a>
           <button type="button" class="btn" onClick={props.onFonts}><Icon name="font"/>Font</button>
         </div>
       </aside>
-      <Show when={alerts()}><SettingsDialog title="Phone alerts" dismiss={() => setAlerts(false)}><PhoneAlerts/></SettingsDialog></Show>
+      <Show when={settings()}>{title =>
+        <SettingsDialog title={title()} dismiss={() => setSettings(undefined)}>
+          <Show when={title() === 'Phone alerts'} fallback={<><KeyboardBumpControl/><ChatHelpers/></>}>
+            <PhoneAlerts/>
+          </Show>
+        </SettingsDialog>
+      }</Show>
     </>
   )
 }

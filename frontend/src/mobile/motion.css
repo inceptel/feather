@@ -1,10 +1,7 @@
 /* Phone layout: movement, colored icon tiles, and floating sheets on bigger screens. */
 .phone-dock > .glide { background:var(--accent-dim); border-radius:var(--tile); }
-.phone .filters > .glide { background:var(--accent-dim); border-radius:calc(13px * var(--sq)); }
-.phone .filters button { gap:6px; }
-.phone .filters .count { min-width:19px; height:19px; font-size:11px; }
 
-.phone :is(.more,.sheet) .menu-line { min-height:58px; }
+.phone .sheet .menu-line { min-height:58px; }
 .phone :is(.more,.sheet) .menu-line > svg:first-child,.phone .sheet .menu-line > .chat-symbol {
   box-sizing:border-box; width:38px; height:38px; padding:9px; border-radius:var(--tile); background:var(--tint); color:var(--ink); stroke-width:1.9;
 }
@@ -17,7 +14,9 @@
 .phone .menu-line.rose { --ink:#f1aba9; --tint:#3d292d; }
 .phone .sheet .overflow-item { min-height:58px; padding:0; gap:14px; border-radius:0; font:inherit; color:inherit; }
 .phone .sheet .overflow-item > svg { box-sizing:border-box; flex:none; width:38px; height:38px; margin:0 2px; padding:9px; border-radius:var(--tile); background:var(--bg-hover); color:var(--text-secondary); }
-.phone .chat-menu .menu-line { min-height:50px; padding-block:5px; }
+.phone :is(.more,.chat-menu) .menu-line { min-height:50px; padding-block:5px; }
+.phone .chat-helpers .menu-line { padding-block:8px; }
+.phone .chat-helpers .menu-line small { font-size:13px; }
 .phone .menu-line.ai-row { padding:8px 4px; background:none; border-radius:0; gap:16px; }
 .phone .menu-line.ai-row .ai-icon { scale:1.5; margin:0 6px; flex:none; }
 .phone .menu-line.ai-row .ai-icon svg { width:18px; height:18px; color:inherit; }
