@@ -122,14 +122,12 @@
   display: flex; align-items: center; gap: 11px; width: 100%; min-height: 44px; padding: 8px 11px; border: 0; border-radius: calc(10px * var(--sq));
   background: none; color: var(--text); font-size: 14px; text-align: left; cursor: pointer;
 }
+a.overflow-item { text-decoration: none; }
 .overflow-item > svg { flex: none; color: var(--text-muted); }
 .overflow-item:hover { background: var(--bg-hover); }
 .overflow-item:hover > svg { color: inherit; }
 .overflow-item.danger, .overflow-item.danger > svg { color: var(--danger); }
 .overflow-item > .dot { margin: 0 4px; }
-.overflow-label { flex: 1; }
-.overflow-state { color: var(--text-muted); font-size: 12px; }
-.is-on .overflow-state { color: var(--accent); }
 .overflow-sep { height: 1px; margin: 5px 9px; background: var(--border); }
 .kb-bump-state { display: inline-flex; align-items: center; gap: 4px; }
 

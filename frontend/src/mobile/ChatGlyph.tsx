@@ -1,44 +1,13 @@
-import { For, Show, createSignal, type Component } from 'solid-js'
+import { For, Show, createSignal } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import {
-  Check, type LucideProps,
-  Clapperboard, Film, Video, Projector, Popcorn, Drama, Trophy,
-  Award, Medal, Star, Ticket, Crown, Scissors, WandSparkles,
-  Camera, Mic, Music, Headphones, Lightbulb, Feather, BookOpen,
-  PencilLine, Newspaper, ScrollText, FileCheck, NotebookPen, PenTool, Bookmark,
-  Palette, Image, GraduationCap, Presentation, School, FlaskConical, Microscope,
-  Brain, MessagesSquare, Speech, Users, Mail, Send, Phone,
-  Scale, Landmark, Gavel, Briefcase, CalendarDays, Clock, ChartColumn,
-  TrendingUp, Calculator, Wallet, Coins, Receipt, Terminal, CodeXml,
-  Bot, Bug, Cpu, Smartphone, HardDrive, Database, Server,
-  Cloud, Keyboard, Wifi, GitBranch, Wrench, KeyRound, Shield,
-  Search, Folder, Plane, MapPin, Globe, Tent, Mountain,
-  Sailboat, Sun, Moon, Leaf, Flower, Heart, Coffee,
-  Compass, Rocket, Gem, Origami, Anchor, ChessKnight,
-} from 'lucide-solid'
+import { Check } from 'lucide-solid'
+import * as artwork from './artwork'
 import { iconGroups, type ChatIcon } from './chatIcons'
 import type { Directory } from './state'
 import { renameChat } from '../api'
 import { titleFor } from './library'
 import { Sheet } from './controls'
 import './chatIcons.css'
-
-// Keep these imports explicit so the phone never downloads the whole icon library.
-const artwork: Record<ChatIcon,Component<LucideProps>> = {
-  Clapperboard, Film, Video, Projector, Popcorn, Drama, Trophy,
-  Award, Medal, Star, Ticket, Crown, Scissors, WandSparkles,
-  Camera, Mic, Music, Headphones, Lightbulb, Feather, BookOpen,
-  PencilLine, Newspaper, ScrollText, FileCheck, NotebookPen, PenTool, Bookmark,
-  Palette, Image, GraduationCap, Presentation, School, FlaskConical, Microscope,
-  Brain, MessagesSquare, Speech, Users, Mail, Send, Phone,
-  Scale, Landmark, Gavel, Briefcase, CalendarDays, Clock, ChartColumn,
-  TrendingUp, Calculator, Wallet, Coins, Receipt, Terminal, CodeXml,
-  Bot, Bug, Cpu, Smartphone, HardDrive, Database, Server,
-  Cloud, Keyboard, Wifi, GitBranch, Wrench, KeyRound, Shield,
-  Search, Folder, Plane, MapPin, Globe, Tent, Mountain,
-  Sailboat, Sun, Moon, Leaf, Flower, Heart, Coffee,
-  Compass, Rocket, Gem, Origami, Anchor, ChessKnight,
-}
 
 export function agentTint(agent?: string) {
   switch (agent) {

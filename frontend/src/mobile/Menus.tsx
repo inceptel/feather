@@ -1,6 +1,6 @@
 import { createSignal, For, onMount, Show } from 'solid-js'
-import { Archive, Bug, ChevronRight, CircleStop, Copy, FileDown, FolderOpen, LoaderCircle, MessageSquareText, Pin,
-  PinOff, Repeat, Search, SquareTerminal, X } from 'lucide-solid'
+import { ChevronRight, FolderOpen, LoaderCircle, Search, SquareTerminal, X } from 'lucide-solid'
+import { ChatActions } from '../components/ChatOverflow'
 import { createChat, deleteChat, fetchAgents, interruptChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
 import { apiUrl } from '../lib/path'
 import { AgentIcon } from '../components/AgentIcon'
@@ -142,30 +142,17 @@ export function ChatMenu(props: Shared & {
         }</For>
       </Show>
       <button class="menu-line" onClick={() => choose(props.find)}><Search/>Find in chat</button>
-      <Show when={session() && !session()?.archived}>
-        <button class="menu-line" classList={{ rose: auto() }} aria-pressed={auto()}
-          onClick={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}>
-          <Repeat/><span>{auto() ? 'Stop auto' : 'Keep working'}</span><small>{auto() ? 'On' : 'Off'}</small>
-        </button>
-        <Show when={props.working}>
-          <button class="menu-line" onClick={() => void run(() => interruptChat(id), 'Interrupt sent')}><CircleStop/>Interrupt</button>
-        </Show>
-      </Show>
-      <button class="menu-line" onClick={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}>
-        {directory.pinned(id) ? <><PinOff/>Unpin chat</> : <><Pin/>Pin chat</>}
-      </button>
-      <button class="menu-line" onClick={() => setEditing(true)}>
-        <ChatGlyph compact icon={directory.icons.icon(id,titleFor(session()))} agent={session()?.agent}/>Name and icon
-      </button>
-      <button class="menu-line" onClick={() => choose(props.prompts)}><MessageSquareText/>{props.promptsOnly ? 'Show all messages' : 'Prompts only'}</button>
-      <button class="menu-line" onClick={() => void run(link,'Chat link copied')}><Copy/>Copy chat link</button>
-      <a class="menu-line" href={apiUrl('/api/sessions/' + id + '/export')} target="_blank" rel="noopener" onClick={props.dismiss}><FileDown/>Export Markdown</a>
-      <button class="menu-line" onClick={() => choose(props.capture)}><Bug/>Report a bug</button>
-      <Show when={session() && !session()?.archived}>
-        <button class="menu-line rose" onClick={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}>
-          <Archive/>{confirming() ? 'Tap again to archive. The transcript is kept.' : 'Archive chat'}
-        </button>
-      </Show>
+      <ChatActions chatId={id} session={session()} working={props.working} pinned={directory.pinned(id)}
+        promptsOnly={props.promptsOnly} onClose={props.dismiss} onRename={() => setEditing(true)}
+        onKeepWorking={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}
+        onInterrupt={() => void run(() => interruptChat(id), 'Interrupt sent')}
+        onTogglePin={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}
+        onTogglePromptsOnly={() => choose(props.prompts)}
+        onArchive={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}
+        phone={{
+          glyph: <ChatGlyph compact icon={directory.icons.icon(id,titleFor(session()))} agent={session()?.agent}/>,
+          confirming: confirming(), onCopy: () => void run(link,'Chat link copied'), onCapture: () => choose(props.capture),
+        }}/>
     </Sheet>
   </Show>
 }

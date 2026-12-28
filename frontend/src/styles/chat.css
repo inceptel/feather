@@ -160,3 +160,46 @@
 
 /* Drag-drop overlay & overflow menu */
 .drop-overlay { position: absolute; inset: 12px; z-index: 60; border: 2px dashed var(--accent); border-radius: calc(14px * var(--sq)); background: rgba(11, 15, 20, 0.85); color: var(--accent); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+
+/* Prompts-only mode & improved Jump-to-Bottom */
+.prompts-only-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.prompts-only-exit {
+  min-height: var(--touch);
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.msg-view-reply-btn {
+  color: var(--info);
+  font-weight: 600;
+}
+.msg-view-reply-btn:hover {
+  color: var(--text);
+}
+.msg-jump-hl {
+  animation: msg-jump-flash 1.4s ease-out;
+}
+@keyframes msg-jump-flash {
+  0% { box-shadow: 0 0 0 2px var(--accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.jump-bottom-btn {
+  min-height: var(--touch);
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+.jump-bottom-btn.has-unseen {
+  border-color: rgba(74, 186, 106, 0.55);
+  color: var(--accent);
+}

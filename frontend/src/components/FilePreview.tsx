@@ -1,7 +1,8 @@
 import { Icon } from './Icon'
 import { ReviewVideo } from '../live/ReviewVideo'
 import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { enhanceMarkdownDom, highlightSource, renderMarkdown } from '../lib/markdown'
+import { MarkdownPreview } from './MarkdownPreview'
+import { highlightSource } from '../lib/markdown'
 import { deliverFile, fetchLocalFile, isIosTouchDevice } from '../lib/fileTransfer'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
 import { createFileFullscreen, FullscreenButton } from './FileFullscreen'
@@ -36,7 +37,6 @@ export function FilePreviewDrawer(props: {
   const [mode, setMode] = createSignal<'preview' | 'source'>('preview')
   const [wrap, setWrap] = createSignal(true)
   const [imgError, setImgError] = createSignal(false)
-  const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
   let bodyRef: HTMLDivElement | undefined
   let panel!: HTMLDivElement
   const view = createFileFullscreen(() => panel)
@@ -87,9 +87,6 @@ export function FilePreviewDrawer(props: {
     const targetLine = props.line
     if (!c) return
     queueMicrotask(() => {
-      if (bodyRef && m === 'preview' && kind() === 'md') {
-        enhanceMarkdownDom(bodyRef, html => setExpandedTable(html))
-      }
       if (bodyRef && m === 'source' && targetLine && targetLine > 0) {
         const lineEl = bodyRef.querySelector(`[data-line="${targetLine}"]`)
         lineEl?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -99,10 +96,7 @@ export function FilePreviewDrawer(props: {
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (expandedTable()) { e.preventDefault(); setExpandedTable(null) }
-        else { e.preventDefault(); props.onClose() }
-      }
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); props.onClose() }
     }
     window.addEventListener('keydown', onKey)
     onCleanup(() => { loadGen++; window.removeEventListener('keydown', onKey) })
@@ -196,7 +190,7 @@ export function FilePreviewDrawer(props: {
                 <div class="muted">(Empty file)</div>
               </Show>
               <Show when={content().length > 0 && kind() === 'md' && mode() === 'preview'}>
-                <div class="markdown" innerHTML={renderMarkdown(content())} />
+                <MarkdownPreview text={content()}/>
               </Show>
               <Show when={content().length > 0 && (kind() !== 'md' || mode() === 'source')}>
                 <Show when={props.line} fallback={
@@ -216,15 +210,6 @@ export function FilePreviewDrawer(props: {
           </Show>
         </div>
 
-        <Show when={expandedTable()}>{(html) => (
-          <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
-            <div class="md-table-modal-bar">
-              <span>Table</span>
-              <button class="btn btn-ghost" aria-label="Close expanded table" onClick={() => setExpandedTable(null)}><Icon name="close" size={19}/></button>
-            </div>
-            <div class="md-table-modal-body" innerHTML={html()} />
-          </div>
-        )}</Show>
       </div>
     </div>
   )
