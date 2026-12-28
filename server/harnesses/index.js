@@ -29,10 +29,6 @@ function findExecutable(command) {
   return null
 }
 
-export function executableAvailable(command) {
-  return !!findExecutable(command)
-}
-
 export { sanitizeModel, isInternalSidecarText } from './common.js'
 
 export function getAdapter(id) {

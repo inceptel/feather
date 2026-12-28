@@ -58,12 +58,6 @@ export function assertDirectoryOrMissing(dirPath, label) {
   }
 }
 
-export function ensureOwnerOnlyFile(filePath) {
-  try {
-    if (fs.existsSync(filePath)) fs.chmodSync(filePath, 0o600)
-  } catch (e) { console.warn(`[config] chmod 0600 failed on ${filePath}: ${e.message}`) }
-}
-
 export function loadConfig(env = process.env) {
   const home = env.HOME || os.homedir()
   loadEnvFile(path.join(home, '.env'))

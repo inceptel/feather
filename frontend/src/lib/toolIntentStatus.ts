@@ -34,9 +34,3 @@ export function toolIntentTransition(currentState: ToolIntentState | null | unde
     message.content.some(b => b?.type === 'thinking' || b?.type === 'tool_use' || b?.type === 'tool_result')
   return { ...state, working: hasTrace ? true : state.working }
 }
-
-export function deriveToolIntentState(messages: ChatMessage[] | null | undefined): ToolIntentState {
-  let state: ToolIntentState = { status: '', working: false }
-  for (const message of messages || []) state = toolIntentTransition(state, message)
-  return state
-}

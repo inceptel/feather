@@ -167,7 +167,6 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* Cards & Grids */
 .page-wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.card-needs { border-color: rgba(240, 180, 76, 0.55); }
 .grid-auto { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 
 /* Front page iframe */

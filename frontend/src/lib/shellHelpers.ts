@@ -28,12 +28,6 @@ export function hashForRoute(r: RouteView): string {
   return `#${r.kind}`
 }
 
-export function updateFavicon(color: string) {
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link) }
-  link.href = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="${encodeURIComponent(color)}"/></svg>`
-}
-
 export async function checkStaleBuildVersion(buildVer: string) {
   if (!buildVer) return
   try {

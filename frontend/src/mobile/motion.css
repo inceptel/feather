@@ -23,8 +23,6 @@
   .phone .sheet { inset:0; margin:auto; height:fit-content; border-radius:calc(26px * var(--sq)); overflow:hidden; }
   .phone .sheet-handle { visibility:hidden; height:0; }
   .phone .sheet-inner { max-height:86dvh; padding-bottom:20px; }
-  .phone .quick-dialog { align-items:center; padding:20px; }
-  .phone .quick-box { border-radius:calc(26px * var(--sq)); border:1px solid var(--border); }
 }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -33,10 +31,9 @@
   @keyframes from-right { from { translate:44px 0; opacity:0; } }
   @keyframes from-left { from { translate:-34px 0; opacity:0; } }
   .phone .sheet[open] { animation:sheet-in .44s var(--glide); }
-  .phone .sheet[open]::backdrop,.quick-dialog[open]::backdrop { animation:fade-in .3s ease; }
+  .phone .sheet[open]::backdrop { animation:fade-in .3s ease; }
   .phone .sheet.leaving { animation:sheet-out .2s cubic-bezier(.5,0,.9,.5) forwards; }
   .phone .sheet.leaving::backdrop { animation:fade-out .2s ease forwards; }
-  .quick-dialog[open] > * { animation:box-in .44s var(--spring); }
   @media (min-width:720px) and (min-height:600px) {
     .phone .sheet[open] { animation:box-in .42s var(--spring); }
     .phone .sheet.leaving { animation:box-out .2s ease-in forwards; }

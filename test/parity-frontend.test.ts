@@ -1,16 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { agentNotice } from '../frontend/src/lib/agentNotice.ts'
-import { appBasePath, appUrl, localFilePath, localFileUrl } from '../frontend/src/lib/path.ts'
+import { appBasePath, appUrl, localFilePath, fileUrl } from '../frontend/src/lib/path.ts'
 import { linkTarget } from '../frontend/src/lib/linkTarget.ts'
 import { MediaHttpError, isRetryableVoiceMemo, isTransientMediaError, retryMediaOperation } from '../frontend/src/lib/mediaRetry.ts'
-import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
+import { toolIntentTransition } from '../frontend/src/lib/toolIntentStatus.ts'
 import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/lib/tools.ts'
 import {
   deriveTranscriptWorking,
   mergeSnapshotWithPending,
-  nextPendingExpiryMs,
-  pruneStalePending,
   reconcileIncomingMessage,
 } from '../frontend/src/lib/delivery.ts'
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
@@ -33,7 +31,7 @@ test('path & linkTarget handle arbitrary mount prefixes, %20 decoding, sandbox:,
   assert.equal(localFilePath('/uploads/pic.png', '/v3/'), null)
   assert.equal(localFilePath('/assets/app.js', '/v3/'), null)
   assert.equal(localFilePath('/home/user/my%20file.png', '/v3/'), '/home/user/my file.png')
-  assert.equal(localFileUrl('/home/user/my%20file.png', '/v3/'), '/v3/api/file?path=%2Fhome%2Fuser%2Fmy%20file.png')
+  assert.equal(fileUrl('/samples/my file.png'), '/api/file?path=%2Fsamples%2Fmy%20file.png')
 
   assert.equal(linkTarget('javascript:alert(1)').kind, 'invalid')
   assert.equal(linkTarget('javascript%3Aalert(1)').kind, 'invalid')
@@ -67,16 +65,15 @@ test('tools.ts is __proto__-safe and handles view_image, codemode exec, weather,
   assert.equal(toolSummary('web.run', { weather: [{ location: 'NYC' }] }).summary, 'Weather · NYC')
   assert.equal(toolSummary('exec', { code: 'tools.exec_command({"cmd":"ls -la"})' }).name, 'Bash')
 
-  const st1 = deriveToolIntentState([
-    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
-    { uuid: '2', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', intent: 'Running tests', input: {} }] },
-  ])
-  assert.deepEqual(st1, { status: 'Running tests', working: true })
-  const st2 = deriveToolIntentState([
-    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
-    { uuid: '2', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }] },
-  ])
-  assert.deepEqual(st2, { status: '', working: false })
+  const start = toolIntentTransition(null, { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] })
+  const running = toolIntentTransition(start, {
+    uuid: '2', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', intent: 'Running tests', input: {} }],
+  })
+  assert.deepEqual(running, { status: 'Running tests', working: true })
+  const done = toolIntentTransition(running, {
+    uuid: '3', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }],
+  })
+  assert.deepEqual(done, { status: '', working: false })
 })
 
 test('typeAhead keeps keys typed while a new chat starts and flushes them into its draft', () => {
@@ -256,29 +253,21 @@ test('delivery prunes stale unmatched pending bubbles after post-turn or idle gr
     mergeSnapshotWithPending(finishedSnap, [opt], { working: false, nowMs: Date.parse('2026-12-12T15:09:10Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4', 'opt-1'],
   )
-  assert.equal(
-    nextPendingExpiryMs([...finishedSnap, opt], { working: false, nowMs: Date.parse('2026-12-12T15:09:10Z') }),
-    50_000,
-  )
 
   // 70s after Turn 1 finished with agent idle: stale unmatched bubble is pruned
   assert.deepEqual(
     mergeSnapshotWithPending(finishedSnap, [opt], { working: false, nowMs: Date.parse('2026-12-12T15:10:10Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4'],
   )
-  assert.deepEqual(
-    pruneStalePending([...finishedSnap, opt], { working: false, nowMs: Date.parse('2026-12-12T15:10:10Z') }).map(m => m.uuid),
-    ['agy:2', 'agy:4'],
-  )
 
   // Swallowed send on an already-idle chat expires after 120s idle grace
   const idleOpt = mkUser('opt-2', '/status', '2026-12-12T15:20:00Z')
   assert.deepEqual(
-    pruneStalePending([...finishedSnap, idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:21:00Z') }).map(m => m.uuid),
+    mergeSnapshotWithPending(finishedSnap, [idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:21:00Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4', 'opt-2'],
   )
   assert.deepEqual(
-    pruneStalePending([...finishedSnap, idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:22:05Z') }).map(m => m.uuid),
+    mergeSnapshotWithPending(finishedSnap, [idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:22:05Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4'],
   )
 })

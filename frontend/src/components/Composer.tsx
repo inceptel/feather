@@ -17,7 +17,7 @@ import {
 } from '../lib/mediaOutbox'
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
-import { downloadBlob, extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
+import { extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
 import { isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
 import { clearSentDraft, readDraft, warnStorage, writeDraft } from '../lib/drafts'

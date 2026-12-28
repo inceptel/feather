@@ -67,15 +67,6 @@ export function localFilePath(src: string | null | undefined, pathname?: string)
   try { return decodeURIComponent(raw) } catch { return raw }
 }
 
-export function localFileUrl(src: string | null | undefined, pathname?: string): string | null {
-  const p = localFilePath(src, pathname)
-  return p ? appUrl(`/api/file?path=${encodeURIComponent(p)}`, pathname) : null
-}
-
-export function isLocalFileHref(href: string | null, pathname?: string): string | null {
-  return localFilePath(href, pathname)
-}
-
 export function fileKind(target: string): 'md' | 'html' | 'image' | 'pdf' | 'video' | 'audio' | 'text' {
   const ext = (target.split('?')[0].split('#')[0].split('.').pop() || '').toLowerCase()
   if (ext === 'md' || ext === 'markdown') return 'md'

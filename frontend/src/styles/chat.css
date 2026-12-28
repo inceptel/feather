@@ -199,7 +199,3 @@
   padding: 0 14px;
   font-size: 12.5px;
 }
-.jump-bottom-btn.has-unseen {
-  border-color: rgba(74, 186, 106, 0.55);
-  color: var(--accent);
-}

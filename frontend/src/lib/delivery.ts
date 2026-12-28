@@ -203,32 +203,6 @@ function resolveStaleContext(messages: ChatMessage[], opts: ReconcileOptions) {
   }
 }
 
-export function pruneStalePending(messages: ChatMessage[], opts: ReconcileOptions = {}): ChatMessage[] {
-  if (!messages.some(isOptimisticMessage)) return messages
-  const ctx = resolveStaleContext(messages, opts)
-  let changed = false
-  const out = messages.filter(m => {
-    if (!isOptimisticMessage(m)) return true
-    const exp = pendingExpireAtMs(m, ctx)
-    if (exp !== null && ctx.nowMs >= exp) { changed = true; return false }
-    return true
-  })
-  return changed ? out : messages
-}
-
-export function nextPendingExpiryMs(messages: ChatMessage[], opts: ReconcileOptions = {}): number | null {
-  const ctx = resolveStaleContext(messages, opts)
-  let soonest: number | null = null
-  for (const m of messages) {
-    if (!isOptimisticMessage(m)) continue
-    const exp = pendingExpireAtMs(m, ctx)
-    if (exp === null) continue
-    const rem = Math.max(0, exp - ctx.nowMs)
-    if (soonest === null || rem < soonest) soonest = rem
-  }
-  return soonest
-}
-
 // A snapshot must not drop a message the user sent while it was loading (not yet in the transcript),
 // must reconcile coalesced or long-delayed user inputs, and must prune stale pending bubbles.
 export function mergeSnapshotWithPending(
