@@ -31,7 +31,6 @@ export function SidebarNav(props: { route: RouteView; unread: number; go: (view:
     <Fold open={expanded()}>
       <div class="nav-row nav-row-more">
         <For each={MORE}>{tile}</For>
-        <a class="nav-btn" href="/voice/" target="_blank" rel="noopener"><span class="nav-icon"><Icon name="mic" size={20}/></span>Voice</a>
       </div>
     </Fold>
   </nav>

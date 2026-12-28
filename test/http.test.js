@@ -45,7 +45,7 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     const setLinks = await fetch(`${base}/api/quick-links`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ label: 'Feather v3', url: '/v3/' }, { label: 'Voice', url: '/voice/' }]),
+      body: JSON.stringify([{ label: 'Feather v3', url: '/v3/' }, { label: 'Help', url: '/help/' }]),
     })
     assert.equal(setLinks.status, 200)
     const gotLinks = await fetch(`${base}/api/quick-links`).then(r => r.json())

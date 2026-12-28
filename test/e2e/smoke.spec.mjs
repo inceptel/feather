@@ -90,7 +90,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     ...process.env, HOST: '127.0.0.1', PORT: '0', HOME: root,
     FEATHER_STATE_DIR: stateDir, FEATHER_WIKI_DIR: path.join(root, 'wiki'),
     FEATHER_PROJECTS_DIR: projectsDir, FEATHER_REAP_OWNED_ONLY: '1',
-    FEATHER_STANDBY_POOL: '0', FEATHER_VOICE: '0',
+    FEATHER_STANDBY_POOL: '0',
   })
   await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
   const { port } = instance.server.address()

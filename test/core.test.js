@@ -148,10 +148,10 @@ test('HTTP server boots cleanly and serves health, quick-links, wiki, and inbox'
 
     await fetch(`${base}/api/quick-links`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ label: 'Voice', url: '/voice/' }]),
+      body: JSON.stringify([{ label: 'Help', url: '/help/' }]),
     })
     const ql = await fetch(`${base}/api/quick-links`).then(r => r.json())
-    assert.deepEqual(ql, [{ label: 'Voice', url: '/voice/' }])
+    assert.deepEqual(ql, [{ label: 'Help', url: '/help/' }])
 
     const wikiList = await fetch(`${base}/api/wiki`).then(r => r.json())
     assert.equal(wikiList.pages.length, 1)

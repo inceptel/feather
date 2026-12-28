@@ -28,7 +28,6 @@ import { ensureCliLinks } from './core/cli-install.js'
 import { installFileRoutes } from './core/files.js'
 import { installShortcutIntake } from './core/shortcut.js'
 import { installStaticRoutes } from './routes-static.js'
-import { startVoiceProcess } from './core/voice-process.js'
 import { createPrefsService } from './core/prefs.js'
 
 export function createFeatherServer(env = process.env, { webPush } = {}) {
@@ -216,7 +215,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     uptime: process.uptime(),
     capabilities: {
       transcription: !config.readOnly && Boolean(config.deepgramKey || config.openaiKey),
-      typing: typing.enabled, readOnly: config.readOnly, voice: config.voiceEnabled, standbyPool: config.standbyPoolCapacity > 0,
+      typing: typing.enabled, readOnly: config.readOnly, standbyPool: config.standbyPoolCapacity > 0,
     },
     gateways: llm.listGateways(),
   }))
@@ -227,7 +226,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     return { models: await chats.sessionModels(req.query.ids) }
   }))
 
-  // Sessions & Chats (Voice-compatible + clean v3 surface)
+  // Sessions & Chats
   app.get('/api/sessions', wrap(async req => {
     const query = String(req.query.q || '')
     if (query && searchDirty) await runSearchSync()
@@ -329,24 +328,12 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
 
   // Background intervals with per-tick error boundaries + boot recovery
   const timers = []
-  let voiceProc = null
   function startBackgroundLoops() {
     try { chats.recoverActiveWatchers() } catch (e) { console.warn('[boot] watcher recovery failed:', e.message) }
     try { autopilot.recoverOnBoot(id => lastAssistantText(chats.getMessages(id, 10, 0).messages)) } catch (e) { console.warn('[boot] autopilot recovery failed:', e.message) }
     try { chats.initStandbyPool() } catch (e) { console.warn('[boot] standby pool failed:', e.message) }
     sidecarDeliveries.start()
     phoneAlerts.start()
-    if (config.voiceEnabled && !config.readOnly) {
-      try {
-        voiceProc = startVoiceProcess({
-          appDir: config.appDir,
-          pidFile: path.join(config.stateDir, 'voice.pid'),
-          port: config.voicePort,
-          featherUrl: `http://127.0.0.1:${config.port}`,
-          env,
-        })
-      } catch (e) { console.warn('[boot] voice process failed:', e.message) }
-    }
     const tSearchBoot = setTimeout(() => void runSearchSync(), 2000)
     tSearchBoot.unref?.(); timers.push(tSearchBoot)
     const tSearchPeriodic = setInterval(() => { if (searchDirty) void runSearchSync() }, 2 * 60_000)
@@ -374,7 +361,6 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     phoneAlerts.close()
     if (searchDebounce) clearTimeout(searchDebounce)
     for (const t of timers) { clearTimeout(t); clearInterval(t) }
-    try { voiceProc?.stop() } catch {}
     sidecarDeliveries.stop()
     chats.closeStandbyPool()
     chats.flushFactsCache()

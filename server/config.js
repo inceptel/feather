@@ -78,7 +78,6 @@ export function loadConfig(env = process.env) {
   assertDirectoryOrMissing(uploadsDir, 'uploadsDir')
   const appDir = path.resolve(import.meta.dirname, '..')
   const readOnly = /^(1|true|yes|on)$/i.test(String(env.FEATHER_READ_ONLY || ''))
-  const voiceEnabled = /^(1|true|yes|on)$/i.test(String(env.FEATHER_VOICE || ''))
   const standbyPoolCapacity = Math.min(4, Math.max(0, parseInt(env.FEATHER_STANDBY_POOL || '0', 10) || 0))
 
   return {
@@ -95,8 +94,6 @@ export function loadConfig(env = process.env) {
     wikiDir: path.resolve(env.FEATHER_WIKI_DIR || path.join(home, 'wiki')),
     defaultAgent: env.FEATHER_DEFAULT_AGENT || 'claude',
     readOnly,
-    voiceEnabled,
-    voicePort: parseInt(env.FEATHER_VOICE_PORT || '4930', 10),
     standbyPoolCapacity,
     reapOwnedOnly: !/^(0|false|no|off)$/i.test(String(env.FEATHER_REAP_OWNED_ONLY ?? '1')),
     idleMs: Number(env.FEATHER_IDLE_MS) || 60 * 60 * 1000,
