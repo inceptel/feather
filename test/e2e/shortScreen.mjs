@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 // emulate a 100vh document taller than the area where iOS can paint.
 // Leave the body, fixed elements and actual layout viewport to the browser.
 export async function installedScreen(page, height = 874, top = 62, bottom = 34) {
+  await page.waitForLoadState('load') // The rule is in a stylesheet that can still be on its way.
   const restore = await page.evaluateHandle(() => {
     const media = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
       .find(rule => rule instanceof CSSMediaRule && rule.conditionText.includes('standalone') && rule.conditionText.includes('fullscreen'))
