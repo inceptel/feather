@@ -1,6 +1,6 @@
 import { attachSwipe, createScroller, scrollKind } from '../lib/terminalScroll'
 import { TerminalKeys } from './TerminalKeys'
-import { createEffect, createSignal, onCleanup, onMount } from 'solid-js'
+import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { FitAddon, Terminal as GhosttyTerm, init } from 'ghostty-web'
 import { fetchScreenText, fetchShellScreenText, sendKeys } from '../api'
 import { wsUrl } from '../lib/path'
@@ -35,6 +35,8 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   let overlay = 0
   let scroller: ReturnType<typeof createScroller> | null = null
   const [connected, setConnected] = createSignal(false)
+  const [hasOutput, setHasOutput] = createSignal(false)
+  const [statusText, setStatusText] = createSignal('Connecting to terminal…')
   let repeatTimer: ReturnType<typeof setTimeout> | null = null
   let toastTimer: ReturnType<typeof setTimeout> | null = null
   let copiedTimer: ReturnType<typeof setTimeout> | null = null
@@ -90,6 +92,8 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
   async function connect(targetUrl: string) {
     const myGen = ++gen
     disconnect()
+    setHasOutput(false)
+    setStatusText('Connecting to terminal…')
     await ensureInit()
     if (myGen !== gen || !host) return
 
@@ -132,15 +136,16 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
 
     const filterOsc = createOscFilter()
     ws = new WebSocket(wsUrl(targetUrl))
-    ws.onopen = () => { if (myGen === gen) { setConnected(true); sendResize(); if (typing) term?.focus() } }
+    ws.onopen = () => { if (myGen === gen) { setConnected(true); setStatusText(''); sendResize(); if (typing) term?.focus() } }
     ws.onmessage = e => {
       if (myGen !== gen || typeof e.data !== 'string') return
       const cleaned = filterOsc(e.data)
-      if (cleaned) term?.write(cleaned)
+      if (cleaned) { setHasOutput(true); term?.write(cleaned) }
     }
     ws.onclose = (ev) => {
       if (myGen !== gen) return
       setConnected(false)
+      if (!hasOutput()) setStatusText(`Terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}`)
       term?.write(`\r\n\x1b[90m[terminal disconnected${ev.reason ? `: ${ev.reason}` : ''}]\x1b[0m\r\n`)
       if (ev.reason === 'session not active') props.onDisconnected?.()
     }
@@ -387,6 +392,9 @@ export function Terminal(props: { sessionId?: string; mode?: 'session' | 'shell'
           onKeyPress={e => e.stopPropagation()}
           onKeyUp={e => e.stopPropagation()}
         />
+        <Show when={!connected() && !hasOutput() && statusText()}>
+          <div class="terminal-status" role="status">{statusText()}</div>
+        </Show>
         <TerminalOverlays
           toast={toast()}
           selectText={selectText()}

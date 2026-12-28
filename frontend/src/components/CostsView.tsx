@@ -157,6 +157,9 @@ function PeriodTable(props: { periods: any[]; selected: string; select: (key: st
   return (
     <div class="card">
       <strong>Value used, by period</strong>
+      <span class="usage-note">
+        Estimated at each provider’s API list rate, not a subscription bill. Days are Eastern time. Tap a row for details.
+      </span>
       <div class="usage-table" role="table">
         <div role="row" class="usage-row usage-head">
           <span role="columnheader">Period</span>
@@ -171,9 +174,6 @@ function PeriodTable(props: { periods: any[]; selected: string; select: (key: st
           </button>
         )}</For>
       </div>
-      <span class="usage-note">
-        Dollar figures price each request at the provider’s API list rate. Subscription plans are flat-rate, so this is the value used and not a bill. Days are Eastern time. Tap a row for its detail.
-      </span>
     </div>
   )
 }

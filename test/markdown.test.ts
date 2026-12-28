@@ -187,6 +187,9 @@ test('enhanceMarkdownTables wraps tables in .md-table-frame > .md-table-scroll a
       if (sel.includes('table')) return this.children.filter(c => c.tagName === 'TABLE' && !c.dataset.featherTable)
       return []
     }
+    matches(sel: string) {
+      return sel === '.markdown' && this.classList.contains('markdown')
+    }
     cloneNode(): FakeElement {
       const copy = new FakeElement(this.tagName, this.ownerDocument)
       copy.textContent = this.textContent
@@ -259,4 +262,22 @@ test('enhanceMarkdownTables wraps tables in .md-table-frame > .md-table-scroll a
   // Clicking expand passes sanitized table HTML
   expandBtn.dispatch('click')
   assert.equal(expandedHtml, `SAFE:${table.outerHTML}`)
+
+  // Direct .markdown root (as in WikiView) uses table selector without requiring descendant .markdown
+  const mdRoot = new FakeElement('div', fakeDoc)
+  mdRoot.classList.add('markdown')
+  let usedSelector = ''
+  mdRoot.querySelectorAll = (sel: string) => {
+    usedSelector = sel
+    return sel === 'table:not([data-feather-table])' ? mdRoot.children.filter(c => c.tagName === 'TABLE') : []
+  }
+  const directTable = new FakeElement('table', fakeDoc)
+  const directCell = new FakeElement('td', fakeDoc)
+  directCell.textContent = 'Short'
+  directTable.rows = [{ cells: [directCell] }]
+  mdRoot.appendChild(directTable)
+  enhanceMarkdownTables(mdRoot as unknown as HTMLElement)
+  assert.equal(usedSelector, 'table:not([data-feather-table])')
+  assert.equal(directTable.dataset.featherTable, 'true')
+  assert.ok(mdRoot.children[0].classList.contains('md-table-frame'))
 })

@@ -22,7 +22,11 @@ import { createChatSnapshotCache } from '../frontend/src/lib/chatCache.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
   assert.equal(agentNotice('Hello there'), null)
-  assert.match(agentNotice('[feather-sidecar grp 3 codex] "hi"')?.label || '', /Sidecar · codex #3/)
+  const sc = agentNotice('[feather-sidecar grp 3 codex] "line one\\nline two"')
+  assert.match(sc?.label || '', /Sidecar · codex #3/)
+  assert.equal(sc?.body, 'line one\nline two')
+  const scRaw = agentNotice('[feather-sidecar grp 4 claude] plain payload')
+  assert.equal(scRaw?.body, 'plain payload')
   assert.equal(agentNotice('[Feather autopilot · iteration 4]\nContinue')?.label, 'Autopilot · iteration 4')
   assert.equal(agentNotice('<feather-ralph-callback iteration="2">go</feather-ralph-callback>')?.label, 'Ralph · iteration 2')
   assert.equal(agentNotice('This session is being continued from a previous conversation...')?.label, 'Compacted')

@@ -36,6 +36,8 @@ export function InboxView(props: {
   onUnreadChange: (n: number) => void
 }) {
   const [cards, setCards] = createSignal<InboxCard[]>([])
+  const [loaded, setLoaded] = createSignal(false)
+  const [loadError, setLoadError] = createSignal('')
   const [counts, setCounts] = createSignal<InboxCounts>(EMPTY_COUNTS)
   const [filter, setFilter] = createSignal<InboxFilter>('all')
   const [autoTabs, setAutoTabs] = createSignal<InboxAutoTab[]>([])
@@ -124,6 +126,7 @@ export function InboxView(props: {
   }
 
   async function load(refreshTabs = true) {
+    setLoadError('')
     try {
       const res = await fetchInbox(filter() === 'done')
       setCards(res.cards)
@@ -136,6 +139,9 @@ export function InboxView(props: {
       void fetchInboxCopilotStatus().then(setCopilot).catch(() => {})
     } catch (err: any) {
       console.warn('[inbox] load failed:', err?.message || err)
+      setLoadError(err?.message || 'Could not load inbox')
+    } finally {
+      setLoaded(true)
     }
   }
 
@@ -398,10 +404,10 @@ export function InboxView(props: {
             </button>
           </div>
 
-          <div class="imsg-search">
+          <label class="imsg-search">
             <Icon name="search" size={17}/>
-            <input placeholder="Search threads…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
-          </div>
+            <input aria-label="Search threads" placeholder="Search threads…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+          </label>
 
           <Show when={isInboxBucket()}>
             <div class="imsg-filters" role="tablist" aria-label="Auto-organized topic tabs">
@@ -446,21 +452,36 @@ export function InboxView(props: {
         </Show>
 
         <div class="imsg-list" ref={listScrollRef}>
-          <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
-            <InboxSwipeRow
-              now={rowTime()}
-              card={card}
-              index={idx()}
-              selected={selectedCard()?.id === card.id}
-              filter={filter()}
-              onSelect={selectCard}
-              onArchive={c => void toggleArchive(c)}
-              onDismiss={c => void toggleArchive(c, 'Dismissed')}
-              onSnooze={c => setSnoozeTarget(c)}
-              onList={c => setListTarget(c)}
-              onApplySuggestion={c => void applySuggestion(c)}
-            />
-          )}</For>
+          <Show when={loaded()} fallback={
+            <div class="imsg-zero" role="status">
+              <strong>Loading inbox…</strong>
+              <span>Fetching your threads.</span>
+            </div>
+          }>
+            <Show when={!loadError() || cards().length > 0} fallback={
+              <div class="imsg-zero" role="alert">
+                <strong>Couldn’t load inbox</strong>
+                <span>{loadError()}</span>
+                <button type="button" class="imsg-btn pri" onClick={() => void load()}>Retry</button>
+              </div>
+            }>
+              <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
+                <InboxSwipeRow
+                  now={rowTime()}
+                  card={card}
+                  index={idx()}
+                  selected={selectedCard()?.id === card.id}
+                  filter={filter()}
+                  onSelect={selectCard}
+                  onArchive={c => void toggleArchive(c)}
+                  onDismiss={c => void toggleArchive(c, 'Dismissed')}
+                  onSnooze={c => setSnoozeTarget(c)}
+                  onList={c => setListTarget(c)}
+                  onApplySuggestion={c => void applySuggestion(c)}
+                />
+              )}</For>
+            </Show>
+          </Show>
         </div>
 
         <InboxHotMicBar
@@ -478,9 +499,11 @@ export function InboxView(props: {
         <Show when={selectedCard()?.id} keyed fallback={
           <div class="imsg-empty-stage">
             <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}><Icon name="chevron-left" size={24}/></button>
-            <span class="empty-mark"><Icon name="inbox" size={30}/></span>
-            <strong>Nothing selected</strong>
-            <span>Pick a thread, or hold <Icon name="mic" size={15}/>Talk to command your inbox.</span>
+            <Show when={loaded()} fallback={<strong role="status">Loading…</strong>}>
+              <span class="empty-mark"><Icon name="inbox" size={30}/></span>
+              <strong>Nothing selected</strong>
+              <span>Pick a thread, or hold <Icon name="mic" size={15}/>Talk to command your inbox.</span>
+            </Show>
           </div>
         }>{(_id) => {
           const current = () => selectedCard()

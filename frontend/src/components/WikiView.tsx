@@ -201,7 +201,7 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
           </div>
         </Show>
 
-        <div class="card">
+        <div class="card" ref={bodyRef}>
           <Show when={!notFound()} fallback={
             <div style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'space-between', gap: '12px', 'flex-wrap': 'wrap' }}>
               <span style={{ color: 'var(--text-muted)' }}>Wiki page <code>{selected()}</code> was not found.</span>
@@ -212,7 +212,7 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
               <textarea class="composer-textarea" style={{ 'min-height': '60vh', 'font-family': 'var(--mono)', 'font-size': '13px' }}
                 value={draft()} onInput={e => setDraft(e.currentTarget.value)} />
             }>
-              <div ref={bodyRef} class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
+              <div class="markdown" onClick={onLinkClick} innerHTML={renderMarkdown(content())} />
             </Show>
           </Show>
         </div>

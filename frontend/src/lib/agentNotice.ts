@@ -15,8 +15,20 @@ export function agentNotice(text: string): AgentNotice | null {
   const body = (PASTED.exec(trimmed)?.[1] ?? trimmed).trim()
   if (!body) return null
   if (/^\[feather-sidecar [^\]]+\]/.test(body)) {
-    const m = /^\[feather-sidecar \S+ (\d+) ([^\]]+)\]/.exec(body)
-    return { icon: 'sidecar', label: m ? `Sidecar · ${m[2]} #${m[1]}` : 'Sidecar message', body }
+    const m = /^\[feather-sidecar \S+ (\d+) ([^\]]+)\]\s*([\s\S]*)$/.exec(body)
+    let parsedBody = body
+    if (m) {
+      const rawPayload = m[3].trim()
+      if (rawPayload.startsWith('"') && rawPayload.endsWith('"')) {
+        try {
+          const unwrapped = JSON.parse(rawPayload)
+          if (typeof unwrapped === 'string') parsedBody = unwrapped
+        } catch { /* keep raw body */ }
+      } else if (rawPayload) {
+        parsedBody = rawPayload
+      }
+    }
+    return { icon: 'sidecar', label: m ? `Sidecar · ${m[2]} #${m[1]}` : 'Sidecar message', body: parsedBody }
   }
   const auto = /^\[Feather autopilot · iteration (\d+)\]/.exec(body)
   if (auto) return { icon: 'repeat', label: `Autopilot · iteration ${auto[1]}`, body }

@@ -14,13 +14,13 @@ export interface FontChoice {
 }
 
 const KEY = 'feather.font.1'
-export const DEFAULT_FONT = 'New York'
+export const DEFAULT_FONT = 'San Francisco'
 // Apple only lets New York come from the device. Source Serif is the closest open face elsewhere.
 const NEW_YORK = `'New York', '.New York', ui-serif`
 
 export const DEVICE_FONTS: FontChoice[] = [
-  { name: DEFAULT_FONT, kind: 'serif', stack: NEW_YORK },
-  { name: 'San Francisco', kind: 'sans', stack: `-apple-system, 'SF Pro Text', 'SF Pro'` },
+  { name: DEFAULT_FONT, kind: 'sans', stack: `-apple-system, 'SF Pro Text', 'SF Pro'` },
+  { name: 'New York', kind: 'serif', stack: NEW_YORK },
   { name: 'SF Rounded', kind: 'sans', stack: `ui-rounded, 'SF Pro Rounded'` },
   { name: 'SF Mono', kind: 'mono', stack: `ui-monospace, 'SF Mono'` },
   ...(['Georgia', 'Charter', 'Palatino', 'Baskerville', 'Didot', 'Hoefler Text', 'Iowan Old Style', 'Bodoni 72', 'Big Caslon', 'Cochin', 'Times New Roman', 'Cambria', 'Rockwell', 'American Typewriter', 'Superclarendon']
@@ -61,7 +61,7 @@ export const findFont = (name: string): FontChoice =>
   [...DEVICE_FONTS, ...SHIPPED_FONTS].find(f => f.name.toLowerCase() === name.trim().toLowerCase()) || { name: name.trim(), kind: 'custom' }
 
 export function fontStack(font: FontChoice): string {
-  return font.name === DEFAULT_FONT ? `${NEW_YORK}, 'Source Serif 4', Georgia, serif` : `${families(font)}, ${generic(font.kind)}`
+  return font.name === 'New York' ? `${NEW_YORK}, 'Source Serif 4', Georgia, serif` : `${families(font)}, ${generic(font.kind)}`
 }
 
 const [fontName, setFontName] = createSignal(DEFAULT_FONT)
@@ -72,7 +72,7 @@ function apply(name: string) {
   root.style.setProperty('--font-ui', fontStack(font))
   root.style.setProperty('font-size-adjust', font.adjust ? String(font.adjust) : 'none')
   setFontName(font.name)
-  void loadFont(font.name === DEFAULT_FONT && !onDevice(font) ? findFont('Source Serif 4') : font)
+  void loadFont(font.name === 'New York' && !onDevice(font) ? findFont('Source Serif 4') : font)
 }
 
 export function chooseFont(name: string) {

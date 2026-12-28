@@ -75,7 +75,10 @@ export function enhanceMarkdownTables(
   sanitizeTableHtml?: (rawHtml: string) => string,
 ): void {
   const doc = root.ownerDocument || document
-  for (const table of root.querySelectorAll<HTMLTableElement>('.markdown table:not([data-feather-table])')) {
+  const selector = typeof root.matches === 'function' && root.matches('.markdown')
+    ? 'table:not([data-feather-table])'
+    : '.markdown table:not([data-feather-table])'
+  for (const table of root.querySelectorAll<HTMLTableElement>(selector)) {
     table.dataset.featherTable = 'true'
     const rows = Array.from(table.rows)
     const matrix = rows.map(r => Array.from(r.cells).map(cellVisibleText))

@@ -16,7 +16,7 @@ export function Tabs(props: { desk: Desk; directory: Directory }) {
       <header class="view-name"><h1>Tabs</h1><PanelsTopLeft/></header>
     </Show>
     <For each={desk.ws().groups} fallback={
-      <Empty icon={<PanelsTopLeft />} title="No open chats">
+      <Empty icon={<PanelsTopLeft />} title="No chats opened here yet">
         Open a chat to start a group. Files and links you follow stay with it.
         <button class="primary" onClick={() => desk.go({ home: 'chats' })}>See chats</button>
       </Empty>
@@ -34,7 +34,7 @@ export function Tabs(props: { desk: Desk; directory: Directory }) {
           <Round label={'Manage ' + name(g.id)} press={() => setClosing(g)}><Ellipsis size={21}/></Round>
         </div>
         <Show when={!g.tabs.length && g.id === desk.sid()}>
-          <button class="go-files" onClick={() => desk.chat(g.id,'files')}>Open a file or link here <ChevronRight size={17}/></button>
+          <button class="go-files" onClick={() => desk.chat(g.id,'files')}>Browse files and links <ChevronRight size={17}/></button>
         </Show>
         <For each={tabTree(g.tabs)}>{row =>
           <div class="tab-child" style={{ '--nest': Math.min(4, row.level) }} data-level={row.level}>

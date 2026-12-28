@@ -7,7 +7,8 @@ import {
   ageLabel, cardBadgeLabel, cardInitials, formatElapsedDuration, hasArchiveAck,
   tightBubbleText,
 } from '../lib/inboxTriage'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
+import { agentNotice } from '../lib/agentNotice'
 import { apiUrl } from '../lib/path'
 import { toolIntentTransition } from '../lib/toolIntentStatus'
 import { resizeImage } from '../lib/attachments'
@@ -295,13 +296,13 @@ export function InboxThreadPane(props: {
 
           <div class="imsg-chips">
             <Show when={props.card.rawText || (props.card.attachments?.length || 0) > 0}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onFullscreen(props.card)}><Icon name="expand" size={14}/>Fullscreen</button>
+              <button type="button" class="imsg-chip-btn imsg-mobile-only" onClick={() => props.onFullscreen(props.card)}><Icon name="expand" size={14}/>Fullscreen</button>
             </Show>
             <Show when={props.card.sessionId}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat<Icon name="open" size={14}/></button>
+              <button type="button" class="imsg-chip-btn imsg-mobile-only" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat<Icon name="open" size={14}/></button>
             </Show>
             <Show when={!props.card.archived}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={14}/>Lists</button>
+              <button type="button" class="imsg-chip-btn imsg-mobile-only" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={14}/>Lists</button>
             </Show>
             <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>
@@ -317,31 +318,39 @@ export function InboxThreadPane(props: {
         <For each={threadMsgs()}>{(msg) => {
           const txt = extractMessageText(msg)
           const isMe = msg.role === 'user'
+          const notice = isMe ? agentNotice(txt) : null
           const isLong = txt.length > 520
           const isExp = () => expandedIds().has(msg.uuid)
           const shown = () => (isLong && !isExp()) ? `${txt.slice(0, 517).trimEnd()}…` : txt
           return (
-            <div class={`imsg-grp ${isMe ? 'me' : 'them'}`}>
-              <Show when={!isMe} fallback={
-                <div class="imsg-bub me">
-                  <div>{shown()}</div>
-                  <Show when={isLong}>
-                    <button type="button" class="imsg-expand-btn me" onClick={() => toggleExpand(msg.uuid)}>
-                      {isExp() ? 'Show less' : 'Show more'}
-                    </button>
-                  </Show>
-                </div>
-              }>
-                <div class="imsg-bub them imsg-bub-md">
-                  <div innerHTML={renderMarkdown(shown())} />
-                  <Show when={isLong}>
-                    <button type="button" class="imsg-expand-btn" onClick={() => toggleExpand(msg.uuid)}>
-                      {isExp() ? 'Show less' : 'Show more'}
-                    </button>
-                  </Show>
-                </div>
-              </Show>
-            </div>
+            <Show when={!notice} fallback={
+              <details class="imsg-notice">
+                <summary><Icon name={notice!.icon as IconName} size={13}/>{notice!.label}</summary>
+                <div class="imsg-notice-body">{notice!.body}</div>
+              </details>
+            }>
+              <div class={`imsg-grp ${isMe ? 'me' : 'them'}`}>
+                <Show when={!isMe} fallback={
+                  <div class="imsg-bub me">
+                    <div>{shown()}</div>
+                    <Show when={isLong}>
+                      <button type="button" class="imsg-expand-btn me" onClick={() => toggleExpand(msg.uuid)}>
+                        {isExp() ? 'Show less' : 'Show more'}
+                      </button>
+                    </Show>
+                  </div>
+                }>
+                  <div class="imsg-bub them imsg-bub-md">
+                    <div innerHTML={renderMarkdown(shown())} />
+                    <Show when={isLong}>
+                      <button type="button" class="imsg-expand-btn" onClick={() => toggleExpand(msg.uuid)}>
+                        {isExp() ? 'Show less' : 'Show more'}
+                      </button>
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </Show>
           )
         }}</For>
       </div>

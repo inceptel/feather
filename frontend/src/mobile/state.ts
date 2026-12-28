@@ -186,7 +186,10 @@ export function createDirectory(desk: Desk) {
       if (!Array.isArray(res.cards)) throw new Error('Invalid inbox')
       setInbox(res.cards)
       setInboxTick(n => n+1)
-      setUnread(res.actionCount ?? res.unread ?? 0)
+      const totalOpen = res.counts && (res.counts.action !== undefined || res.counts.updates !== undefined)
+        ? (res.counts.action || 0) + (res.counts.updates || 0)
+        : (res.actionCount ?? res.unread ?? 0)
+      setUnread(totalOpen)
       setInboxError('')
     } catch (e) {
       if (version === inboxVersion) {

@@ -35,6 +35,7 @@ export function FilesView(props: {
   const [sortBy, setSortBy] = createSignal<'mtime' | 'name'>((localStorage.getItem(SORT_KEY) as 'mtime' | 'name') || 'mtime')
   const [showHidden, setShowHidden] = createSignal(false)
   const [tab, setTab] = createSignal<'browse' | 'referenced'>('browse')
+  const [loaded, setLoaded] = createSignal(false)
   const [error, setError] = createSignal('')
 
   const referenced = createMemo(() => extractReferencedFiles(props.messages))
@@ -48,6 +49,8 @@ export function FilesView(props: {
       setEntries(res.entries)
     } catch (e: any) {
       setError(e?.message || 'Could not list folder')
+    } finally {
+      setLoaded(true)
     }
   }
 
@@ -107,12 +110,17 @@ export function FilesView(props: {
                 </>
               )}</For>
             </div>
-            <button class={`pill ${showHidden() ? 'active' : ''}`} onClick={() => setShowHidden(v => !v)}>Hidden</button>
-            <button class="btn" onClick={toggleSort}>Sort: {sortBy()}</button>
+            <button class={`pill ${showHidden() ? 'active' : ''}`} onClick={() => setShowHidden(v => !v)}>Show hidden</button>
+            <button class="btn" onClick={toggleSort}>Sort: {sortBy() === 'mtime' ? 'Modified' : 'Name'}</button>
           </Show>
         </div>
 
-        <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
+        <Show when={error()}>
+          <div class="card" style={{ color: 'var(--danger)', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'justify-content': 'space-between', gap: '8px' }}>
+            <span>{error()}</span>
+            <button class="btn" onClick={() => void load(dir() || props.initialDir || undefined)}>Retry</button>
+          </div>
+        </Show>
 
         <Show when={tab() === 'referenced'}>
           <div class="card" style={{ padding: '6px' }}>
@@ -130,18 +138,20 @@ export function FilesView(props: {
 
         <Show when={tab() === 'browse'}>
           <div class="card" style={{ padding: '6px' }}>
-            <For each={sorted()} fallback={<div class="muted empty-line">Empty folder</div>}>{(e) => (
-              <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
-                <button class="chat-row" style={{ flex: '1' }} onClick={() => e.type === 'dir' ? void load(e.path) : openEntry(e.path)}>
-                  <div class="chat-row-top">
-                    <Icon name={e.type === 'dir' ? 'folder' : 'file'} size={17} class={e.type === 'dir' ? 'file-icon is-folder' : 'file-icon'}/>
-                    <span class="chat-row-title">{e.name}</span>
-                    <Show when={e.type === 'file'}><span class="chat-row-time">{e.size < 1024 ? `${e.size}B` : `${Math.round(e.size / 1024)}K`}</span></Show>
-                  </div>
-                </button>
-                <button class="btn btn-ghost btn-icon" title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`} onClick={ev => void handleDelete(ev, e)}><Icon name="trash"/></button>
-              </div>
-            )}</For>
+            <Show when={loaded()} fallback={<div class="muted empty-line" role="status">Loading files…</div>}>
+              <For each={sorted()} fallback={<Show when={!error()}><div class="muted empty-line">Empty folder</div></Show>}>{(e) => (
+                <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
+                  <button class="chat-row" style={{ flex: '1' }} onClick={() => e.type === 'dir' ? void load(e.path) : openEntry(e.path)}>
+                    <div class="chat-row-top">
+                      <Icon name={e.type === 'dir' ? 'folder' : 'file'} size={17} class={e.type === 'dir' ? 'file-icon is-folder' : 'file-icon'}/>
+                      <span class="chat-row-title">{e.name}</span>
+                      <Show when={e.type === 'file'}><span class="chat-row-time">{e.size < 1024 ? `${e.size}B` : `${Math.round(e.size / 1024)}K`}</span></Show>
+                    </div>
+                  </button>
+                  <button class="btn btn-ghost btn-icon" title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`} onClick={ev => void handleDelete(ev, e)}><Icon name="trash"/></button>
+                </div>
+              )}</For>
+            </Show>
           </div>
         </Show>
       </div>
@@ -151,6 +161,7 @@ export function FilesView(props: {
 
 export function DiffTab(props: { sessionId: string }) {
   const [data, setData] = createSignal<{ isGit: boolean; root?: string; files: Array<{ status: string; path: string }>; diff: string } | null>(null)
+  const [loaded, setLoaded] = createSignal(false)
   const [error, setError] = createSignal('')
   let loadGen = 0
   let loadAbort: AbortController | null = null
@@ -160,7 +171,7 @@ export function DiffTab(props: { sessionId: string }) {
     loadAbort?.abort()
     const ac = new AbortController()
     loadAbort = ac
-    if (reset) { setData(null); setError('') }
+    if (reset) { setData(null); setLoaded(false); setError('') }
     try {
       const res = await fetchDiff(sid, { signal: ac.signal })
       if (myGen !== loadGen || ac.signal.aborted) return
@@ -169,6 +180,8 @@ export function DiffTab(props: { sessionId: string }) {
     } catch (e: any) {
       if (myGen !== loadGen || ac.signal.aborted) return
       setError(e?.message || 'Could not load diff')
+    } finally {
+      if (myGen === loadGen && !ac.signal.aborted) setLoaded(true)
     }
   }
   createEffect(() => {
@@ -185,7 +198,8 @@ export function DiffTab(props: { sessionId: string }) {
           <button class="btn" onClick={() => void load()}>Refresh</button>
         </div>
         <Show when={error()}><div class="card" style={{ color: 'var(--danger)' }}>{error()}</div></Show>
-        <Show when={data()?.isGit} fallback={<div class="card" style={{ color: 'var(--text-muted)' }}>This chat's workspace folder is not a Git repository.</div>}>
+        <Show when={loaded()} fallback={<div class="card" style={{ color: 'var(--text-muted)' }} role="status">Loading Git diff…</div>}>
+          <Show when={data()?.isGit} fallback={<Show when={!error()}><div class="card" style={{ color: 'var(--text-muted)' }}>This chat's workspace folder is not a Git repository.</div></Show>}>
           <div class="card">
             <strong class="with-count">Changed files <Count n={data()!.files.length}/></strong>
             <For each={data()!.files} fallback={<div style={{ color: 'var(--text-muted)' }}>Working tree clean.</div>}>{(f) => (
@@ -204,6 +218,7 @@ export function DiffTab(props: { sessionId: string }) {
                 )}</For>
               </div>
             </div>
+          </Show>
           </Show>
         </Show>
       </div>

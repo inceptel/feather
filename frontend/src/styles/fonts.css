@@ -8,7 +8,7 @@ code, pre, kbd, .tool-pre, .diff-box, .code-lines, .terminal-host, .terminal-sel
 .font-find { display: flex; align-items: center; gap: 9px; flex: none; min-height: 46px; padding: 0 14px; border-radius: calc(14px * var(--sq)); background: var(--bg-base); color: var(--text-muted); }
 .font-find:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .font-find input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: 16px var(--sans); appearance: none; }
-.font-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.font-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .font-dialog .font-list { height: 460px; }
 .font-list h3 { margin: 14px 0 5px 12px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .font-list h3:first-child { margin-top: 4px; }

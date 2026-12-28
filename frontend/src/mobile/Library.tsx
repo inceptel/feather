@@ -76,7 +76,7 @@ export function Library(props: {
     }, 270)
     onCleanup(() => { clearTimeout(timer); ac.abort() })
   })
-  const matches = createMemo(() => {
+  const localMatches = createMemo(() => {
     if (!q()) return []
     const words = filterText(q()).split(' ').filter(Boolean)
     const candidates = words.length ? all().filter(s => {
@@ -88,9 +88,14 @@ export function Library(props: {
       const t = filterText(titleFor(s))
       return (t === text ? 7 : t.startsWith(text) ? 5 : t.includes(text) ? 3 : 0) + +dir.pinned(s.id)
     }
-    const ids = new Set(candidates.map(s => s.id))
-    return [...candidates.sort((a,b) => score(b) - score(a)), ...hits().filter(s => !ids.has(s.id))]
+    return candidates.sort((a,b) => score(b) - score(a))
   })
+  const messageHits = createMemo(() => {
+    if (!q()) return []
+    const ids = new Set(localMatches().map(s => s.id))
+    return hits().filter(s => !ids.has(s.id))
+  })
+  const matches = createMemo(() => [...localMatches(), ...messageHits()])
   const list = createMemo(() => {
     if (q()) return matches()
     if (archive() || m.filter() === 'All') return all()
@@ -156,7 +161,7 @@ export function Library(props: {
     <header class="library-head">
       <div class="brand">
         <FeatherMark size={34}/><h1>Feather</h1>
-        <Round label="New chat" style="fill" press={props.start}><SquarePen size={21}/></Round>
+        <button type="button" class="new-pill" aria-label="New chat" onClick={props.start}><SquarePen size={17}/><span>New</span></button>
       </div>
       <label class="find-field"><Search size={20} />
         <input ref={search} type="search" aria-label="Search chats and messages" enterkeyhint="search"
@@ -184,15 +189,29 @@ export function Library(props: {
         <h2 class="section-label">Continue</h2>
         <div class="recent-card"><For each={resume()}>{s => row(s, true)}</For></div>
       </Show>
-      <Show when={title()}><h2 class="section-label" aria-live="polite">{title()}</h2></Show>
-      <For each={list().slice(0,m.limit())}>{(s,i) =>
+      <Show when={q()} fallback={
         <>
-          <Show when={!title() && (i() === 0 || dayGroup(list()[i()-1]?.updatedAt) !== dayGroup(s.updatedAt))}>
-            <h2 class="section-label">{dayGroup(s.updatedAt)}</h2>
-          </Show>
-          {row(s)}
+          <Show when={title()}><h2 class="section-label" aria-live="polite">{title()}</h2></Show>
+          <For each={list().slice(0,m.limit())}>{(s,i) =>
+            <>
+              <Show when={!title() && (i() === 0 || dayGroup(list()[i()-1]?.updatedAt) !== dayGroup(s.updatedAt))}>
+                <h2 class="section-label">{dayGroup(s.updatedAt)}</h2>
+              </Show>
+              {row(s)}
+            </>
+          }</For>
         </>
-      }</For>
+      }>
+        <Show when={searching()}><h2 class="section-label" aria-live="polite">Searching messages…</h2></Show>
+        <Show when={localMatches().length}>
+          <h2 class="section-label" aria-live="polite">Chats · {localMatches().length}</h2>
+          <For each={localMatches().slice(0, m.limit())}>{s => row(s)}</For>
+        </Show>
+        <Show when={messageHits().length && localMatches().length < m.limit()}>
+          <h2 class="section-label" aria-live="polite">Messages · {messageHits().length}</h2>
+          <For each={messageHits().slice(0, Math.max(0, m.limit() - localMatches().length))}>{s => row(s)}</For>
+        </Show>
+      </Show>
       <Show when={list().length > m.limit()}>
         <button class="load-more" onClick={() => m.setLimit(l => l + 75)}>Show more chats</button>
       </Show>

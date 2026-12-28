@@ -70,7 +70,7 @@ export function InboxHotMicBar(props: {
   const [holding, setHolding] = createSignal(false)
   const [cancelArmed, setCancelArmed] = createSignal(false)
   const [speakBack, setSpeakBack] = createSignal(true)
-  const [visionOn, setVisionOn] = createSignal(true)
+  const [visionOn, setVisionOn] = createSignal(false)
   const [lastRes, setLastRes] = createSignal<InboxVoiceResult | null>(null)
 
   let pressAt = 0
@@ -273,21 +273,25 @@ export function InboxHotMicBar(props: {
         <button
           type="button"
           class={`imsg-hotmic-mute ${visionOn() ? 'vision-on' : ''}`}
-          title={visionOn() ? 'Screen vision ON (sees what you are looking at)' : 'Screen vision OFF'}
+          aria-pressed={visionOn()}
+          title={visionOn() ? 'Screen vision ON (captures screen with command)' : 'Screen vision OFF'}
           aria-label="Toggle screen vision"
           onClick={() => setVisionOn(v => !v)}
         >
-          <Icon name={visionOn() ? 'eye' : 'eye-off'} size={18}/>
+          <Icon name={visionOn() ? 'eye' : 'eye-off'} size={16}/>
+          <span class="imsg-toggle-lbl">Vision</span>
         </button>
 
         <button
           type="button"
-          class="imsg-hotmic-mute"
-          title={speakBack() ? 'Walkie tones & voice replies ON' : 'Muted'}
+          class={`imsg-hotmic-mute ${!speakBack() ? 'muted-on' : ''}`}
+          aria-pressed={speakBack()}
+          title={speakBack() ? 'Walkie tones & voice replies ON' : 'Audio muted'}
           aria-label="Toggle audio feedback"
           onClick={() => setSpeakBack(v => !v)}
         >
-          <Icon name={speakBack() ? 'sound' : 'muted'} size={18}/>
+          <Icon name={speakBack() ? 'sound' : 'muted'} size={16}/>
+          <span class="imsg-toggle-lbl">Audio</span>
         </button>
 
         <Show when={text().trim().length > 0}>

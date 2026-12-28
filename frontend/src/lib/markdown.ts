@@ -232,50 +232,53 @@ export function enhanceMarkdownDom(
   opts?: { inlineImages?: boolean; cwd?: string },
 ): void {
   const inlineImages = opts?.inlineImages !== false
-  for (const md of root.querySelectorAll<HTMLElement>('.markdown')) {
+  const mdRoots: HTMLElement[] = []
+  if (typeof root.matches === 'function' && root.matches('.markdown')) mdRoots.push(root)
+  mdRoots.push(...Array.from(root.querySelectorAll<HTMLElement>('.markdown')))
+  for (const md of mdRoots) {
     addHeadingIds(md)
     const deferGallery = !inlineImages && Boolean(md.closest('[data-has-gallery="1"]'))
     linkifyPathsInNode(md, !deferGallery)
     normalizeMarkdownImages(md, opts)
-  }
-  // Broken local images degrade to a clickable file link
-  for (const img of root.querySelectorAll<HTMLImageElement>('.markdown img[data-local-src]')) {
-    if (img.dataset.featherImgBound) continue
-    img.dataset.featherImgBound = '1'
-    img.addEventListener('error', () => {
-      const p = img.getAttribute('data-local-src')
-      if (!p || !img.parentNode) return
-      const a = document.createElement('a')
-      a.href = fileUrl(p)
-      a.setAttribute('data-local-file', p)
-      a.textContent = img.alt ? `${img.alt} (${p})` : p
-      img.parentNode.replaceChild(a, img)
-    })
-  }
-  for (const pre of root.querySelectorAll<HTMLElement>('.markdown pre')) {
-    if (!pre.querySelector('.code-copy-btn')) {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'code-copy-btn'
-      btn.textContent = 'Copy'
-      pre.appendChild(btn)
+    // Broken local images degrade to a clickable file link
+    for (const img of md.querySelectorAll<HTMLImageElement>('img[data-local-src]')) {
+      if (img.dataset.featherImgBound) continue
+      img.dataset.featherImgBound = '1'
+      img.addEventListener('error', () => {
+        const p = img.getAttribute('data-local-src')
+        if (!p || !img.parentNode) return
+        const a = document.createElement('a')
+        a.href = fileUrl(p)
+        a.setAttribute('data-local-file', p)
+        a.textContent = img.alt ? `${img.alt} (${p})` : p
+        img.parentNode.replaceChild(a, img)
+      })
     }
-    if (!pre.dataset.featherCollapseInit) {
-      pre.dataset.featherCollapseInit = '1'
-      const raw = pre.querySelector('code')?.textContent || ''
-      const lineCount = raw ? raw.replace(/\n$/, '').split('\n').length : 0
-      if (lineCount >= 25) {
-        const extra = Math.max(1, lineCount - 16)
-        pre.classList.add('code-collapsed')
-        const toggle = document.createElement('button')
-        toggle.type = 'button'
-        toggle.className = 'code-expand-btn'
-        toggle.textContent = `Show ${extra} more lines (${lineCount} total)`
-        toggle.addEventListener('click', () => {
-          const collapsed = pre.classList.toggle('code-collapsed')
-          toggle.textContent = collapsed ? `Show ${extra} more lines (${lineCount} total)` : 'Collapse code'
-        })
-        pre.parentNode?.insertBefore(toggle, pre.nextSibling)
+    for (const pre of md.querySelectorAll<HTMLElement>('pre')) {
+      if (!pre.querySelector('.code-copy-btn')) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'code-copy-btn'
+        btn.textContent = 'Copy'
+        pre.appendChild(btn)
+      }
+      if (!pre.dataset.featherCollapseInit) {
+        pre.dataset.featherCollapseInit = '1'
+        const raw = pre.querySelector('code')?.textContent || ''
+        const lineCount = raw ? raw.replace(/\n$/, '').split('\n').length : 0
+        if (lineCount >= 25) {
+          const extra = Math.max(1, lineCount - 16)
+          pre.classList.add('code-collapsed')
+          const toggle = document.createElement('button')
+          toggle.type = 'button'
+          toggle.className = 'code-expand-btn'
+          toggle.textContent = `Show ${extra} more lines (${lineCount} total)`
+          toggle.addEventListener('click', () => {
+            const collapsed = pre.classList.toggle('code-collapsed')
+            toggle.textContent = collapsed ? `Show ${extra} more lines (${lineCount} total)` : 'Collapse code'
+          })
+          pre.parentNode?.insertBefore(toggle, pre.nextSibling)
+        }
       }
     }
   }

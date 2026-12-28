@@ -44,7 +44,7 @@
 .phone .within > div { height:48px; display:flex; align-items:center; gap:4px; }
 .phone .within small { color:var(--text-muted); }
 .phone .within .text-btn { width:100%; justify-content:center; }
-.phone .terminal-keys { padding-bottom:6px; }
+.phone .terminal-keys { padding-bottom:calc(6px + var(--keyboard-bump, 0px)); }
 .phone .terminal-keys .term-key { min-height:44px; }
 .phone .composer { padding:6px 11px calc(10px + var(--keyboard-bump, 0px)); border:0; background:var(--bg-base); position:relative; }
 .phone .composer-inner { gap:5px; }

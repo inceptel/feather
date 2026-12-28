@@ -3,7 +3,7 @@ import { SHIPPED_FONTS } from '../lib/fontFiles'
 import { DEFAULT_FONT, DEVICE_FONTS, canListFonts, chooseFont, findFont, fontName, fontStack, listInstalledFonts, loadFont, onDevice, type FontChoice, type FontKind } from '../lib/fonts'
 import { Icon } from './Icon'
 
-const GROUPS: Array<[FontKind, string]> = [['serif', 'Serif'], ['sans', 'Sans'], ['mono', 'Monospaced'], ['display', 'Display and handwriting'], ['custom', 'On this device']]
+const GROUPS: Array<[FontKind, string]> = [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['display', 'Display and handwriting'], ['custom', 'On this device']]
 
 function FontRow(props: { font: FontChoice }) {
   let row!: HTMLButtonElement
@@ -27,7 +27,7 @@ export function FontPicker() {
   const [query, setQuery] = createSignal('')
   const [extra, setExtra] = createSignal<string[]>([])
   const [note, setNote] = createSignal('')
-  const base = [...DEVICE_FONTS.filter(f => f.name === DEFAULT_FONT || onDevice(f)), ...SHIPPED_FONTS]
+  const base = [...DEVICE_FONTS.filter(f => f.name === DEFAULT_FONT || f.name === 'New York' || onDevice(f)), ...SHIPPED_FONTS]
   const all = createMemo(() => {
     const known = new Set(base.map(f => f.name.toLowerCase()))
     const mine = findFont(fontName())

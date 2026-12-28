@@ -1,4 +1,4 @@
-import { Show } from 'solid-js'
+import { Show, createEffect, onCleanup } from 'solid-js'
 import { apiUrl } from '../lib/path'
 import { createPresence } from '../lib/presence'
 import { Icon } from './Icon'
@@ -23,6 +23,17 @@ export function ChatOverflow(props: {
 }) {
   const { shown, closing } = createPresence(() => props.open, 150)
   const run = (task: () => unknown) => () => { props.onClose(); void task() }
+  createEffect(() => {
+    if (!props.open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      props.onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    onCleanup(() => window.removeEventListener('keydown', onKey, true))
+  })
   return <div class="overflow-wrap">
     <button class="btn btn-icon" aria-label="Chat actions" title="More actions" aria-expanded={props.open} onClick={props.onToggle}><Icon name="more" size={19}/></button>
     <Show when={shown()}>

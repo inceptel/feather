@@ -174,7 +174,7 @@ export default function App() {
     const detachNet = attachBrowserNetworkListeners(net)
     const detachInput = bindDesktopInput({
       composer:()=>composerApi, sidebarOpen, setSidebarOpen, toggleSidebar, currentChatId, currentTab, route, launcher, chat,
-      blocked:()=>!!(bugReporter.draft() || modalSpec() || preview() || fontsOpen() || document.querySelector('dialog[open]')),
+      blocked:()=>!!(menuOpen() || bugReporter.draft() || modalSpec() || preview() || fontsOpen() || document.querySelector('dialog[open]')),
     })
     document.addEventListener('visibilitychange', onVis)
     const pollSessions = setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refreshSessions() }, 15_000)
