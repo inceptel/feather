@@ -1,14 +1,13 @@
-import { MocapMenuItem } from '../components/VoiceMotionBar'
-import { KeyboardBumpControl } from '../components/KeyboardBumpControl'
 import { createSignal, For, onMount, Show } from 'solid-js'
-import { Settings2, Archive, ArrowUpRight, Check, ChevronRight, CircleStop, Copy, FileDown, LoaderCircle, Monitor, MessageSquareText, PencilLine, Pin, PinOff, Play, RefreshCw, Repeat, Search } from 'lucide-solid'
-import { createChat, deleteChat, fetchAgents, interruptChat, renameChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
-import { desktopUrl } from '../lib/navigation'
+import { ChevronRight, FolderOpen, LoaderCircle, PanelsTopLeft, Search, SquareTerminal, X } from 'lucide-solid'
+import { ChatActions } from '../components/ChatOverflow'
+import { CHAT_START_ERROR, createChat, deleteChat, fetchAgents, interruptChat, resumeChat, setAutopilot, type AgentInfo } from '../api'
 import { apiUrl } from '../lib/path'
 import { AgentIcon } from '../components/AgentIcon'
 import { rememberAgentNames, splitAgentLabel } from '../lib/agentLabel'
-import { ChatGlyph, IconPicker } from './ChatGlyph'
-import { Sheet, Warning } from './controls'
+import { ChatGlyph, NameAndIcon } from './ChatGlyph'
+import { tabTree } from './workspace'
+import { FileGlyph, fileInfo, Round, Sheet, Warning } from './controls'
 import { titleFor } from './library'
 import type { Desk, Directory } from './state'
 
@@ -57,7 +56,7 @@ export function NewChat(props: Shared) {
       props.directory.schedule()
     } catch (e) {
       console.warn('[new chat] failed', e)
-      setError('Couldn’t start a chat. Tap the agent to retry.')
+      setError(CHAT_START_ERROR)
     } finally { setWorking('') }
   }
   return <Sheet title="New chat" dismiss={props.dismiss} hold={!!working()}>
@@ -79,18 +78,15 @@ export function NewChat(props: Shared) {
 }
 
 export function ChatMenu(props: Shared & {
-  id: string; helpers: () => void; refresh: () => void; find: () => void; promptsOnly: boolean; prompts: () => void; notify: (text: string) => void
+  id: string; capture: () => void; working: boolean; find: () => void; promptsOnly: boolean; prompts: () => void; notify: (text: string) => void
 }) {
   const { directory, id } = props
-  const [picking,setPicking] = createSignal(false)
   const [editing, setEditing] = createSignal(false)
-  const [name, setName] = createSignal(titleFor(directory.get(id)))
   const [error, setError] = createSignal('')
   const [hold, setHold] = createSignal(false)
   const [confirming, setConfirming] = createSignal(false)
   const session = () => directory.get(id)
   const auto = () => !!session()?.autopilot?.enabled
-  const live = () => !!(session()?.hasTmux || session()?.isActive)
   async function toggleAuto() {
     const state = await setAutopilot(id, !auto())
     const current = session()
@@ -102,70 +98,76 @@ export function ChatMenu(props: Shared & {
     props.desk.go({ home: 'chats' })
     directory.reload()
   }
-  async function run(task: () => Promise<unknown>, message: string) {
+  async function run(task: () => Promise<unknown>, message: string, failure = 'Couldn’t complete that action. Try again.') {
     if (hold()) return
     setHold(true); setError('')
     try {
       await task()
       props.dismiss()
-      props.notify(message)
+      if (message) props.notify(message)
     } catch (e) {
       console.warn('[menu] failed', e)
-      setError('Couldn’t complete that action. Try again.')
+      setError(failure)
     } finally { setHold(false) }
   }
   const link = () => navigator.clipboard.writeText(location.origin + apiUrl('/') + '#' + id)
-  async function rename() {
-    await renameChat(id, name().trim())
-    const session = directory.get(id)
-    if (session) directory.include({ ...session, title: name().trim() })
-    directory.schedule()
+  const [allFiles, setAllFiles] = createSignal(false)
+  const files = () => props.desk.group()?.tabs || []
+  const rows = () => !allFiles() && files().length <= 3 ? tabTree(files())
+    : files().slice(allFiles() ? 0 : -3).reverse().map(tab => ({ tab, level: 0 }))
+  const openFiles = () => <For each={rows()}>{row =>
+    <div class="tab-child" style={{ '--nest': Math.min(4, row.level) }} data-level={row.level}>
+      <button class="hit-row" onClick={() => choose(() => props.desk.selectTab(id, row.tab.id))}>
+        <FileGlyph resource={row.tab}/>
+        <span class="hit-body"><strong>{row.tab.title}</strong><small>{fileInfo(row.tab)}</small></span>
+      </button>
+      <Round label={'Close ' + row.tab.title} press={() => props.desk.close(id, row.tab.id)}><X size={17}/></Round>
+    </div>
+  }</For>
+  function choose(action: () => void) {
+    props.dismiss()
+    action()
   }
-
-  return <Show when={!picking()} fallback={<IconPicker {...props}/>}>
-    <Sheet title={editing() ? 'Rename chat' : titleFor(directory.get(id))} dismiss={props.dismiss} hold={hold()}>
-      <Show when={error()}><p role="alert" class="rose">{error()}</p></Show>
-      <Show when={!editing()} fallback={
-        <form onSubmit={e => { e.preventDefault(); if (name().trim()) void run(rename,'Chat renamed') }}>
-          <input class="mobile-input" aria-label="Chat name" maxLength={100} value={name()}
-            ref={el => queueMicrotask(() => { el.focus(); el.select() })} onInput={e => setName(e.currentTarget.value)} />
-          <button class="primary" disabled={!name().trim() || hold()}><Check/>Save name</button>
-        </form>
-      }>
-        <Show when={session() && !session()?.archived}>
-          <button class="menu-line" classList={{ rose: auto() }} aria-pressed={auto()}
-            onClick={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}>
-            <Repeat/><span>{auto() ? 'Stop auto' : 'Keep working'}</span><small>{auto() ? 'On' : 'Off'}</small>
-          </button>
-          <Show when={live()} fallback={
-            <button class="menu-line" onClick={() => void run(async () => { await resumeChat(id); await directory.refresh() }, 'Terminal resumed')}><Play/>Resume terminal</button>
-          }>
-            <button class="menu-line" onClick={() => void run(() => interruptChat(id), 'Interrupt sent')}><CircleStop/>Interrupt</button>
+  async function terminal() {
+    const s = session()
+    if (s && !s.archived && !s.hasTmux && !s.isActive) {
+      await resumeChat(id)
+      await directory.refresh()
+    }
+    props.desk.chat(id, 'terminal')
+  }
+  const all = () => <Sheet title="Open files" class="chat-menu" dismiss={props.dismiss}>
+    <button class="menu-line" onClick={() => choose(() => props.desk.closeAll(id))}><X/>Close all</button>
+    {openFiles()}
+  </Sheet>
+  return <Show when={!allFiles() || !files().length} fallback={all()}>
+    <Show when={!editing()} fallback={<NameAndIcon {...props}/>}>
+      <Sheet title={titleFor(session())} class="chat-menu" dismiss={props.dismiss} hold={hold()}>
+        <Show when={error()}><p role="alert" class="rose">{error()}</p></Show>
+        <button class="menu-line" disabled={hold()} onClick={() => void run(terminal, '', CHAT_START_ERROR)}><SquareTerminal/>Terminal</button>
+        <button class="menu-line" onClick={() => choose(() => props.desk.chat(id, 'files'))}><FolderOpen/>Files</button>
+        <Show when={files().length}>
+          <h3 class="section-label">Open files</h3>
+          {openFiles()}
+          <Show when={files().length > 3}>
+            <button class="menu-line all-files" onClick={() => setAllFiles(true)}>
+              <PanelsTopLeft/><span>All {files().length} open files</span><ChevronRight/>
+            </button>
           </Show>
         </Show>
-        <button class="menu-line" onClick={() => { props.dismiss(); props.find() }}><Search/>Find in chat</button>
-        <button class="menu-line" onClick={() => { props.dismiss(); props.prompts() }}><MessageSquareText/>{props.promptsOnly ? 'Show all messages' : 'Prompts only'}</button>
-        <button class="menu-line" onClick={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}>
-          {directory.pinned(id) ? <><PinOff/>Unpin chat</> : <><Pin/>Pin chat</>}
-        </button>
-        <Show when={session()}><button class="menu-line" onClick={() => { props.dismiss(); props.helpers() }}><Settings2/>Chat helpers</button></Show>
-        <button class="menu-line" onClick={() => setEditing(true)}><PencilLine/>Rename chat</button>
-        <button class="menu-line" onClick={() => setPicking(true)}>
-          <ChatGlyph compact icon={directory.icons.icon(id,name())} agent={directory.get(id)?.agent}/>Change icon
-        </button>
-        <a class="menu-line" href={'#' + id} target="_blank" rel="noopener" onClick={props.dismiss}><ArrowUpRight/>Open in new tab</a>
-        <button class="menu-line" onClick={() => void run(link,'Chat link copied')}><Copy/>Copy chat link</button>
-        <button class="menu-line" onClick={() => { props.dismiss(); props.refresh() }}><RefreshCw/>Refresh chat</button>
-        <MocapMenuItem onDone={props.dismiss}/>
-        <KeyboardBumpControl/>
-        <a class="menu-line" href={apiUrl(`/api/sessions/${id}/export`)} target="_blank" rel="noopener" onClick={props.dismiss}><FileDown/>Export Markdown</a>
-        <a class="menu-line" href={desktopUrl(id)}><Monitor/><span>Full layout</span><ArrowUpRight size={16}/></a>
-        <Show when={session() && !session()?.archived}>
-          <button class="menu-line rose" onClick={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}>
-            <Archive/>{confirming() ? 'Tap again to archive. The transcript is kept.' : 'Archive chat'}
-          </button>
-        </Show>
-      </Show>
-    </Sheet>
+        <button class="menu-line" onClick={() => choose(props.find)}><Search/>Find in chat</button>
+        <ChatActions chatId={id} session={session()} working={props.working} pinned={directory.pinned(id)}
+          promptsOnly={props.promptsOnly} onClose={props.dismiss} onRename={() => setEditing(true)}
+          onKeepWorking={() => void run(toggleAuto, auto() ? 'Ongoing work stopped' : 'This chat will keep working')}
+          onInterrupt={() => void run(() => interruptChat(id), 'Interrupt sent')}
+          onTogglePin={() => void run(() => directory.updatePins(id), directory.pinned(id) ? 'Chat unpinned' : 'Chat pinned')}
+          onTogglePromptsOnly={() => choose(props.prompts)}
+          onArchive={() => confirming() ? void run(archive, 'Chat archived') : setConfirming(true)}
+          phone={{
+            glyph: <ChatGlyph compact icon={directory.icons.icon(id,titleFor(session()))} agent={session()?.agent}/>,
+            confirming: confirming(), onCopy: () => void run(link,'Chat link copied'), onCapture: () => choose(props.capture),
+          }}/>
+      </Sheet>
+    </Show>
   </Show>
 }

@@ -1,19 +1,21 @@
 import { For, Show, createMemo, createSignal, type JSX } from 'solid-js'
 import { COLLAPSED_SECTIONS_KEY, readStringSetPref, toggleInSet, writeStringSetPref } from '../lib/sidebarPrefs'
 import { glide } from '../lib/glide'
-import type { AgentInfo, ChatModel, PinMeta, QuickLink, SessionItem } from '../api'
-import { ChatLink } from './ChatLink'
+import { isPhoneDevice } from '../lib/navigation'
+import { CHAT_START_ERROR, type AgentInfo, type PinMeta, type QuickLink, type SessionItem } from '../api'
 import { FeatherMark } from './FeatherMark'
 import { Fold } from './Fold'
 import { Count, Icon } from './Icon'
 import { NewChatButton } from './NewChatButton'
 import { SidebarChatRow } from './SidebarChatRow'
+import { PhoneAlerts } from './PhoneAlerts'
+import { SettingsDialog, SettingsRows } from './SettingsDialog'
 import { SidebarNav } from './SidebarNav'
 
+export type ChatTab = 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal'
 export type RouteView =
   | { kind: 'inbox' }
-  | { kind: 'brief' }
-  | { kind: 'chat'; id: string; tab?: 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal' }
+  | { kind: 'chat'; id: string; tab?: ChatTab }
   | { kind: 'wiki'; page?: string }
   | { kind: 'files'; dir?: string }
   | { kind: 'scheduler' }
@@ -32,7 +34,7 @@ function dateBucket(iso: string): 'Today' | 'Yesterday' | 'This Week' | 'Older' 
 }
 
 export function Sidebar(props: {
-  modelFor: (id:string) => ChatModel | undefined
+  seen: Record<string, number>
   open: boolean
   desktopCollapsed?: boolean
   onClose: () => void
@@ -43,7 +45,7 @@ export function Sidebar(props: {
   onOpenAgentMenu: () => void
   sessions: SessionItem[]
   pins: Record<string, PinMeta>
-  quickLinks: QuickLink[]
+  quickLinks?: QuickLink[]
   inboxUnread: number
   searchQuery: string
   searching?: boolean
@@ -51,7 +53,6 @@ export function Sidebar(props: {
   showArchived: boolean
   onToggleArchived: () => void
   onRestoreChat: (id: string) => void
-  onRenameChat: (id: string, title: string) => void
   onNewChat: (agent?: string) => void
   creating: boolean
   startFailed: boolean
@@ -59,10 +60,12 @@ export function Sidebar(props: {
   onRemoveQuickLink: (index: number) => void
   onFonts: () => void
 }) {
+  const phone = isPhoneDevice()
+  const phoneUrl = () => '?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')
+  const [settings, setSettings] = createSignal<'Phone alerts' | 'Settings'>()
   const [subTab, setSubTab] = createSignal<'chats' | 'links'>('chats')
   const [collapsedSections, setCollapsedSections] = createSignal<Set<string>>(readStringSetPref(COLLAPSED_SECTIONS_KEY))
-  let tabs!: HTMLDivElement
-  glide(() => tabs, '.pill.active')
+  const linksOpen = () => !!props.quickLinks?.length && subTab() === 'links'
 
   const isSectionCollapsed = (key: string) => !props.searchQuery.trim() && collapsedSections().has(key)
   const toggleSection = (key: string) => {
@@ -111,8 +114,8 @@ export function Sidebar(props: {
     props.onClose()
   }
   const openChat = (s: SessionItem) => go({ kind: 'chat', id: s.id, tab: frontFirst(s) ? 'page' : 'chat' })
-  const row = (s: SessionItem) => <SidebarChatRow chat={s} active={props.route.kind === 'chat' && props.route.id === s.id} frontFirst={frontFirst(s)} model={props.modelFor(s.id)}
-    onOpen={() => openChat(s)} onOpenSidecar={() => go({ kind: 'chat', id: s.id, tab: 'sidecar' })} onRename={title => props.onRenameChat(s.id, title)}/>
+  const row = (s: SessionItem) => <SidebarChatRow chat={s} seen={props.seen[s.id]}
+    active={props.route.kind === 'chat' && props.route.id === s.id} frontFirst={frontFirst(s)} onOpen={() => openChat(s)}/>
   const section = (label: string, count: () => number, rows: () => JSX.Element) => <>
     <button type="button" class="section-toggle" aria-expanded={!isSectionCollapsed(label)} onClick={() => toggleSection(label)}>
       <span><Icon name="chevron-down" size={14} class="turn"/>{label}</span>
@@ -145,18 +148,23 @@ export function Sidebar(props: {
             </button>
           </div>
 
+          <Show when={phone}>
+            <a class="btn" href={phoneUrl()}><Icon name="phone"/>Phone layout</a>
+          </Show>
           <Show when={props.startFailed}>
-            <span role="alert">Couldn’t open the chat. Pick the same agent to retry.</span>
+            <span role="alert">{CHAT_START_ERROR}</span>
           </Show>
           <SidebarNav route={props.route} unread={props.inboxUnread} go={go}/>
 
-          <div class="sidebar-tabs" ref={tabs}>
-            <button class={`pill ${subTab() === 'chats' ? 'active' : ''}`} onClick={() => setSubTab('chats')}>Chats</button>
-            <button class={`pill ${subTab() === 'links' ? 'active' : ''}`} onClick={() => setSubTab('links')}>Proxy Links <Count n={props.quickLinks.length}/></button>
-          </div>
+          <Show when={props.quickLinks?.length}>{count =>
+            <div class="sidebar-tabs" ref={el => glide(() => el, '.pill.active')}>
+              <button class={`pill ${subTab() === 'chats' ? 'active' : ''}`} onClick={() => setSubTab('chats')}>Chats</button>
+              <button class={`pill ${subTab() === 'links' ? 'active' : ''}`} onClick={() => setSubTab('links')}>Proxy Links <Count n={count()}/></button>
+            </div>
+          }</Show>
         </div>
 
-        <Show when={subTab() === 'chats'}>
+        <Show when={!linksOpen()}>
           <div class="sidebar-search">
             <Icon name="search"/>
             <input class="search-input" placeholder="Search all chats…" value={props.searchQuery}
@@ -184,12 +192,7 @@ export function Sidebar(props: {
               <Show when={props.showArchived}>
                 <For each={archivedList()} fallback={<div class="sidebar-empty">No archived chats.</div>}>{(s) => (
                   <div class="archived-row">
-                    <ChatLink chatId={s.id} class="chat-row" open={() => openChat(s)}>
-                      <div class="chat-row-top">
-                        <span class="chat-row-title">{s.title}</span>
-                        <span class={`badge badge-${s.agent}`}>{s.agent}</span>
-                      </div>
-                    </ChatLink>
+                    {row(s)}
                     <button class="btn" onClick={() => props.onRestoreChat(s.id)}>Restore</button>
                   </div>
                 )}</For>
@@ -198,7 +201,7 @@ export function Sidebar(props: {
           </div>
         </Show>
 
-        <Show when={subTab() === 'links'}>
+        <Show when={linksOpen()}>
           <div class="sidebar-scroll sidebar-links">
             <button class="btn btn-primary" onClick={props.onAddQuickLink}><Icon name="plus"/>Add proxy or quick link</button>
             <For each={props.quickLinks}>{(link, i) => (
@@ -212,11 +215,25 @@ export function Sidebar(props: {
             )}</For>
           </div>
         </Show>
-        <div class="layout-access">
-          <a class="btn phone-link" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}><Icon name="phone"/>Phone layout</a>
-          <button type="button" class="btn" onClick={props.onFonts}><Icon name="font"/>Font</button>
-        </div>
+        <button class="btn sidebar-settings" onClick={() => setSettings('Settings')}><Icon name="settings"/>Settings</button>
       </aside>
+      <Show when={settings()}>{title =>
+        <SettingsDialog title={title()} dismiss={() => setSettings(undefined)}>
+          <Show when={title() === 'Phone alerts'} fallback={<>
+            <SettingsRows alerts={() => setSettings('Phone alerts')} fonts={() => { setSettings(undefined); props.onFonts() }}/>
+            <Show when={!phone}>
+              <a class="menu-line" href={phoneUrl()}><Icon name="phone"/><span>Phone layout</span><Icon name="open"/></a>
+            </Show>
+            <Show when={props.quickLinks?.length === 0}>
+              <button class="menu-line" onClick={() => { setSettings(undefined); props.onAddQuickLink() }}>
+                <Icon name="plus"/><span>Add proxy or quick link</span><Icon name="chevron-right"/>
+              </button>
+            </Show>
+          </>}>
+            <PhoneAlerts/>
+          </Show>
+        </SettingsDialog>
+      }</Show>
     </>
   )
 }

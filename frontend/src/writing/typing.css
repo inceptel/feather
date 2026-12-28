@@ -1,26 +1,8 @@
-.typing-toggle { align-self:center; display:flex; flex:none; min-width:72px; justify-content:center; }
-.typing-toggle button,.typing-notice button { display:inline-flex; align-items:center; justify-content:center;
-  gap:4px; background:none; border:none; font-size:12px; font-weight:600; color:var(--text-muted);
-  min-width:44px; min-height:44px; border-radius:calc(12px * var(--sq)); cursor:pointer; padding:0 6px; }
-.typing-toggle button[aria-pressed=true],.typing-notice button { color:var(--accent); }
-.typing-toggle button[aria-pressed=false] span { text-decoration:line-through; }
-.typing-toggle button.paused { color:var(--warn); }
 .typing-notice { display:flex; flex:none; border-radius:calc(10px * var(--sq)); align-items:center;
   background:var(--bg-panel); line-height:1.35; min-height:44px; color:var(--text-secondary);
   font-size:13px; padding:0 5px 0 12px; min-width:0; }
 .typing-notice>span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:1; }
-.typing-notice button { padding:0 10px; flex:none; font-size:14px; }
+.typing-notice button { display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  min-width:44px; min-height:44px; padding:0 10px; flex:none; background:none; border:none; font-size:14px;
+  font-weight:600; color:var(--accent); border-radius:calc(12px * var(--sq)); cursor:pointer; }
 .typing-paused { color:var(--text-muted); padding:0 6px; }
-.phone .composer-row .typing-toggle { grid-row:2; grid-column:4; justify-self:center; min-width:0; }
-@media (max-height:500px) and (orientation:landscape) {
-  .phone .composer:not(.composer-fullscreen) .composer-row:has(.typing-toggle) { grid-template-columns:44px 44px minmax(0,1fr) 44px 72px auto 44px; }
-  .phone .composer:not(.composer-fullscreen) .composer-row .typing-toggle { grid-row:1; grid-column:5; align-self:end; }
-  .phone .composer:not(.composer-fullscreen) .composer-row:has(.typing-toggle) > .icon-btn:nth-last-of-type(2) { grid-column:6; }
-  .phone .composer:not(.composer-fullscreen) .composer-row:has(.typing-toggle) > .btn-primary { grid-column:7; }
-}
-.typing-toggle button.checking { padding-inline:1px; }
-.typing-toggle button.checking span { white-space:nowrap; }
-@media (max-width:340px) {
-  .phone .composer-row:has(.typing-toggle) { column-gap:0; padding-inline:3px; }
-  .phone .typing-toggle button.checking span { font-size:11px; }
-}

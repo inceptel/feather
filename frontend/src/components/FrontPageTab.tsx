@@ -2,7 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
 import { Count, Icon } from './Icon'
 import { addChatLink, fetchChatLinks, removeChatLink, reorderChatLinks, type ChatLink } from '../api'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
-import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
+import { MarkdownPreview } from './MarkdownPreview'
 
 function updatedAge(ms?: number): string {
   if (!ms) return ''
@@ -28,18 +28,11 @@ export function FrontPageTab(props: {
   const [newTarget, setNewTarget] = createSignal('')
   const [newFront, setNewFront] = createSignal(false)
   const [error, setError] = createSignal('')
-  const [expandedTable, setExpandedTable] = createSignal<string | null>(null)
-  let mdRef: HTMLDivElement | undefined
   let lastSid = ''
   let loadGen = 0
   let loadAbort: AbortController | null = null
 
   const front = () => links().find(l => l.front)
-
-  createEffect(() => {
-    mdText()
-    queueMicrotask(() => { if (mdRef) enhanceMarkdownDom(mdRef, html => setExpandedTable(html)) })
-  })
 
   async function load(sid: string, reset: boolean) {
     const myGen = ++loadGen
@@ -51,6 +44,7 @@ export function FrontPageTab(props: {
       const res = await fetchChatLinks(sid, { signal: ac.signal })
       if (myGen !== loadGen || ac.signal.aborted) return
       setLinks(res.links)
+      if (reset) setAdding(!res.links.length)
       setError('')
       const f = res.links.find(l => l.front && l.kind === 'file' && !l.missing)
       if (f && ['md', 'text'].includes(fileKind(f.target))) {
@@ -127,7 +121,7 @@ export function FrontPageTab(props: {
                 />
               </Show>
               <Show when={kind() === 'md'}>
-                <div ref={mdRef} class="markdown" innerHTML={renderMarkdown(mdText())} />
+                <MarkdownPreview text={mdText()}/>
               </Show>
               <Show when={kind() === 'image'}>
                 <img src={fileUrl(f().target, f().mtimeMs)} style={{ 'max-width': '100%', 'border-radius': '8px' }} />
@@ -170,15 +164,6 @@ export function FrontPageTab(props: {
           )}</For>
         </div>
       </div>
-      <Show when={expandedTable()}>{(html) => (
-        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
-          <div class="md-table-modal-bar">
-            <span>Table</span>
-            <button class="btn btn-ghost" aria-label="Close expanded table" onClick={() => setExpandedTable(null)}><Icon name="close" size={19}/></button>
-          </div>
-          <div class="md-table-modal-body" innerHTML={html()} />
-        </div>
-      )}</Show>
     </div>
   )
 }

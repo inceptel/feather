@@ -4,7 +4,7 @@ import codex from '../server/harnesses/codex.js'
 import type { ChatMessage, ContentBlock } from '../frontend/src/api.ts'
 import { chatTimeline } from '../frontend/src/lib/chatTimeline.ts'
 import { prependHistory, reconcileIncomingMessage } from '../frontend/src/lib/delivery.ts'
-import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
+import { toolIntentTransition } from '../frontend/src/lib/toolIntentStatus.ts'
 
 const timestamp = '2026-12-01T10:00:00Z'
 const parse = (payload: object): ChatMessage => codex.parseLine(JSON.stringify({ type: 'response_item', timestamp, payload }))
@@ -35,8 +35,8 @@ test('Codex replies and questions split ordinary activity, retaining full text a
   assert.deepEqual(prompt.questions, questions)
   assert.equal(prompt.msg.content[0].text, 'Choose a format\n• A\n• B\n\nAny notes?')
   assert.deepEqual(raw, before)
-  assert.equal(deriveToolIntentState([update]).working, true)
-  assert.equal(deriveToolIntentState([question, receipt]).working, true)
+  assert.equal(toolIntentTransition(null, update).working, true)
+  assert.equal(toolIntentTransition(toolIntentTransition(null, question), receipt).working, true)
 })
 
 test('Live events and split history retain the call beside its same-ID result exactly once', () => {

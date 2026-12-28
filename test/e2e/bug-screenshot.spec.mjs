@@ -14,7 +14,7 @@ function loadPlaywright() {
   throw new Error('playwright module not found')
 }
 
-test('Playwright E2E: screenshot bug button works anywhere on phone viewport and creates separate bug chat + Inbox card', async () => {
+test('Playwright E2E: reporting a bug captures the phone screen under the menu and creates separate bug chat + Inbox card', async () => {
   const { chromium } = loadPlaywright()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-bug-e2e-'))
   const stateDir = path.join(root, 'state')
@@ -37,7 +37,7 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
     ...process.env, HOST: '127.0.0.1', PORT: '0', HOME: root,
     FEATHER_STATE_DIR: stateDir, FEATHER_WIKI_DIR: path.join(root, 'wiki'),
     FEATHER_PROJECTS_DIR: projectsDir, FEATHER_REAP_OWNED_ONLY: '1',
-    FEATHER_STANDBY_POOL: '0', FEATHER_VOICE: '0',
+    FEATHER_STANDBY_POOL: '0',
   })
   await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
   const { port } = instance.server.address()
@@ -55,31 +55,39 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
     assert.equal(badRes.status, 400)
 
     browser = await chromium.launch({ headless: true })
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const mobile = await browser.newContext({ viewport: { width: 390, height: 785 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     const page = await mobile.newPage()
     page.setDefaultTimeout(10000)
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
 
-    // Verify screenshot button is visible and >=44x44 on Inbox, Brief, and Chat with zero horizontal overflow
-    for (const hash of ['', '#brief', `#${sid}`]) {
-      await page.goto(`${base}/${hash}`, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('button[aria-label="Screenshot bug report"]')
-      const metrics = await page.evaluate(() => {
-        const btn = document.querySelector('button[aria-label="Screenshot bug report"]')
-        const r = btn.getBoundingClientRect()
-        return {
-          w: r.width,
-          h: r.height,
-          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-        }
-      })
-      assert.ok(metrics.w >= 43.5 && metrics.h >= 43.5, `bug button too small on ${hash || 'inbox'}: ${metrics.w}x${metrics.h}`)
-      assert.equal(metrics.overflow, false, `horizontal overflow on ${hash || 'inbox'}`)
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'standalone',{value:true})
+      Object.defineProperties(window.visualViewport,{height:{value:785}, offsetTop:{value:0}})
+    })
+    const button = name => page.getByRole('button',{name,exact:true})
+    for (const hash of ['', '#inbox', '#'+sid]) {
+      await page.goto(base+'/'+hash, { waitUntil: 'domcontentloaded' })
+      await page.addStyleTag({content:'.phone { --bottom:34px; }'})
+      assert.equal(await button('Screenshot bug report').count(),0)
+      const snoozed = page.getByRole('tab',{name:/Snoozed/})
+      if (hash==='#inbox') await snoozed.tap()
+      await button(hash==='#'+sid?'Chat actions':'More').tap()
+      const report = button('Report a bug')
+      const metrics = await report.evaluate(btn => ({
+        w:btn.offsetWidth, h:btn.offsetHeight, overflow:document.documentElement.scrollWidth>innerWidth,
+      }))
+      assert.ok(metrics.w>=44 && metrics.h>=44)
+      assert.equal(metrics.overflow,false)
+      await report.tap()
+      await page.locator('.bug-shot-img').waitFor()
+      assert.equal(await page.locator('.modal-backdrop').evaluate(el=>el.getBoundingClientRect().bottom),785)
+      assert.equal(new URL(page.url()).hash, hash || '#chats')
+      if (hash==='#inbox') assert.equal(await snoozed.getAttribute('aria-selected'),'true')
+      assert.equal(await page.locator('dialog[open]').count(),0)
+      if (hash!=='#'+sid) await page.locator('.bug-modal button[aria-label="Close"]').click()
     }
 
-    // Click screenshot button from Chat view -> auto-captures screenshot and opens modal
-    await page.locator('button[aria-label="Screenshot bug report"]').click()
     await page.waitForSelector('.bug-modal', { timeout: 10000 })
     await page.waitForSelector('.bug-shot-img', { timeout: 10000 })
 
@@ -89,6 +97,32 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
     })
     assert.ok(imgDims && imgDims.w > 0 && imgDims.h > 0, `expected real captured screenshot image, got ${JSON.stringify(imgDims)}`)
 
+    assert.equal(imgDims.h,785,'capture must fit the area the browser can paint')
+
+    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const picture = {name:'shot.png', mimeType:'image/png', buffer:Buffer.from(pngB64,'base64')}
+    async function choose(label, files) {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(label).tap()])
+      assert.equal(chooser.isMultiple(), label === 'Attach files')
+      await chooser.setFiles(files)
+    }
+    const pasteImage = selector => page.locator(selector).evaluate((el,b64) => {
+      el.focus()
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'shot.png', { type:'image/png' }))
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))
+    }, pngB64)
+    await button('Remove').tap()
+    await choose('Pick photo', picture)
+    await page.locator('.bug-shot-img').waitFor()
+    await button('Remove').tap()
+    await pasteImage('.bug-note')
+    await page.locator('.bug-shot-img').waitFor()
+    assert.equal(await page.locator('.composer .attach-chip').count(),0)
+    await button('Retake').tap()
+    await page.locator('.bug-shot-tools button:enabled',{hasText:'Retake'}).waitFor()
+
     // Enter bug note and file it
     await page.locator('.bug-note').fill('Header spacing looks off on phone')
     const [bugResp] = await Promise.all([
@@ -96,6 +130,10 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
       page.locator('.bug-modal button', { hasText: 'File Bug' }).click(),
     ])
     assert.equal(bugResp.status(), 200, bugResp.ok() ? undefined : (await bugResp.json()).error)
+    assert.deepEqual(bugResp.request().postDataJSON().context.layout,{
+      installed:true,innerHeight:785,visualHeight:785,offsetTop:0,offsetLeft:0,
+      rootHeight:785,bodyHeight:785,screenHeight:844,safeArea:[0,0,0,0],
+    })
     const filed = await bugResp.json()
     assert.equal(filed.ok, true)
     assert.ok(filed.session?.id && filed.session.id !== sid, 'must create a new separate bug chat')
@@ -105,6 +143,8 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
 
     // Toast appears with Open chat & Inbox buttons
     await page.waitForSelector('.bug-toast', { timeout: 5000 })
+    assert.equal(await page.locator('.bug-toast').evaluate(el=>el.getBoundingClientRect().bottom),785 - 72)
+    await page.setViewportSize({width:390,height:844})
 
     // Verify uploaded screenshot exists and is served in Inbox view
     const inboxRes = await (await fetch(`${base}/api/inbox`)).json()
@@ -115,57 +155,24 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
 
     // Jump to Inbox from toast and confirm screenshot renders on the card
     await page.locator('.bug-toast button', { hasText: 'Inbox' }).click()
-    await page.waitForSelector('.imsg-row', { timeout: 10000 })
-    await page.locator('.imsg-row', { hasText: 'Bug: Header spacing looks off on phone' }).click()
-    await page.waitForSelector('.imsg-rich-img', { timeout: 10000 })
+    const row = page.getByTestId('inbox-card').filter({ hasText: 'Bug: Header spacing looks off on phone' })
+    await row.getByRole('button', {name:'View attachments'}).tap()
+    await row.getByRole('img', { name:'Bug screenshot' }).waitFor()
+    await row.getByRole('link').tap()
+    await page.locator('.composer-input:enabled').waitFor()
+    assert.equal(new URL(page.url()).hash, '#'+createdBugChatId)
 
-    // Verify Inbox reply bar accepts pasted images directly (ClipboardEvent) AND via + -> Paste from clipboard (iOS PWA path)
-    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-    await page.evaluate((b64) => {
-      const el = document.querySelector('.imsg-bar-input')
-      el.focus()
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      const dt = new DataTransfer()
-      dt.items.add(new File([bytes], 'inbox-shot.png', { type: 'image/png' }))
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-    }, pngB64)
-    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
-
-    // Test + -> Paste from clipboard button (Async Clipboard API path for iOS PWA) in Inbox and Chat
-    await page.evaluate((b64) => {
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          read: async () => [{
-            types: ['image/png'],
-            getType: async () => new Blob([bytes], { type: 'image/png' }),
-          }],
-        },
-      })
-    }, pngB64)
-    await page.locator('.imsg-bar-input').fill('')
-    await page.locator('.imsg-bar button[aria-label="Attach or paste files"]').click()
-    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
-    await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
-
+    // The real chat handles both pasted images and file selection after opening from Inbox.
+    await pasteImage('.composer-input')
+    await page.locator('.attach-chip').waitFor()
+    await choose('Attach files', [picture, {name:'note.txt', mimeType:'text/plain', buffer:Buffer.from('A note')}])
+    await page.locator('.attach-chip').nth(2).waitFor()
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.composer-input', { timeout: 10000 })
-    await page.evaluate((b64) => {
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          read: async () => [{
-            types: ['image/png'],
-            getType: async () => new Blob([bytes], { type: 'image/png' }),
-          }],
-        },
-      })
-    }, pngB64)
-    await page.locator('.composer button[aria-label="Attach or paste files"]').click()
-    await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
-    await page.waitForSelector('.attach-chip', { timeout: 5000 })
+    await page.locator('.composer-input:enabled').waitFor()
+    await choose('Attach files', [picture])
+    await page.locator('.attach-chip').waitFor()
+    await pasteImage('.composer-input')
+    await page.locator('.attach-chip').nth(1).waitFor()
 
     assert.deepEqual(errors, [], `unexpected page errors: ${errors.join('; ')}`)
     await mobile.close()

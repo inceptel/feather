@@ -125,6 +125,30 @@ test('HTTP parity: CSP sandbox on /api/file, /api/page/dir 301, 404 on missing /
   }
 })
 
+test('health advertises transcription exactly when the server accepts audio', async () => {
+  for (const [options, status] of [
+    [{}, 503],
+    [{ FEATHER_OPENAI_API_KEY:'fixture' }, 400],
+    [{ FEATHER_DEEPGRAM_API_KEY:'fixture' }, 400],
+    [{ FEATHER_OPENAI_API_KEY:'fixture', FEATHER_READ_ONLY:'1' }, 403],
+  ]) {
+    const root = mkTmp('feather-speech-')
+    const instance = createFeatherServer({ HOME:root, FEATHER_STATE_DIR:path.join(root,'state'), ...options })
+    try {
+      await new Promise(resolve => instance.server.listen(0,'127.0.0.1',resolve))
+      const base = 'http://127.0.0.1:' + instance.server.address().port
+      const health = await fetch(base + '/api/health').then(r => r.json())
+      assert.equal(health.capabilities.transcription, status === 400)
+      assert.ok(!JSON.stringify(health).includes('fixture'))
+      // An empty request checks setup without ever calling a provider.
+      assert.equal((await fetch(base + '/api/transcribe', {method:'POST'})).status, status)
+    } finally {
+      instance.close()
+      fs.rmSync(root,{recursive:true,force:true})
+    }
+  }
+})
+
 test('FEATHER_READ_ONLY=1 allows GETs and blocks all API mutations with 403', async () => {
   const root = mkTmp('feather-ro-parity-')
   const instance = createFeatherServer({

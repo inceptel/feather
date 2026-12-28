@@ -16,7 +16,6 @@ export type Child = Resource & {
 export type Group = {
   id: string
   last: number
-  lastTab?: string
   tabs: Child[]
 }
 export type Workspace = { groups: Group[]; recent: string[]; seen: Record<string, number> }
@@ -54,7 +53,7 @@ export function parseWorkspace(text: string | null): Workspace {
   const out = blankWorkspace()
   for (const g of data.groups) {
     if (!g || !isId(g.id) || !Array.isArray(g.tabs)) continue
-    out.groups.push({ id: g.id, last: Number(g.last) || 0, lastTab: isId(g.lastTab) ? g.lastTab : undefined, tabs: g.tabs.filter(validChild) })
+    out.groups.push({ id: g.id, last: Number(g.last) || 0, tabs: g.tabs.filter(validChild) })
   }
   if (Array.isArray(data.recent)) out.recent = data.recent.filter(isId).slice(0, 40)
   for (const [id, at] of Object.entries(data.seen || {})) {
@@ -65,14 +64,18 @@ export function parseWorkspace(text: string | null): Workspace {
 
 export function visit(ws: Workspace, id: string, now: number): Workspace {
   const prior = ws.groups.find(g => g.id === id)
-  const group = { id, last: now, lastTab: prior?.lastTab, tabs: prior?.tabs || [] }
-  // Keep the quick switcher short without dropping a single open file.
+  const group = { id, last: now, tabs: prior?.tabs || [] }
+  // Bound empty groups without dropping a single open file.
   let empty = 0
   const groups = [group, ...ws.groups.filter(g => g.id !== id)].filter(g => g.tabs.length || ++empty <= 12)
   return { ...ws, groups, recent: [id, ...ws.recent.filter(i => i !== id)].slice(0, 40) }
 }
 
 export const resourceKey = (r: Resource) => r.kind + '|' + r.target
+// The array also records recency for the compact menu. Parent IDs preserve the full tree.
+export const latestChild = (group: Group, tab: Child) =>
+  ({ ...group, tabs: [...group.tabs.filter(t => t.id !== tab.id), tab] })
+
 export function openChild(group: Group, resource: Resource, newId: string, parent?: string) {
   const key = resourceKey(resource)
   const existing = group.tabs.find(t => resourceKey(t) === key)
@@ -80,7 +83,7 @@ export function openChild(group: Group, resource: Resource, newId: string, paren
     const next = resource.fragment || resource.line
       ? { ...existing, fragment: resource.fragment, line: resource.line, position: 0 }
       : existing
-    return { group: { ...group, tabs: group.tabs.map(t => t === existing ? next : t) }, tab: next }
+    return { group: latestChild(group, next), tab: next }
   }
   const tab = { ...resource, id: newId, parent: group.tabs.some(t => t.id === parent) ? parent : undefined }
   return { group: { ...group, tabs: [...group.tabs, tab] }, tab }

@@ -162,7 +162,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     const raw = '/' + parts.join('/')
     if (raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
     let fpath = path.resolve(raw)
-    if (!fs.existsSync(fpath)) return serveArchivedVideo(req, res, fpath, config)
+    if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
     try {
       let stat = fs.statSync(fpath)
       if (stat.isDirectory()) {

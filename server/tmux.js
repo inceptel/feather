@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { retrySpawnCapacitySync } from './process-retry.js'
+import { exitReason, processFailure, retrySpawnCapacitySync } from './process-retry.js'
 
 export const ALLOWED_KEYS = new Set(['Enter', 'Escape', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'Space', 'Tab', 'C-c', 'M-a'])
 
@@ -27,8 +27,27 @@ export function tmuxPaneTarget(sessionId) {
   return `=${tmuxName(sessionId)}:`
 }
 
+const launchCommands = new Set(['new-session', 'set-option', 'respawn-pane', 'respawn-window'])
+const inputCommands = new Set(['send-keys', 'load-buffer', 'paste-buffer'])
+const otherCommands = new Set(['has-session', 'list-sessions', 'kill-session', 'capture-pane', 'display-message', 'if-shell'])
+
 export function tmuxRun(args, opts = {}) {
-  return retrySpawnCapacitySync(() => execFileSync('tmux', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...opts }))
+  try {
+    return retrySpawnCapacitySync(() => execFileSync('tmux', args, {
+      encoding: 'utf8', ...opts, stdio: ['ignore', 'pipe', 'ignore'],
+    }))
+  } catch (error) {
+    // Arguments can contain a bridge token or a whole prompt. Build a fresh
+    // error only after the spawn retry, without the original stack or cause.
+    const command = args?.[0]
+    const launch = launchCommands.has(command)
+    const input = inputCommands.has(command)
+    const subcommand = launch || input || otherCommands.has(command) ? command : 'unknown'
+    if (launch || input) console.warn(`[tmux] ${subcommand} failed: ${exitReason(error)}`)
+    const message = launch ? "Couldn't start this chat. Try again."
+      : input ? "Couldn't send to this chat. Try again." : "Couldn't access the terminal. Try again."
+    throw Object.assign(new Error(message), { subcommand, ...processFailure(error) })
+  }
 }
 
 export function tmuxSessionExists(name) {
@@ -74,13 +93,15 @@ export async function captureStatusRows(ids) {
     args.push('display-message','-p','-t',pane,marker+id,';',
       'capture-pane','-p','-t',pane,'-S',start)
   }
-  const data = await new Promise(resolve => {
+  const data = await new Promise((resolve, reject) => {
     execFile('tmux',args,{ timeout:1200, maxBuffer:1024*1024 },(err,stdout,stderr)=>{
-      if (err && !/can't find (session|pane)|no server running/i.test(stderr)) {
-        console.warn('[models] could not read terminal footers',err.code || err.signal)
-      }
-      resolve(stdout || '')
+      if (!err) resolve(stdout)
+      else if (/can't find (session|pane)|no server running/i.test(stderr)) resolve('')
+      else reject(err)
     })
+  }).catch(error => {
+    console.warn('[models] could not read terminal footers:', exitReason(error))
+    return ''
   })
   for (const block of data.split(marker).slice(1)) {
     const nl = block.indexOf('\n')
@@ -236,7 +257,7 @@ export function killIfStillIdle(sessionId, created, cutoff, unchanged, run = tmu
     return run(['if-shell', '-F', '-t', key + ':', `#{==:${idleFormat},${row}}`,
       `kill-session -t '${key}' ; display-message -p closed`]).trim() === 'closed'
   } catch (e) {
-    if (e.status !== 1) console.warn('[reap] tmux check failed:', e.code || e.message)
+    if (e.exitCode !== 1) console.warn('[reap] tmux check failed:', exitReason(e))
     return false
   }
 }

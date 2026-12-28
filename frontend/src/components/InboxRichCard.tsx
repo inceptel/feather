@@ -1,173 +1,52 @@
-import { For, Show, createEffect, createSignal } from 'solid-js'
-import { Icon } from './Icon'
+import { For, Show, createMemo, createSignal } from 'solid-js'
+import { Portal } from 'solid-js/web'
 import type { InboxAttachment, InboxCard } from '../api'
-import { fileUrl, pageUrl } from '../lib/path'
-import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
+import { apiUrl, fileUrl, pageUrl } from '../lib/path'
+import { Lightbox } from './Lightbox'
+import { MarkdownPreview } from './MarkdownPreview'
 
-function resolveMediaSrc(att: { src?: string; url?: string; target?: string }): string {
-  const raw = att.src || att.url || att.target || ''
-  if (!raw) return ''
-  if (/^https?:\/\//i.test(raw) || raw.startsWith('data:') || raw.startsWith('./') || raw.startsWith('/api/') || raw.startsWith('/uploads/')) {
-    return raw
-  }
-  return fileUrl(raw)
+function source(item: { target?: string; src?: string; url?: string }, html = false) {
+  const raw = item.target || item.src || item.url || ''
+  if (!raw || /^(https?:\/\/|data:|\.\/)/i.test(raw)) return raw
+  if (/^\/(api|uploads)\//.test(raw)) return apiUrl(raw)
+  return html ? pageUrl(raw) : fileUrl(raw)
 }
 
-function resolvePageSrc(att: { src?: string; url?: string; target?: string }): string {
-  const raw = att.target || att.src || att.url || ''
-  if (!raw) return ''
-  if (/^https?:\/\//i.test(raw) || raw.startsWith('/api/page/')) return raw
-  return pageUrl(raw)
+function Attachment(props: { item: InboxAttachment }) {
+  const item = props.item
+  const [show, setShow] = createSignal(false)
+  const images = createMemo(() => (item.type === 'carousel' ? item.slides || [] : [item]).map(slide => ({
+    src: source(slide), label: slide.title || item.title || 'Attachment', caption: slide.caption,
+  })))
+  return <figure>
+    <Show when={item.type === 'image' || item.type === 'carousel'}>
+      <Show when={images()[0]}>{first =>
+        <button class="inbox-image" onClick={() => setShow(true)}>
+          <img loading="lazy" src={first().src} alt={first().label}/>
+          <Show when={images().length > 1}>{images().length} images</Show>
+        </button>
+      }</Show>
+      <Show when={show()}><Portal><Lightbox images={images()} onClose={() => setShow(false)}/></Portal></Show>
+    </Show>
+    <Show when={item.type === 'video'}><video controls playsinline preload="metadata" src={source(item)}/></Show>
+    <Show when={item.type === 'audio'}><audio controls preload="metadata" src={source(item)}/></Show>
+    <Show when={item.type === 'html'}>
+      <Show when={show()} fallback={<button class="btn" onClick={() => setShow(true)}>Open {item.title || 'page'}</button>}>
+        <iframe sandbox="allow-scripts" src={source(item, true)} title={item.title || 'Interactive preview'}/>
+      </Show>
+    </Show>
+    <Show when={item.type === 'mermaid' || item.type === 'chart'}><pre>{item.code || item.caption}</pre></Show>
+    <Show when={item.type === 'markdown'}><MarkdownPreview text={item.code || item.caption || ''}/></Show>
+    <Show when={item.caption && item.type !== 'markdown'}><figcaption>{item.caption}</figcaption></Show>
+  </figure>
 }
 
-export function InboxAttachmentCard(props: {
-  attachment: InboxAttachment
-  fullscreen?: boolean
-  onExpand?: () => void
-}) {
-  const [slideIdx, setSlideIdx] = createSignal(0)
-  const att = () => props.attachment
-
-  const slides = () => att().slides || []
-  const stepSlide = (delta: number) => {
-    const len = slides().length
-    if (!len) return
-    setSlideIdx(i => (i + delta + len) % len)
-  }
-
-  return (
-    <div class={`imsg-rich-card ${props.fullscreen ? 'is-full' : ''}`}>
-      <div class="imsg-rich-head">
-        <strong>{att().title || att().type.toUpperCase()}</strong>
-        <span class="imsg-rich-kind">{att().type}</span>
-        <Show when={!props.fullscreen && props.onExpand}>
-          <button type="button" class="imsg-expand-btn" onClick={() => props.onExpand?.()}>
-            <Icon name="expand" size={14}/>Fullscreen
-          </button>
-        </Show>
-      </div>
-
-      <Show when={att().type === 'image'}>
-        <img
-          class="imsg-rich-img"
-          src={resolveMediaSrc(att())}
-          alt={att().title || 'Attachment'}
-          onClick={() => props.onExpand?.()}
-        />
-      </Show>
-
-      <Show when={att().type === 'video'}>
-        <video
-          class="imsg-rich-video"
-          src={resolveMediaSrc(att())}
-          controls
-          playsinline
-          preload="metadata"
-        />
-      </Show>
-
-      <Show when={att().type === 'audio'}>
-        <audio
-          class="imsg-rich-audio"
-          src={resolveMediaSrc(att())}
-          controls
-          preload="metadata"
-        />
-      </Show>
-
-      <Show when={att().type === 'html'}>
-        <iframe
-          class="imsg-rich-iframe"
-          title={att().title || 'Interactive preview'}
-          sandbox="allow-scripts allow-same-origin allow-forms"
-          src={resolvePageSrc(att())}
-        />
-      </Show>
-
-      <Show when={att().type === 'carousel' && slides().length > 0}>
-        <div class="imsg-carousel">
-          <img
-            class="imsg-rich-img"
-            src={resolveMediaSrc(slides()[slideIdx()] || {})}
-            alt={slides()[slideIdx()]?.title || 'Slide'}
-            onClick={() => props.onExpand?.()}
-          />
-          <Show when={slides()[slideIdx()]?.caption}>
-            <div class="imsg-rich-cap">{slides()[slideIdx()]?.caption}</div>
-          </Show>
-          <div class="imsg-car-nav">
-            <div class="imsg-car-dots">
-              <For each={slides()}>{(_, idx) => (
-                <button
-                  type="button"
-                  class={`imsg-car-dot ${idx() === slideIdx() ? 'on' : ''}`}
-                  aria-label={`Slide ${idx() + 1}`}
-                  onClick={() => setSlideIdx(idx())}
-                />
-              )}</For>
-            </div>
-            <div class="imsg-car-arrows">
-              <button type="button" class="imsg-car-btn" aria-label="Previous slide" onClick={() => stepSlide(-1)}><Icon name="chevron-left" size={19}/></button>
-              <button type="button" class="imsg-car-btn" aria-label="Next slide" onClick={() => stepSlide(1)}><Icon name="chevron-right" size={19}/></button>
-            </div>
-          </div>
-        </div>
-      </Show>
-
-      <Show when={att().type === 'mermaid' || att().type === 'chart'}>
-        <pre class="imsg-rich-code">{att().code || att().caption || ''}</pre>
-      </Show>
-
-      <Show when={att().caption && att().type !== 'carousel'}>
-        <div class="imsg-rich-cap">{att().caption}</div>
-      </Show>
-    </div>
-  )
-}
-
-export function InboxFullscreenModal(props: {
-  card: InboxCard
-  attachment?: InboxAttachment | null
-  onClose: () => void
-}) {
-  let mdRef: HTMLDivElement | undefined
-
-  createEffect(() => {
-    void props.card.id
-    void props.card.rawText
-    queueMicrotask(() => { if (mdRef) enhanceMarkdownDom(mdRef) })
-  })
-
-  return (
-    <div
-      class="imsg-fs-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={props.card.headline || 'Expanded item'}
-      onClick={e => { if (e.target === e.currentTarget) props.onClose() }}
-    >
-      <div class="imsg-fs-sheet">
-        <div class="imsg-fs-head">
-          <div class="imsg-fs-title">
-            <strong>{props.card.headline || props.card.chatTitle}</strong>
-            <span>{props.card.chatTitle}</span>
-          </div>
-          <button type="button" class="imsg-fs-close" aria-label="Close fullscreen" onClick={props.onClose}><Icon name="close" size={18}/></button>
-        </div>
-        <div class="imsg-fs-body">
-          <Show when={props.attachment}>{(att) => (
-            <InboxAttachmentCard attachment={att()} fullscreen />
-          )}</Show>
-          <Show when={!props.attachment && (props.card.attachments?.length || 0) > 0}>
-            <For each={props.card.attachments}>{(att) => (
-              <InboxAttachmentCard attachment={att} fullscreen />
-            )}</For>
-          </Show>
-          <Show when={props.card.rawText || props.card.summary}>
-            <div ref={mdRef} class="imsg-fs-md markdown" innerHTML={renderMarkdown(props.card.rawText || props.card.summary || '')} />
-          </Show>
-        </div>
-      </div>
-    </div>
-  )
+export function InboxRichCard(props: { card: InboxCard }) {
+  return <div class="inbox-detail">
+    <Show when={!props.card.sessionId}>
+      <MarkdownPreview text={props.card.rawText || props.card.summary || props.card.headline}/>
+      <Show when={props.card.question && !props.card.rawText?.includes(props.card.question)}><p>{props.card.question}</p></Show>
+    </Show>
+    <For each={props.card.attachments}>{item => <Attachment item={item}/>}</For>
+  </div>
 }

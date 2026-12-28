@@ -9,14 +9,16 @@ import {
 import { Icon } from './Icon'
 
 export function KeyboardBumpControl() {
-  const [snap, setSnap] = createSignal(keyboardBumpController.getSnapshot())
+  const controller = keyboardBumpController
+  if (!controller) return null
+  const [snap, setSnap] = createSignal(controller.getSnapshot())
   const [expanded, setExpanded] = createSignal(false)
-  const unsub = keyboardBumpController.subscribe(setSnap)
+  const unsub = controller.subscribe(setSnap)
   onCleanup(unsub)
 
-  function handleHeaderClick() {
+  const handleHeaderClick = () => {
     if (!snap().enabled) {
-      keyboardBumpController.setEnabled(true)
+      controller.setEnabled(true)
       setExpanded(true)
       return
     }
@@ -27,16 +29,16 @@ export function KeyboardBumpControl() {
     <div class="kb-bump" data-testid="keyboard-bump-control">
       <button
         type="button"
-        class={`overflow-item kb-bump-toggle ${snap().enabled ? 'kb-bump-on' : ''}`}
+        class={`menu-line kb-bump-toggle ${snap().enabled ? 'kb-bump-on' : ''}`}
         aria-expanded={snap().enabled && expanded()}
         data-testid="keyboard-bump-toggle"
         onClick={handleHeaderClick}
       >
         <Icon name="keyboard" size={17}/>
         <span class="kb-bump-label">Bump keyboard</span>
-        <span class="kb-bump-state">
+        <small class="kb-bump-state">
           {snap().enabled ? <>+{snap().effectivePx}px<Icon name={expanded() ? 'minus' : 'chevron-down'} size={14}/></> : 'Off'}
-        </span>
+        </small>
       </button>
 
       <Show when={snap().enabled && expanded()}>
@@ -46,7 +48,7 @@ export function KeyboardBumpControl() {
             class="icon-btn kb-bump-step"
             aria-label="Decrease keyboard bump"
             title={`-${KEYBOARD_BUMP_STEP_PX}px`}
-            onClick={() => keyboardBumpController.step(-KEYBOARD_BUMP_STEP_PX)}
+            onClick={() => controller.step(-KEYBOARD_BUMP_STEP_PX)}
           >
             <Icon name="minus" size={18}/>
           </button>
@@ -59,7 +61,7 @@ export function KeyboardBumpControl() {
             value={snap().effectivePx}
             aria-label="Keyboard bump height in pixels"
             data-testid="keyboard-bump-slider"
-            onInput={e => keyboardBumpController.setPx(Number(e.currentTarget.value))}
+            onInput={e => controller.setPx(Number(e.currentTarget.value))}
           />
           <button
             type="button"
@@ -67,7 +69,7 @@ export function KeyboardBumpControl() {
             aria-label="Increase keyboard bump"
             title={`+${KEYBOARD_BUMP_STEP_PX}px`}
             disabled={snap().effectivePx >= MAX_KEYBOARD_BUMP_PX}
-            onClick={() => keyboardBumpController.step(KEYBOARD_BUMP_STEP_PX)}
+            onClick={() => controller.step(KEYBOARD_BUMP_STEP_PX)}
           >
             <Icon name="plus" size={18}/>
           </button>
@@ -77,7 +79,7 @@ export function KeyboardBumpControl() {
           <button
             type="button"
             class="btn btn-ghost kb-bump-off"
-            onClick={() => { keyboardBumpController.setEnabled(false); setExpanded(false) }}
+            onClick={() => { controller.setEnabled(false); setExpanded(false) }}
           >
             Turn off
           </button>

@@ -11,7 +11,6 @@ import {
 } from '../frontend/src/lib/keyboardBump.ts'
 import {
   COLLAPSED_SECTIONS_KEY,
-  NAV_EXPANDED_KEY,
   SIDEBAR_COLLAPSED_KEY,
   readBoolPref,
   readStringSetPref,
@@ -107,12 +106,9 @@ test('keyboardBump clamps bounds, disables cleanly at 0px, and tolerates corrupt
 test('sidebarPrefs persists per-device collapse toggles and collapsed chat sections safely', () => {
   const { env } = createMemoryEnv()
   assert.equal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false, env.storage), false)
-  assert.equal(readBoolPref(NAV_EXPANDED_KEY, false, env.storage), false)
 
   writeBoolPref(SIDEBAR_COLLAPSED_KEY, true, env.storage)
-  writeBoolPref(NAV_EXPANDED_KEY, true, env.storage)
   assert.equal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false, env.storage), true)
-  assert.equal(readBoolPref(NAV_EXPANDED_KEY, false, env.storage), true)
 
   const initial = readStringSetPref(COLLAPSED_SECTIONS_KEY, env.storage)
   assert.equal(initial.size, 0)

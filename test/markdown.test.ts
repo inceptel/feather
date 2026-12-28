@@ -8,9 +8,21 @@ function countMatches(html: string, re: RegExp): number {
   return (html.match(re) || []).length
 }
 
-test('inline KaTeX renders adjacent and punctuation-touching expressions cleanly without errors', () => {
+test('plain text stays synchronous and fenced code keeps escaped text when colored', async () => {
+  for (const text of ['Price $5 to $15', '`notes`', '~~~text\n$x$\n~~~', '~~~unknown\n"<b>"\n~~~']) {
+    assert.equal(typeof parseMarkdownHtml(text), 'string')
+  }
+  const code = '~~~JS title\nconst sign = "<b>";\n~~~'
+  const html = await parseMarkdownHtml(code)
+  assert.match(html, /hljs-keyword">const/)
+  assert.match(html, /&lt;b&gt;/)
+  assert.equal(parseMarkdownHtml(code), html)
+  assert.match(await parseMarkdownHtml('~~~tex\nx^2\n~~~'), /class="katex"/)
+})
+
+test('inline KaTeX renders adjacent and punctuation-touching expressions cleanly without errors', async () => {
   const repro = "**Why NSA + Chrome panicked even if today's math is only ~$2^{80}$–$2^{85}$:**"
-  const html = parseMarkdownHtml(repro)
+  const html = await parseMarkdownHtml(repro)
 
   assert.equal(countMatches(html, /class="katex"/g), 2, `expected 2 katex spans in: ${html}`)
   assert.equal(countMatches(html, /katex-error/g), 0, `unexpected katex-error in: ${html}`)
@@ -28,7 +40,7 @@ test('inline KaTeX renders adjacent and punctuation-touching expressions cleanly
     ['Inline display $$E = mc^2$$ works.', ['E = mc^2']],
     ['Codespan math `$E = mc^2$` still works.', ['E = mc^2']],
   ] as const) {
-    const out = parseMarkdownHtml(md)
+    const out = await parseMarkdownHtml(md)
     assert.equal(countMatches(out, /katex-error/g), 0, `unexpected error for: ${md}`)
     assert.equal(countMatches(out, /class="katex"/g), expectedTex.length, `wrong katex count for: ${md}`)
     for (const tex of expectedTex) {
@@ -36,12 +48,12 @@ test('inline KaTeX renders adjacent and punctuation-touching expressions cleanly
     }
   }
 
-  const blockHtml = parseMarkdownHtml('$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$')
+  const blockHtml = await parseMarkdownHtml('$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$')
   assert.equal(countMatches(blockHtml, /class="katex-block"/g), 1)
   assert.equal(countMatches(blockHtml, /katex-error/g), 0)
 })
 
-test('currency amounts never falsely trigger KaTeX, even alongside real inline math', () => {
+test('currency amounts never falsely trigger KaTeX, even alongside real inline math', async () => {
   const currencyOnlyCases = [
     '(~$2.5M each at $50k)',
     '(~$2.7T)',
@@ -55,14 +67,14 @@ test('currency amounts never falsely trigger KaTeX, even alongside real inline m
   ]
 
   for (const md of currencyOnlyCases) {
-    const html = parseMarkdownHtml(md)
+    const html = await parseMarkdownHtml(md)
     assert.equal(countMatches(html, /class="katex"/g), 0, `false positive KaTeX for: ${md}\nHTML: ${html}`)
     assert.equal(countMatches(html, /katex-error/g), 0, `false positive KaTeX error for: ${md}`)
   }
 
   // Mixed currency + real math in the same paragraph
   const mixed = 'Costs $4k ($\\le 2^{56}$ ops) or (~$2.5M each at $50k) and ($2.7T), while math is ~$2^{80}$–$2^{85}$:'
-  const mixedHtml = parseMarkdownHtml(mixed)
+  const mixedHtml = await parseMarkdownHtml(mixed)
   assert.equal(countMatches(mixedHtml, /class="katex"/g), 3, `expected 3 math spans in mixed text: ${mixedHtml}`)
   assert.equal(countMatches(mixedHtml, /katex-error/g), 0)
   assert.ok(mixedHtml.includes('Costs $4k'))

@@ -3,43 +3,27 @@ import path from 'node:path'
 import { httpError } from '../config.js'
 
 const MAX_PREFS_CHARS = 3200
+const MAX_SUMMARY_CHARS = 2400
 const PREFS_FILENAME = 'PREFS.md'
 
-export const DEFAULT_PREFS_TEMPLATE = `# Personal Preferences & Routing Rules
+export const DEFAULT_PREFS_TEMPLATE = `# Personal Preferences
 
-This file is human-edited and injected into every new Feather chat and intake router (never overwritten by auto-memory).
-
-## Link & Capture Routing
-- Articles, X posts, and long YouTube videos → summarize in 3–5 crisp bullets and save to **Read**.
-- Products, Amazon/eBay/Home Depot links, or gear finds → extract price + key pros/cons and save to **Buy**.
-- Movies, TV shows, podcasts, or books → save to **Watch** with a one-line hook.
-- If a capture includes a specific instruction or question → spawn a chat and put the result in **Inbox**.
-
-## Email & Newsletter Triage
-- **Needs Action:** real people waiting on a reply, unpaid invoices/bills, school/family/medical items, calendar changes, expiring approvals.
-- **Silent / Ignore:** Uber Eats / DoorDash / Amazon order receipts, automated shipping updates, promotional sales, marketing blasts.
-- **Newsletters:** skip promos; synthesize substantive tech/AI/finance newsletters into one short daily **Read** brief.
-
-## Reading & Communication Style
-- Concise, direct, outcome-first. Lead with the verdict, then supporting bullets.
-- For casual outbound texts: lowercase, brief, natural.
-- Don't over-explain background I already know; call out what is unverified.
-
-## Shopping & Discovery
-- Functional staples → quick Amazon check.
-- Gear / aesthetic / high-consideration buys → surface 2–3 genuinely strong options with tradeoffs, not generic SEO listicles.
+Write any preferences for new chats here.
 `
 
 export function createPrefsService({ wikiDir, maxChars = MAX_PREFS_CHARS }) {
   const filePath = path.join(path.resolve(wikiDir), PREFS_FILENAME)
 
-  function readRaw() {
-    try { return fs.readFileSync(filePath, 'utf8') }
+  function read(file) {
+    try { return fs.readFileSync(file, 'utf8') }
     catch (e) {
       if (e.code !== 'ENOENT') console.warn(`[prefs] read failed: ${e.message}`)
       return ''
     }
   }
+
+  const readRaw = () => read(filePath)
+  const readSummary = () => read(path.join(wikiDir, 'memory_summary.md')).trim().slice(0, MAX_SUMMARY_CHARS)
 
   function readForPrompt() {
     const raw = readRaw().trim()
@@ -63,5 +47,5 @@ export function createPrefsService({ wikiDir, maxChars = MAX_PREFS_CHARS }) {
     return true
   }
 
-  return { filePath, readRaw, readForPrompt, write, ensureDefault }
+  return { filePath, readRaw, readForPrompt, readSummary, write, ensureDefault }
 }

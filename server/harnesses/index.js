@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { exitReason } from '../process-retry.js'
 import claude from './claude.js'
 import codex from './codex.js'
 import omp from './omp.js'
@@ -27,10 +28,6 @@ function findExecutable(command) {
     }
   }
   return null
-}
-
-export function executableAvailable(command) {
-  return !!findExecutable(command)
 }
 
 export { sanitizeModel, isInternalSidecarText } from './common.js'
@@ -79,7 +76,7 @@ function cliVersion(id, { candidate, stamp }) {
       const version = err ? '' : stdout.trim().split('\n')[0]
       if (!version && versions.get(id)?.promise === promise) {
         versions.delete(id)
-        console.warn(`[agents] ${id} --version: ${err?.message || 'empty response'}`)
+        console.warn(`[agents] ${id} version probe failed: ${err ? exitReason(err) : 'empty response'}`)
       }
       resolve(version)
     })

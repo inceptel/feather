@@ -31,10 +31,7 @@ export function createInboxService({
   file,
   llm,
   chatsState,
-  sendToChat,
-  createChat,
   onUpdate = () => {},
-  onIncomingCard = null,
   staleUpdateMs = DEFAULT_STALE_UPDATE_MS,
   nowFn = () => Date.now(),
 }) {
@@ -123,13 +120,8 @@ export function createInboxService({
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
 
-  function unreadCount() {
-    return counts().unread
-  }
-
-  function actionCount() {
-    return counts().action
-  }
+  const unreadCount = () => counts().unread
+  const actionCount = () => counts().action
 
   function upsertCard(card) {
     let saved
@@ -153,11 +145,10 @@ export function createInboxService({
           unread: true,
           archived: false,
           snoozedUntil: null,
-          suggestion: null,
         })
         cards[idx] = saved
       } else {
-        let fresh = normalizeCard({
+        saved = normalizeCard({
           id: normalizedInput.id || randomUUID(),
           createdAt: now,
           updatedAt: now,
@@ -166,8 +157,6 @@ export function createInboxService({
           snoozedUntil: null,
           ...normalizedInput,
         })
-        if (onIncomingCard) fresh = normalizeCard(onIncomingCard(fresh) || fresh)
-        saved = fresh
         cards.unshift(saved)
       }
       return { cards: cards.slice(0, MAX_CARDS) }
@@ -261,48 +250,9 @@ export function createInboxService({
     })
   }
 
-  async function reply(cardId, text, { keepOpen = false } = {}) {
-    const clean = String(text || '').trim()
-    if (!clean) throw httpError(400, 'reply text is required')
-    const card = state.read().cards.find(c => c.id === cardId)
-    if (!card) throw httpError(404, 'inbox card not found')
-
-    let targetSessionId = card.sessionId
-    if (targetSessionId) {
-      await sendToChat(targetSessionId, clean)
-    } else {
-      const created = await createChat({
-        title: card.headline || 'Inbox reply',
-        prompt: `Context from Inbox card "${card.headline}":\n${card.summary}\n\nUser reply:\n${clean}`,
-      })
-      targetSessionId = created.id
-    }
-
-    const now = nowFn()
-    let updated
-    state.update(doc => ({
-      cards: doc.cards.map(c => {
-        if (c.id !== cardId) return c
-        updated = normalizeCard({
-          ...c,
-          sessionId: targetSessionId,
-          unread: false,
-          archived: keepOpen ? false : true,
-          snoozedUntil: null,
-          lastReply: { text: clean, at: now },
-          updatedAt: now,
-        })
-        return updated
-      }),
-    }))
-    emitUpdate('reply', { card: updated })
-    return { ok: true, sessionId: targetSessionId, card: updated }
-  }
-
   function applyPatch(card, patch) {
     const next = { ...card }
     if (typeof patch.unread === 'boolean') next.unread = patch.unread
-    if (typeof patch.lastHuhAt === 'number' && Number.isFinite(patch.lastHuhAt)) next.lastHuhAt = patch.lastHuhAt
     if (typeof patch.archived === 'boolean') {
       next.archived = patch.archived
       if (patch.archived) {
@@ -316,9 +266,6 @@ export function createInboxService({
       next.snoozedUntil = patch.snoozedUntil
       next.archived = false
       next.unread = false
-    }
-    if ('suggestion' in patch) {
-      next.suggestion = patch.suggestion || null
     }
     return normalizeCard(next)
   }
@@ -337,19 +284,24 @@ export function createInboxService({
     return updated
   }
 
-  function clearForSession(sessionId) {
+  function clearForSession(sessionId, { opened = false } = {}) {
     if (!sessionId) return { ok: true, cleared: 0, ids: [] }
     const ids = []
+    let read = false
     state.update(doc => ({
       cards: doc.cards.map(c => {
-        if (!c.archived && c.sessionId === sessionId) {
-          ids.push(c.id)
-          return normalizeCard({ ...c, archived: true, unread: false, snoozedUntil: null })
+        if (c.archived || c.sessionId !== sessionId) return c
+        // Seeing a question stops its alert. Only an answer or Archive resolves it.
+        if (opened && c.kind === 'needs_you') {
+          if (!c.unread) return c
+          read = true
+          return { ...c, unread: false }
         }
-        return c
+        ids.push(c.id)
+        return normalizeCard({ ...c, archived: true, unread: false, snoozedUntil: null })
       }),
     }))
-    if (ids.length) emitUpdate('clear_session', { sessionId, ids })
+    if (read || ids.length) emitUpdate('clear_session', { sessionId, ids })
     return { ok: true, cleared: ids.length, ids }
   }
 
@@ -391,7 +343,6 @@ export function createInboxService({
     upsertCard,
     recordTurnEnd,
     addDigest,
-    reply,
     mark,
     clearForSession,
     bulkMark,

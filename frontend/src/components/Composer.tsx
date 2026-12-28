@@ -4,13 +4,12 @@ import { outgoing, selectedFiles, type VoiceSelection } from '../lib/outgoing'
 import { ComposerHistory } from './ComposerHistory'
 import { readyForMessage } from '../live/frames'
 import { acceptFrames, AttachmentStrip, clearPreviews, type PendingAttachment } from './AttachmentStrip'
-import { useLiveThread } from '../live/thread'
 import { typing, type TypingScope } from '../writing/typing'
-import { TypingToggle, TypingNotice } from '../writing/Controls'
+import { TypingNotice } from '../writing/Controls'
 import { ComposeActions } from './ComposeActions'
 import { History } from 'lucide-solid'
 import { Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from 'solid-js'
-import { type SessionItem, transcribeAudio } from '../api'
+import { transcribeAudio } from '../api'
 import { resizeImage } from '../lib/attachments'
 import {
   deleteMediaRecord, listMediaRecords, patchMediaRecord, putMediaRecord,
@@ -18,12 +17,11 @@ import {
 } from '../lib/mediaOutbox'
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
-import { downloadBlob, extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
+import { extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
 import { isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
 import { clearSentDraft, readDraft, warnStorage, writeDraft } from '../lib/drafts'
 import { ComposerStatus } from './ComposerStatus'
-import { VoiceMotionBar } from './VoiceMotionBar'
 
 export interface ComposerApi {
   focus: () => void
@@ -34,7 +32,7 @@ export interface ComposerApi {
 }
 
 interface Props {
-  context?: TypingScope & {session?:SessionItem|null}
+  context?: TypingScope
   sessionId: string
   phone?: boolean
   visible?: boolean
@@ -44,10 +42,10 @@ interface Props {
 }
 
 export function Composer(props: Props) {
-  const live = useLiveThread()
   const [text, setText] = createSignal('')
   const [sending, setSending] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
+  const [long, setLong] = createSignal(false)
   const [historyOpen, setHistoryOpen] = createSignal(false)
   const [status, setStatus] = createSignal('')
   const [files, setFiles] = createSignal<PendingAttachment[]>([])
@@ -102,10 +100,27 @@ export function Composer(props: Props) {
   })
 
   function resizeTextarea() {
-    if (!taRef || expanded()) return
+    if (!taRef || expanded() || !taRef.clientWidth) return
     taRef.style.height = 'auto'
-    taRef.style.height = `${Math.min(180, taRef.scrollHeight)}px`
+    const height = taRef.scrollHeight
+    const style = getComputedStyle(taRef)
+    const content = height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+    setLong(content > 2.5 * parseFloat(style.lineHeight))
+    taRef.style.height = Math.min(180, height) + 'px'
   }
+
+  onMount(() => {
+    let width = 0, frame = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (width === entry.contentRect.width) return
+      width = entry.contentRect.width
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(resizeTextarea)
+    })
+    observer.observe(taRef!)
+    onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame) })
+  })
+  createEffect(() => { if (!expanded()) queueMicrotask(resizeTextarea) })
 
   const edit = typing(()=>props.sessionId,()=>taRef,writeText,
     ()=>props.context && {...props.context,reply:replies?.reply()?.text},
@@ -173,7 +188,6 @@ export function Composer(props: Props) {
     if (!list || !list.length) return
     const originId = props.sessionId
     const items = Array.from(list)
-    live?.share(originId, items)
     const added: PendingAttachment[] = []
     for (const raw of items) {
       const isImage = isImageFile(raw)
@@ -339,17 +353,6 @@ export function Composer(props: Props) {
       <div class="composer-inner">
         <Show when={dragActive()}><div class="drop-banner">Drop images or files to attach</div></Show>
 
-        <VoiceMotionBar
-          active={voice.recording()}
-          spinState={voice.spinState()}
-          peakDps={voice.motionPeakDps()}
-          degrees={voice.motionDegrees()}
-          series={voice.motionSeries()}
-          calibrating={voice.tossCal()}
-          calStats={voice.calStats()}
-          onToggleCal={voice.toggleCalibration}
-        />
-
         <ComposerStatus status={status()} memo={failedAudio()}
           retry={m => void processAudioRecord(m).catch(warnStorage)}
           dismiss={m => { void deleteMediaRecord(m.id).catch(warnStorage); setFailedAudio(null); setStatus('') }} />
@@ -363,14 +366,11 @@ export function Composer(props: Props) {
         <TypingNotice edit={edit}/>
 
         <div class="composer-row">
-          <AttachButton
-            buttonClass="icon-btn"
-            multiple
-            onFiles={list => { void addFiles(list) }}
-            onText={t => { updateText(text() ? `${text()}${t}` : t); taRef?.focus() }}
-            onError={msg => setStatus(msg)}
-          />
-          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}><History size={20}/></button>
+          <AttachButton buttonClass="icon-btn" onFiles={list => void addFiles(list)}/>
+          <Show when={!props.phone}>
+            <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history"
+              aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}><History size={20}/></button>
+          </Show>
           <textarea
             ref={taRef}
             class="composer-input"
@@ -385,11 +385,10 @@ export function Composer(props: Props) {
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
           />
-          <TypingToggle edit={edit}/>
-          <ComposeActions phone={props.phone} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
-            recording={voice.recording()} level={voice.audioLevel()} time={fmtTimer(voice.recSec())} sending={sending()}
+          <ComposeActions phone={props.phone} long={long()} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
+            voice={voice} time={fmtTimer(voice.recSec())} sending={sending()}
             disabled={!!props.disabled || sending() || (!voice.recording() && !text().trim() && !files().length)}
-            mic={()=>void voice.toggleMic()} submit={()=>void submit()}/>
+            submit={()=>void submit()}/>
         </div>
       </div>
     </div>

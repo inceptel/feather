@@ -14,6 +14,16 @@ function loadPlaywright() {
   throw new Error('playwright module not found; install playwright or set NODE_PATH')
 }
 
+async function checkPlaces(page) {
+  const tiles = await page.locator('.sidebar .nav-btn').evaluateAll(buttons => buttons.map(button => ({
+    name: button.lastChild.textContent.trim(), y: button.offsetTop, w: button.offsetWidth, h: button.offsetHeight,
+    overflow: button.scrollWidth - button.clientWidth,
+  })))
+  assert.deepEqual(tiles.map(t => t.name), ['Inbox', 'Usage', 'Wiki', 'Files', 'Jobs', 'Terminal'])
+  assert.equal(new Set(tiles.map(t => t.y)).size, 1)
+  assert.ok(tiles.every(t => t.w >= 44 && t.h >= 44 && t.overflow <= 1), JSON.stringify(tiles))
+}
+
 function seedAgyConversation(homeDir, stateDir, projectsDir, sid, opts = {}) {
   const agyUuid = opts.agyUuid || '88888888-8888-4888-8888-888888888888'
   const title = opts.title || 'E2E Demo Chat'
@@ -90,7 +100,7 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     ...process.env, HOST: '127.0.0.1', PORT: '0', HOME: root,
     FEATHER_STATE_DIR: stateDir, FEATHER_WIKI_DIR: path.join(root, 'wiki'),
     FEATHER_PROJECTS_DIR: projectsDir, FEATHER_REAP_OWNED_ONLY: '1',
-    FEATHER_STANDBY_POOL: '0', FEATHER_VOICE: '0',
+    FEATHER_STANDBY_POOL: '0',
   })
   await new Promise(resolve => instance.server.listen(0, '127.0.0.1', resolve))
   const { port } = instance.server.address()
@@ -238,8 +248,8 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.unroute(`**/api/sessions/${sid2}/messages*`)
     expectNetworkError = false
 
-    // Standalone Terminal route in Sidebar (inside collapsible More nav)
-    await page.locator('[data-testid="nav-more-toggle"]').click()
+    // All six places fit in the 300px sidebar. Terminal opens its own route.
+    await checkPlaces(page)
     await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()
     await page.waitForSelector('.terminal-host', { timeout: 10000 })
     assert.equal(page.url().endsWith('#shell'), true, 'clicking Terminal should navigate to #shell')
@@ -324,29 +334,31 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.locator('.pill', { hasText: 'Last 24 hours' }).waitFor()
     assert.deepEqual(await smallTargets(), [], 'Costs view has touch targets under 44px')
 
-    // Brief view: capture item, check Write/Prefs/iOS Shortcut tabs, verify >=44px touch targets
-    await mpage.goto(`${base}/?layout=desktop#brief`, { waitUntil: 'domcontentloaded' })
-    await mpage.locator('button.pill', { hasText: /^Read/ }).waitFor()
-    await mpage.locator('input[placeholder*="Paste any URL"]').fill('Watch Severance Season 2')
-    await mpage.locator('select[aria-label="Capture bucket"]').selectOption('watch')
-    await mpage.locator('button', { hasText: 'Capture' }).click()
-    await mpage.locator('article.card', { hasText: 'Severance' }).waitFor()
-    assert.deepEqual(await smallTargets(), [], 'Brief view has touch targets under 44px')
-    await mpage.locator('button.pill', { hasText: 'Write' }).click()
-    await mpage.locator('textarea[placeholder*="Write freely"]').waitFor()
-    await mpage.locator('button.pill', { hasText: 'Prefs' }).click()
-    await mpage.locator('button', { hasText: /Save PREFS|Saved/ }).waitFor()
-    await mpage.locator('button.pill', { hasText: 'iOS Shortcut' }).click()
-    await mpage.locator('button', { hasText: 'Copy Bearer Header' }).waitFor()
+    // The Wiki editor is also where scratch notes and preferences are edited.
+    const wiki = path.join(root, 'wiki')
+    fs.mkdirSync(wiki, { recursive: true })
+    for (const name of ['Home.md', 'SCRATCHPAD.md', 'PREFS.md', 'memory_summary.md']) fs.writeFileSync(path.join(wiki, name), '# ' + name)
+    await mpage.goto(`${base}/?layout=desktop#wiki`, { waitUntil: 'domcontentloaded' })
+    for (const name of ['SCRATCHPAD.md', 'PREFS.md', 'memory_summary.md']) {
+      await mpage.locator('select.search-input').selectOption(name)
+      await mpage.locator('.markdown h1', { hasText: name }).waitFor()
+      await mpage.getByRole('button', { name: 'Edit', exact: true }).click()
+      const editor = mpage.locator('textarea.composer-textarea')
+      assert.equal(await editor.inputValue(), '# ' + name)
+      assert.deepEqual(await smallTargets(), [], 'Wiki editor has touch targets under 44px')
+      await editor.fill('Edited ' + name)
+      await mpage.getByRole('button', { name: 'Save', exact: true }).click()
+      await mpage.locator('.markdown', { hasText: 'Edited ' + name }).waitFor()
+      assert.equal(fs.readFileSync(path.join(wiki, name), 'utf8').trim(), 'Edited ' + name)
+    }
 
     await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
-    // Open mobile sidebar, expand More nav, and verify Terminal nav item is present
+    // Computer layout also shows all six places directly in the phone drawer.
     await mpage.locator('button[aria-label="Menu"]').click()
     await mpage.waitForSelector('.sidebar.open', { timeout: 5000 })
-    await mpage.locator('[data-testid="nav-more-toggle"]').click()
-    assert.ok((await mpage.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).count()) >= 1)
+    await checkPlaces(mpage)
 
     assert.deepEqual(mobileErrors, [], `mobile console/page errors: ${mobileErrors.join('; ')}`)
     await mobile.close()

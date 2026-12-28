@@ -1,3 +1,4 @@
+import type { IconName } from '../components/Icon'
 import { createTwoFilesPatch } from 'diff'
 
 // Unified tool normalization across Claude, Codex, OMP, and Antigravity (agy).
@@ -12,10 +13,10 @@ const ALIASES: Record<string, string> = Object.assign(Object.create(null), {
   ask_question: 'Ask', manage_task: 'Task', schedule: 'Schedule',
 })
 
-export const TOOL_ICONS: Record<string, string> = Object.assign(Object.create(null), {
+export const TOOL_ICONS: Record<string, IconName> = Object.assign(Object.create(null), {
   Read: 'file', Write: 'pencil', Edit: 'diff', Patch: 'diff', Bash: 'terminal', Grep: 'grep',
   Glob: 'files', WebFetch: 'web', WebSearch: 'search', Web: 'web', Agent: 'agent', Steps: 'steps', Input: 'enter', Image: 'image', IPython: 'code', Eval: 'code',
-})
+} satisfies Record<string, IconName>)
 
 function str(v: unknown): string { return typeof v === 'string' ? v : '' }
 

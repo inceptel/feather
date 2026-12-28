@@ -5,21 +5,21 @@
   :root { --sq: 1.75; --tile: 50%; --pill: 999px; --pill-s: 999px; }
   *, ::before, ::after { corner-shape: squircle; }
   /* Tiny marks and anything that spins stay round. */
-  .dot, .working-dot, .conn-spinner, .imsg-dot, .imsg-work-dot, .imsg-hotmic-dot, .tx-dot, .quick-level, .imsg-car-dot, .phone .topic i, .phone small i, .phone .age i { corner-shape: round; }
+  .dot, .working-dot, .conn-spinner, :is(.phone,.mailbox) .topic i, .phone small i, :is(.phone,.mailbox) .age i { corner-shape: round; }
 }
 /* Safari and Firefox: cut the same curve out of solid shapes until they support corner-shape. Anything with a border keeps plain corners. */
 @supports not (corner-shape: squircle) { @supports (clip-path: shape(from 0% 0%, line to 0% 0%)) {
-  .new-btn, .nav-icon::before, .font-sample, .imsg-av, .imsg-send, .imsg-snooze-ic, .zero-art > span, .empty-mark, .phone .round.fill, .phone-dock .quick-dock > span, .phone .composer-row .btn-primary, .phone .menu-line > svg:first-child {
+  .new-btn, .nav-icon::before, .font-sample, .snooze-icon, .zero-art > span, .phone .round.fill, .phone .composer-row .btn-primary, :is(.phone,.settings-dialog) .menu-line > svg:first-child {
     clip-path: shape(from 0% 50%, curve to 50% 0% with 0% 4.5% / 4.5% 0%, curve to 100% 50% with 95.5% 0% / 100% 4.5%, curve to 50% 100% with 100% 95.5% / 95.5% 100%, curve to 0% 50% with 4.5% 100% / 0% 95.5%, close);
   }
-  .imsg-sug-do, .imsg-sweep-btn, .imsg-btn:is(.pri, .arch), .imsg-hotmic-btn.walkie, .btn-primary, .quick-bar, .phone-dock > .glide, .phone .filters.glides > .glide, .count {
+  .btn-primary, .phone-dock > .glide, .count {
     --r: 15px; --k: 1.35px;
     border-radius: 0;
     clip-path: shape(from 0% var(--r), curve to var(--r) 0% with 0% var(--k) / var(--k) 0%, hline to calc(100% - var(--r)), curve to 100% var(--r) with calc(100% - var(--k)) 0% / 100% var(--k), vline to calc(100% - var(--r)),
       curve to calc(100% - var(--r)) 100% with 100% calc(100% - var(--k)) / calc(100% - var(--k)) 100%, hline to var(--r), curve to 0% calc(100% - var(--r)) with var(--k) 100% / 0% calc(100% - var(--k)), close);
   }
   .count { --r: 9px; --k: .8px; }
-  :is(.new-btn, .imsg-send, .imsg-sug-do, .imsg-sweep-btn, .imsg-btn, .imsg-hotmic-btn.walkie, .btn-primary):focus-visible { outline-offset: -4px; }
+  :is(.new-btn, .btn-primary):focus-visible { outline-offset: -4px; }
   /* A cut shape can't have an outer ring. The two badges that overlap an icon keep theirs, with plain corners. */
   .nav-count, .phone-dock .count { clip-path: none; border-radius: 6px; }
 } }
@@ -33,8 +33,6 @@
 }
 .glides > .pill.active { background: none; border-color: transparent; color: var(--text); }
 .pill svg { opacity: .85; }
-.imsg-mb-nav > .glide { background: var(--im-surface); box-shadow: var(--im-ring); border-radius: calc(9px * var(--sq)); }
-.imsg-mb-nav.glides .imsg-mb-seg.on { background: none; box-shadow: none; }
 
 .with-count, .pill, .btn { gap: 7px; }
 .with-count { display: inline-flex; align-items: center; }
@@ -42,17 +40,13 @@
 /* Centered layout. Conversations share one middle column; titles and tabs sit over it. */
 .empty-line { padding: 14px; text-align: center; font-size: 13.5px; }
 .pill-tabs { justify-content: safe center; }
-.imsg-main { --gutter: max(14px, calc((100% - 860px) / 2)); }
-.imsg-main > :is(.imsg-mhead, .imsg-chat, .imsg-foot, .imsg-activity-bar) { padding-inline: var(--gutter); }
-/* Keep the title centered when space permits. Reserve the actual button widths
-   on each side so long names and different fonts cannot cover an action. */
-.topbar-actions { display: contents; }
+.mailbox-tabs > .glide { border-radius: calc(9px * var(--sq)); box-shadow: 0 0 0 1px var(--border); }
 @media (min-width: 1000px) {
-  .topbar:has(.topbar-actions) { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
-  .topbar .menu-btn { grid-column: 1; justify-self: start; }
-  .topbar-title { grid-column: 2; align-items: center; text-align: center; }
+  .topbar:not(:has(.pill-tabs)) { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
+  .topbar .menu-btn { justify-self: start; }
+  .topbar:not(:has(.pill-tabs)) .topbar-title { grid-column: 2; align-items: center; text-align: center; }
   .topbar-title > * { max-width: 100%; }
-  .topbar-actions { grid-column: 3; display: flex; align-items: center; gap: inherit; justify-self: end; }
+  .topbar-actions { justify-self: end; }
 }
 
 /* A tall activity can push its own collapse control out of the chat.

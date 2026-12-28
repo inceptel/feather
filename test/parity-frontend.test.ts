@@ -1,23 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { agentNotice } from '../frontend/src/lib/agentNotice.ts'
-import { createSpinGestureDetector } from '../frontend/src/lib/spinGesture.ts'
-import { appBasePath, appUrl, localFilePath, localFileUrl } from '../frontend/src/lib/path.ts'
+import { appBasePath, appUrl, localFilePath, fileUrl } from '../frontend/src/lib/path.ts'
 import { linkTarget } from '../frontend/src/lib/linkTarget.ts'
 import { MediaHttpError, isRetryableVoiceMemo, isTransientMediaError, retryMediaOperation } from '../frontend/src/lib/mediaRetry.ts'
-import { deriveToolIntentState } from '../frontend/src/lib/toolIntentStatus.ts'
+import { toolIntentTransition } from '../frontend/src/lib/toolIntentStatus.ts'
 import { canonicalToolName, toolImagePath, toolSummary } from '../frontend/src/lib/tools.ts'
 import {
   deriveTranscriptWorking,
   mergeSnapshotWithPending,
-  nextPendingExpiryMs,
-  pruneStalePending,
   reconcileIncomingMessage,
 } from '../frontend/src/lib/delivery.ts'
 import { createTypeAhead, draftKey } from '../frontend/src/lib/typeAhead.ts'
 import { DEFAULT_PAGE_TITLE, pageTitle } from '../frontend/src/lib/pageTitle.ts'
-import { createMotionController } from '../frontend/src/lib/motionPermission.ts'
-import { ageLabel, computeSnoozeUntil, countStaleActive, filterInboxCards, previewLine, resolveSwipeAction, snoozeLabel, SOMEDAY_MS } from '../frontend/src/lib/inboxTriage.ts'
+import { computeSnoozeUntil, filterInboxCards, previewLine, resolveSwipeAction, snoozeLabel, SOMEDAY_MS } from '../frontend/src/lib/inboxTriage.ts'
 import { createChatSnapshotCache } from '../frontend/src/lib/chatCache.ts'
 
 test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inbox notices', () => {
@@ -29,28 +25,13 @@ test('agentNotice collapses sidecar, autopilot, ralph, setup, compacted, and inb
   assert.equal(agentNotice('<pasted_content id="1">\nYou are a Feather sidecar peer.\n</pasted_content id="1">')?.label, 'Agent setup')
 })
 
-test('spinGesture calibrates noise floor and triggers only on sustained spin/toss', () => {
-  const det = createSpinGestureDetector()
-  assert.equal(det.sample({ timestamp: 0, alpha: 10, beta: 0, gamma: 0 }).status, 'calibrating')
-  assert.equal(det.sample({ timestamp: 850, alpha: 10, beta: 0, gamma: 0 }).status, 'armed')
-  // Mild wobble must NOT trigger
-  assert.equal(det.sample({ timestamp: 950, alpha: 200, beta: 0, gamma: 0 }).triggered, false)
-  // Fast spin > 720 deg and >= 520 dps over >= 4 active samples triggers!
-  let res = det.getState()
-  for (let i = 1; i <= 12; i++) {
-    res = det.sample({ timestamp: 1000 + i * 100, alpha: 900, beta: 0, gamma: 0 })
-  }
-  assert.equal(res.triggered, true)
-  assert.equal(res.status, 'triggered')
-})
-
 test('path & linkTarget handle arbitrary mount prefixes, %20 decoding, sandbox:, :line, and block XSS schemes', () => {
   assert.equal(appBasePath('/feather2/'), '/feather2')
   assert.equal(appUrl('/api/sessions', '/canary-preview/'), '/canary-preview/api/sessions')
   assert.equal(localFilePath('/uploads/pic.png', '/v3/'), null)
   assert.equal(localFilePath('/assets/app.js', '/v3/'), null)
   assert.equal(localFilePath('/home/user/my%20file.png', '/v3/'), '/home/user/my file.png')
-  assert.equal(localFileUrl('/home/user/my%20file.png', '/v3/'), '/v3/api/file?path=%2Fhome%2Fuser%2Fmy%20file.png')
+  assert.equal(fileUrl('/samples/my file.png'), '/api/file?path=%2Fsamples%2Fmy%20file.png')
 
   assert.equal(linkTarget('javascript:alert(1)').kind, 'invalid')
   assert.equal(linkTarget('javascript%3Aalert(1)').kind, 'invalid')
@@ -84,16 +65,15 @@ test('tools.ts is __proto__-safe and handles view_image, codemode exec, weather,
   assert.equal(toolSummary('web.run', { weather: [{ location: 'NYC' }] }).summary, 'Weather · NYC')
   assert.equal(toolSummary('exec', { code: 'tools.exec_command({"cmd":"ls -la"})' }).name, 'Bash')
 
-  const st1 = deriveToolIntentState([
-    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
-    { uuid: '2', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', intent: 'Running tests', input: {} }] },
-  ])
-  assert.deepEqual(st1, { status: 'Running tests', working: true })
-  const st2 = deriveToolIntentState([
-    { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
-    { uuid: '2', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }] },
-  ])
-  assert.deepEqual(st2, { status: '', working: false })
+  const start = toolIntentTransition(null, { uuid: '1', role: 'user', content: [{ type: 'text', text: 'hi' }] })
+  const running = toolIntentTransition(start, {
+    uuid: '2', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', intent: 'Running tests', input: {} }],
+  })
+  assert.deepEqual(running, { status: 'Running tests', working: true })
+  const done = toolIntentTransition(running, {
+    uuid: '3', role: 'assistant', turnEnd: true, content: [{ type: 'text', text: 'all pass' }],
+  })
+  assert.deepEqual(done, { status: '', working: false })
 })
 
 test('typeAhead keeps keys typed while a new chat starts and flushes them into its draft', () => {
@@ -273,29 +253,21 @@ test('delivery prunes stale unmatched pending bubbles after post-turn or idle gr
     mergeSnapshotWithPending(finishedSnap, [opt], { working: false, nowMs: Date.parse('2026-12-12T15:09:10Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4', 'opt-1'],
   )
-  assert.equal(
-    nextPendingExpiryMs([...finishedSnap, opt], { working: false, nowMs: Date.parse('2026-12-12T15:09:10Z') }),
-    50_000,
-  )
 
   // 70s after Turn 1 finished with agent idle: stale unmatched bubble is pruned
   assert.deepEqual(
     mergeSnapshotWithPending(finishedSnap, [opt], { working: false, nowMs: Date.parse('2026-12-12T15:10:10Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4'],
   )
-  assert.deepEqual(
-    pruneStalePending([...finishedSnap, opt], { working: false, nowMs: Date.parse('2026-12-12T15:10:10Z') }).map(m => m.uuid),
-    ['agy:2', 'agy:4'],
-  )
 
   // Swallowed send on an already-idle chat expires after 120s idle grace
   const idleOpt = mkUser('opt-2', '/status', '2026-12-12T15:20:00Z')
   assert.deepEqual(
-    pruneStalePending([...finishedSnap, idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:21:00Z') }).map(m => m.uuid),
+    mergeSnapshotWithPending(finishedSnap, [idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:21:00Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4', 'opt-2'],
   )
   assert.deepEqual(
-    pruneStalePending([...finishedSnap, idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:22:05Z') }).map(m => m.uuid),
+    mergeSnapshotWithPending(finishedSnap, [idleOpt], { working: false, nowMs: Date.parse('2026-12-12T15:22:05Z') }).map(m => m.uuid),
     ['agy:2', 'agy:4'],
   )
 })
@@ -307,49 +279,7 @@ test('pageTitle uses the open chat title and falls back to the app name', () => 
   assert.equal(pageTitle(undefined), DEFAULT_PAGE_TITLE)
 })
 
-test('motionPermission caches iOS grant for the session, toggles without re-prompting, and supports orientation fallback', async () => {
-  const mem = new Map<string, string>()
-  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
-  let promptCalls = 0
-  const ios = createMotionController({
-    isSecureContext: true,
-    DeviceMotionEvent: { requestPermission: async () => { promptCalls++; return 'granted' } },
-    storage,
-  })
-  assert.deepEqual(ios.getSnapshot(), { supported: true, permission: 'unknown', enabled: true, armed: false })
-  assert.equal(await ios.toggleMocap(), 'granted')
-  assert.equal(promptCalls, 1)
-  assert.equal(ios.getSnapshot().armed, true)
-
-  // Toggling off and back on must NOT re-prompt iOS during the same page session
-  await ios.toggleMocap()
-  assert.equal(ios.getSnapshot().enabled, false)
-  assert.equal(ios.getSnapshot().armed, false)
-  await ios.toggleMocap()
-  assert.equal(ios.getSnapshot().armed, true)
-  assert.equal(await ios.requestPermission(), 'granted')
-  assert.equal(promptCalls, 1)
-
-  // Orientation fallback when DeviceMotionEvent.requestPermission is absent
-  let orientCalls = 0
-  const fallback = createMotionController({
-    isSecureContext: true,
-    DeviceMotionEvent: {},
-    DeviceOrientationEvent: { requestPermission: async () => { orientCalls++; return 'denied' } },
-  })
-  assert.equal(await fallback.toggleMocap(), 'denied')
-  assert.equal(orientCalls, 1)
-  assert.equal(fallback.getSnapshot().permission, 'denied')
-
-  // Non-iOS secure context starts granted and insecure context is unsupported
-  const android = createMotionController({ isSecureContext: true, DeviceMotionEvent: {} })
-  assert.equal(android.getSnapshot().armed, true)
-  const insecure = createMotionController({ isSecureContext: false, DeviceMotionEvent: {} })
-  assert.equal(insecure.getSnapshot().supported, false)
-  assert.equal(insecure.getSnapshot().permission, 'unsupported')
-})
-
-test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews', () => {
+test('inboxTriage filters active, snoozed and archived cards, snooze presets, swipes and clean previews', () => {
   const now = new Date('2026-12-05T14:00:00Z').getTime()
   const cards = [
     { id: '1', kind: 'needs_you' as const, source: 'email' as const, sessionId: null, chatTitle: 'Juliette', headline: 'Zelle $300', summary: '**Juliette** — requested $300', question: 'Confirm & pay', unread: true, archived: false, snoozedUntil: null, updatedAt: now - 3600_000 },
@@ -357,16 +287,11 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
     { id: '3', kind: 'needs_you' as const, source: 'chat' as const, sessionId: 's2', chatTitle: 'Pool', headline: 'Confirm pad', summary: 'Pick pad', question: null, unread: false, archived: false, snoozedUntil: now + 3600_000, updatedAt: now - 1000 },
     { id: '4', kind: 'needs_you' as const, source: 'email' as const, sessionId: null, chatTitle: 'Done', headline: 'Old bill', summary: 'Paid', question: null, unread: false, archived: true, snoozedUntil: null, updatedAt: now - 200 * 3600_000 },
   ]
-  assert.deepEqual(filterInboxCards(cards, 'action', now).map(c => c.id), ['1'])
-  assert.deepEqual(filterInboxCards(cards, 'updates', now).map(c => c.id), ['2'])
-  assert.deepEqual(filterInboxCards(cards, 'email', now).map(c => c.id), ['1'])
-  assert.deepEqual(filterInboxCards(cards, 'chat', now).map(c => c.id), ['2'])
+  assert.deepEqual(filterInboxCards(cards, 'inbox', now).map(c => c.id), ['1', '2'])
   assert.deepEqual(filterInboxCards(cards, 'snoozed', now).map(c => c.id), ['3'])
-  assert.deepEqual(filterInboxCards(cards, 'done', now).map(c => c.id), ['4'])
-  assert.equal(countStaleActive(cards, 72, now), 1)
+  assert.deepEqual(filterInboxCards(cards, 'archive', now).map(c => c.id), ['4'])
   assert.equal(previewLine(cards[0]), 'Confirm & pay')
   assert.equal(previewLine(cards[1]), 'All 5 renders finished')
-  assert.equal(ageLabel(now - 3600_000, now), '1h')
   assert.equal(computeSnoozeUntil('4h', now), now + 4 * 3600_000)
   assert.ok(computeSnoozeUntil('evening', now) > now)
   assert.ok(computeSnoozeUntil('weekend', now) > now)
@@ -375,9 +300,9 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
   assert.equal(snoozeLabel(SOMEDAY_MS, now), 'Someday')
   assert.equal(resolveSwipeAction(30), 'none')
   assert.equal(resolveSwipeAction(90), 'archive')
-  assert.equal(resolveSwipeAction(190), 'dismiss')
+  assert.equal(resolveSwipeAction(190), 'archive')
   assert.equal(resolveSwipeAction(-90), 'snooze')
-  assert.equal(resolveSwipeAction(-190), 'list')
+  assert.equal(resolveSwipeAction(-190), 'snooze')
   assert.ok(computeSnoozeUntil('tomorrow', now) > now)
   assert.ok(computeSnoozeUntil('week', now) > computeSnoozeUntil('tomorrow', now))
 })

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { setup } from './mobileFixture.mjs'
+import { mockRecorder, setup } from './mobileFixture.mjs'
 
 for (const engine of ['webkit','chromium']) {
-  test(engine + ' · tabs form a tree across chats, reload, PDF page changes, and parent closure',async t => {
+  test(engine + ' · open files form a tree across chats, reload, PDF page changes, and parent closure',async t => {
     const {page,a,b,open,touch} = await setup(t,engine)
     await open(a.externalId)
     await page.locator('.chat-column .msg-assistant').waitFor()
@@ -29,12 +29,16 @@ for (const engine of ['webkit','chromium']) {
     assert.equal(await page.getByLabel('Page number').inputValue(),'2')
     await touch('Zoom in')
     assert.equal(await page.getByLabel('Fit to width').innerText(),'150%')
-    await touch('Tabs')
+    await touch('Back to Details')
+    await touch('Back to report')
+    await touch('Back to Story plan for autumn')
+    await touch('Chat actions')
     const depths = () => page.locator('.tab-child').evaluateAll(rows => rows.map(row => +row.dataset.level))
     assert.deepEqual(await depths(),[0,1,2])
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
     await page.reload({waitUntil:'domcontentloaded'})
     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller))
+    await touch('Chat actions')
     await page.locator('.tab-child').first().waitFor()
     assert.deepEqual(await depths(),[0,1,2])
     await page.locator('.tab-child .hit-row').nth(2).tap()
@@ -43,30 +47,81 @@ for (const engine of ['webkit','chromium']) {
     await touch('Back to Details')
     await page.getByRole('link',{name:'Return'}).tap()
     await frame.getByText('Details').waitFor()
-    await touch('Tabs')
+    await touch('Back to Story plan for autumn')
+    await touch('Chat actions')
     assert.deepEqual(await depths(),[0,1,2])
     await touch('Close Details')
     assert.deepEqual(await depths(),[0,1])
-    await touch('Chat')
+    await touch('Close menu')
     assert.equal(await page.locator('.composer-input').inputValue(),'Draft A')
     await page.getByRole('link',{name:'source'}).tap()
     await frame.getByText('External source').waitFor()
     assert.equal(await page.getByRole('link',{name:'Open in browser'}).getAttribute('href'),'https://example.org/study')
-    await touch('Chat')
+    await touch('Back to Story plan for autumn')
     await touch('Chats')
     await page.getByText('Second project',{exact:true}).tap()
     await page.locator('.composer-input:enabled').waitFor()
     assert.equal(new URL(page.url()).hash,'#'+b.id)
     assert.equal(await page.locator('.composer-input').inputValue(),'')
-    await touch('Tabs')
-    assert.equal(await page.locator('.tab-group').count(),2)
-    assert.equal(await page.locator('.tab-group').first().locator('.tab-child').count(),0)
-    await page.locator('.tab-parent .hit-row').last().tap()
+    await touch('Chat actions')
+    assert.equal(await page.locator('.tab-child').count(),0)
+    assert.equal(await page.getByText('Open files',{exact:true}).count(),0)
+    await touch('Close menu')
+    await touch('Chats')
+    await page.getByText('Story plan for autumn',{exact:true}).tap()
+    await touch('Chat actions')
+    assert.equal(await page.locator('.tab-child').count(),3)
     assert.equal(await page.locator('.composer-input').inputValue(),'Draft A')
     await touch('Files')
     await page.locator('.file-row').first().waitFor()
     await touch('Project folder')
     await page.locator('.file-row').filter({ hasText:'book.pdf' }).waitFor()
+    await touch('Chat')
+    assert.equal(new URL(page.url()).hash, '#'+a.id)
+    assert.equal(await page.locator('.phone-dock').count(),0)
+    assert.equal(await page.locator('.composer-input').inputValue(),'Draft A')
+  })
+  test(engine + ' · opening an idle terminal resumes once and Back returns to the chat',async t => {
+    const {page,a,open,touch,button} = await setup(t,engine,false,'block')
+    let resumes = 0
+    await page.route('**/api/sessions/'+a.id+'/resume', route => {
+      assert.equal(route.request().method(),'POST')
+      ++resumes
+      return route.fulfill({ json:{ ok:true } })
+    })
+    await page.route(/\/api\/sessions\?/, async route => {
+      const response = await route.fetch()
+      const json = await response.json()
+      for (const s of json.sessions) if (s.id === a.id) s.hasTmux = !!resumes
+      await route.fulfill({ response, json })
+    })
+    await page.routeWebSocket(/\/api\/terminal\?/, () => {})
+    await open(a.id)
+    await page.locator('.composer-input:enabled').fill('Still here')
+    // The title switches views. It never starts an idle agent by itself.
+    const heading = page.locator('.chat-info')
+    await heading.tap()
+    await page.getByText('Terminal is idle').waitFor()
+    assert.equal(resumes,0)
+    await heading.tap()
+    assert.equal(new URL(page.url()).hash,'#'+a.id)
+    assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
+    for (let i=0; i<2; ++i) {
+      await touch('Chat actions')
+      assert.equal(await button('Interrupt').count(),0)
+      await touch('Terminal')
+      await page.locator('.terminal-host canvas').first().waitFor()
+      assert.equal(resumes,1)
+      await touch('Chat')
+      assert.equal(new URL(page.url()).hash,'#'+a.id)
+      assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
+    }
+    await heading.tap()
+    await page.locator('.terminal-host canvas').first().waitFor()
+    await heading.tap()
+    assert.equal(new URL(page.url()).hash,'#'+a.id)
+    assert.equal(await page.locator('.composer-input').inputValue(),'Still here')
+    assert.equal(resumes,1)
   })
   test(engine + ' · shortcut, search hits, native back, and the complete library',async t => {
     const {page,open,touch,b} = await setup(t,engine)
@@ -80,14 +135,18 @@ for (const engine of ['webkit','chromium']) {
     await page.goBack()
     await page.locator('.excerpt mark').first().waitFor()
     await touch('Clear search')
-    await page.locator('.filters button').last().tap()
+    assert.equal(await page.getByRole('navigation',{name:'Filter chats'}).count(),0)
+    await touch('Show automated and helper chats')
     assert.equal(await page.locator('.library-item').count(),3)
+    await touch('Hide automated and helper chats')
+    assert.equal(await page.locator('.library-item').count(),2)
     await touch('New chat')
     await page.locator('dialog[open]').waitFor()
     await touch('Close menu')
     await touch('More')
     await page.locator('.install-card').waitFor()
-    assert.equal(await page.getByRole('link',{name:'Earlier chat history'}).getAttribute('href'),'/legacy/')
+    assert.equal(await page.getByRole('link',{name:'Earlier chat history'}).count(),0)
+    assert.equal(await page.getByRole('link',{name:'Wiki'}).getAttribute('href'),'?layout=desktop#wiki')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false)
   })
 }
@@ -114,12 +173,12 @@ test('Sign-in redirect during a send leaves the draft ready to retry', async t =
   assert.deepEqual(attempts,[attempts[0],attempts[0]])
 })
 
-test('An earlier pending upload is reattached on the main address without sending anything',async t => {
+test('A pending upload is reattached at the same mount without sending anything',async t => {
   const {page,open,a} = await setup(t,'chromium')
   await open()
   await page.locator('.library-item').first().waitFor()
   await page.evaluate(id => new Promise((resolve,reject) => {
-    const req = indexedDB.open('feather-media-outbox:%2Fv3',1)
+    const req = indexedDB.open('feather-media-outbox',1)
     req.onupgradeneeded = () => req.result.createObjectStore('items',{keyPath:'id'}).createIndex('scope',['boxId','sessionId'])
     req.onerror = () => reject(req.error)
     req.onsuccess = () => {
@@ -134,18 +193,19 @@ test('An earlier pending upload is reattached on the main address without sendin
   await page.getByText('saved draft.md',{exact:true}).waitFor()
 })
 
-test('Desktop resolves a pre-upgrade bookmark to the canonical conversation or earlier site',async t => {
+test('Desktop resolves an alias to the canonical conversation and keeps unknown bookmarks on this site',async t => {
   const {page,a,open} = await setup(t,'chromium',true)
   await open(a.externalId)
   await page.locator('.app-shell .msg-assistant').waitFor()
   assert.equal(new URL(page.url()).hash,'#'+a.id)
   await page.waitForFunction(() => document.title === 'Story plan for autumn')
   const old = randomUUID()
-  await page.route('**/legacy/api/sessions?*',r => r.fulfill({json:{sessions:[{id:old}]}}))
-  await page.route('**/legacy/',r => r.fulfill({contentType:'text/html',body:'<p>Earlier transcript</p>'}))
+  const otherSites = []
+  page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/legacy/')) otherSites.push(req.method()) })
   await page.goto(new URL('/?from=bookmark#'+old,page.url()).href,{waitUntil:'domcontentloaded'})
-  await page.getByText('Earlier transcript').waitFor()
-  assert.ok(page.url().endsWith('/legacy/#'+old))
+  await page.locator('.app-shell').waitFor()
+  assert.equal(new URL(page.url()).hash,'#'+old)
+  assert.deepEqual(otherSites,[])
 })
 
 test('An old confirmation cannot erase a second draft written after leaving the conversation',async t => {
@@ -169,21 +229,7 @@ test('An old confirmation cannot erase a second draft written after leaving the 
 
 test('Closing a chat releases the microphone and recovers its unsent recording only in that chat',async t => {
   const {a,b,open,page,touch} = await setup(t,'chromium')
-  await page.addInitScript(() => {
-    window.track = { active:false, stop(){this.active=false} }
-    const stream = {getTracks:() => [window.track]}
-    Object.defineProperty(navigator,'mediaDevices',{value:{
-      getUserMedia:async () => { window.track.active=true;return stream },
-    }})
-    window.MediaRecorder = class {
-      constructor(stream){this.stream=stream;this.mimeType='audio/webm'}
-      start(){this.state='recording'}
-      stop(){
-        this.state='inactive'
-        queueMicrotask(() => { this.ondataavailable({data:new Blob(['voice'.repeat(500)])});this.onstop() })
-      }
-    }
-  })
+  await mockRecorder(page)
   await open(a.id)
   await page.locator('.composer-input:enabled').waitFor()
   await touch('Record voice memo')

@@ -22,17 +22,11 @@
 .sent-likes summary::after { content:''; width:6px; height:6px; margin:-3px 4px 0; border:solid currentColor; border-width:0 1.7px 1.7px 0; rotate:-45deg; transition:rotate .3s var(--glide); }
 .sent-likes[open] summary::after { rotate:45deg; }
 
-.chat-helpers {
-  color:var(--text); background:var(--bg-panel); border:1px solid var(--border);
-  width:min(440px,94vw); max-height:90dvh; padding:0; border-radius:calc(18px * var(--sq)); margin:auto;
-}
-.chat-helpers::backdrop { background:rgba(0,0,0,.54); }
-.chat-helpers section { padding:22px; display:grid; gap:14px; }
-.chat-helpers h2 { font-size:19px; margin:0; }
-.chat-helpers p,.chat-helpers label { color:var(--text-secondary); font-size:14px; line-height:1.45; margin:0; }
-.chat-helpers label { display:flex; gap:12px; align-items:flex-start; min-height:44px; cursor:pointer; padding-block:6px; }
-.chat-helpers input { flex:none; width:20px; height:20px; accent-color:var(--accent); margin:0; }
-.chat-helpers strong { display:block; margin-bottom:4px; color:var(--text); }
-.chat-helpers button { min-height:44px; }
-
-.phone .msg-assistant .msg-actions { margin-block:-4px; }
+.chat-helpers label { display:flex; gap:12px; align-items:center; min-height:44px; cursor:pointer; padding:9px 2px; border-bottom:1px solid var(--border); }
+.chat-helpers label span { flex:1; }
+.chat-helpers small { display:block; font-size:13px; font-weight:400; margin-top:3px; color:var(--text-muted); line-height:1.35; }
+.chat-helpers input { flex:none; appearance:none; padding:3px; width:42px; height:26px; border-radius:20px; margin:0; cursor:pointer; background:var(--border); corner-shape:round; }
+.chat-helpers input::before { content:''; display:block; width:20px; height:20px; border-radius:50%; background:var(--text); corner-shape:round; }
+.chat-helpers input:checked { background:var(--accent); }
+.chat-helpers input:checked::before { margin-left:auto; background:var(--bg-base); }
+.chat-helpers p { margin:8px 0; color:var(--text-muted); font-size:13px; }

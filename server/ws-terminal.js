@@ -1,5 +1,6 @@
 import { WebSocketServer } from 'ws'
 import pty from 'node-pty'
+import { exitReason } from './process-retry.js'
 import { tmuxIsActive, tmuxTarget } from './tmux.js'
 
 export const SHELL_SESSION = 'fshell'
@@ -25,15 +26,21 @@ export function attachTerminalWebSocket(server, { config, originGuard }) {
     const cleanEnv = { ...process.env, TERM: 'xterm-256color' }
     delete cleanEnv.TMUX
     delete cleanEnv.TMUX_PANE
+    const shell = url.pathname === '/api/shell'
+    const sid = url.searchParams.get('session')
+    if (!shell && (!sid || !tmuxIsActive(sid))) { ws.close(1000, 'session not active'); return }
+    // A shared shell outlives a dropped connection. Its name must not start
+    // with the chat session prefix.
+    const args = shell ? ['new-session', '-A', '-s', SHELL_SESSION, '-c', config.home] : ['attach', '-t', tmuxTarget(sid)]
     let term
-    if (url.pathname === '/api/shell') {
-      // One shared tmux session: the shell outlives a dropped connection and has windows ("tabs").
-      // The name must not start with `feather-`, which marks chat sessions.
-      term = pty.spawn('tmux', ['new-session', '-A', '-s', SHELL_SESSION, '-c', config.home], { name: 'xterm-256color', cols: 120, rows: 30, cwd: config.home, env: cleanEnv })
-    } else {
-      const sid = url.searchParams.get('session')
-      if (!sid || !tmuxIsActive(sid)) { ws.close(1000, 'session not active'); return }
-      term = pty.spawn('tmux', ['attach', '-t', tmuxTarget(sid)], { name: 'xterm-256color', cols: 120, rows: 30, env: cleanEnv })
+    try {
+      term = pty.spawn('tmux', args, {
+        name: 'xterm-256color', cols: 120, rows: 30, cwd: shell ? config.home : undefined, env: cleanEnv,
+      })
+    } catch (error) {
+      console.warn(`[terminal] tmux ${args[0]} failed: ${exitReason(error)}`)
+      ws.close(1011, "Couldn't open the terminal. Try again.")
+      return
     }
     term.onData(d => { try { ws.send(d) } catch {} })
     term.onExit(() => { try { ws.close() } catch {} })

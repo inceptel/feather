@@ -3,39 +3,10 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { httpError } from '../config.js'
+import { buildMatchExpr, loadSqlite, splitSnippet } from './full-text.js'
 
 const execFileAsync = promisify(execFile)
 const STALE_MS = 14 * 86_400_000
-
-async function loadSqlite() {
-  const orig = process.emitWarning
-  process.emitWarning = (w, ...rest) => {
-    if (/SQLite is an experimental feature/.test(String(w?.message || w))) return
-    return orig.call(process, w, ...rest)
-  }
-  try { return await import('node:sqlite') } finally { process.emitWarning = orig }
-}
-
-function buildFtsQuery(query) {
-  return String(query || '').split(/\s+/).filter(Boolean)
-    .map(t => t.split(/[^\p{L}\p{N}_]+/u).filter(Boolean))
-    .filter(w => w.length)
-    .map(w => `"${w.join(' ').replace(/"/g, '""')}"*`)
-    .join(' ')
-}
-
-function splitSnippet(raw) {
-  const parts = []
-  const re = /\u0001([\s\S]*?)\u0002/g
-  let last = 0, m
-  while ((m = re.exec(raw))) {
-    if (m.index > last) parts.push({ text: raw.slice(last, m.index), match: false })
-    parts.push({ text: m[1], match: true })
-    last = re.lastIndex
-  }
-  if (last < raw.length) parts.push({ text: raw.slice(last), match: false })
-  return parts.map(p => ({ ...p, text: p.text.replace(/\s+/g, ' ') })).filter(p => p.text)
-}
 
 function unquoteGitPath(raw) {
   const s = raw.trim()
@@ -191,7 +162,7 @@ export function createWikiService({ wikiDir }) {
 
   async function search(query, limit = 30) {
     await ready
-    const expr = buildFtsQuery(query)
+    const expr = buildMatchExpr(query)
     if (!expr) return []
     const pages = listPages()
     const seen = new Set()

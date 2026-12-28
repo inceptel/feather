@@ -1,0 +1,27 @@
+.chat-details b { color:#efc38e; }
+.find-field { display:flex; align-items:center; gap:9px; color:var(--text-muted); padding:0 6px 0 14px; min-height:46px;
+  background:var(--bg-elevated); border:1px solid transparent; border-radius:calc(15px * var(--sq)); }
+.find-field:focus-within { border-color:var(--accent); }
+:is(.phone,.mailbox) input[type="search"] { appearance:none; padding:0; border:0; outline:0; min-height:44px; min-width:0; flex:1; color:var(--text); background:transparent; }
+:is(.phone,.mailbox) input[type="search"]::-webkit-search-cancel-button { display:none; }
+:is(.phone,.mailbox) .hit-row { display:flex; align-items:center; gap:12px; text-align:left; width:100%; min-width:0; padding:14px 0; }
+:is(.phone,.mailbox) .library-item + .library-item { border-top:1px solid var(--border-subtle); }
+:is(.phone,.mailbox) .topic,:is(.phone,.mailbox) .file-badge {
+  position:relative; display:grid; place-items:center; width:41px; height:41px; border-radius:var(--tile); flex:none; background:var(--tint);
+}
+:is(.phone,.mailbox) .topic svg { width:21px; height:21px; }
+:is(.phone,.mailbox) .topic i {
+  position:absolute; width:12px; height:12px; border-radius:50%; right:-1px; bottom:0;
+  background:var(--accent); border:2px solid var(--bg-base);
+}
+:is(.phone,.mailbox) .hit-body { display:block; min-width:0; flex:1; }
+:is(.phone,.mailbox) .hit-title { display:flex; gap:5px; min-width:0; align-items:center; }
+:is(.phone,.mailbox) .hit-body strong { display:-webkit-box; line-height:1.32; font-size:15.5px; letter-spacing:-.015em; overflow-wrap:anywhere; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+:is(.phone,.mailbox) .hit-body small { margin-top:4px; display:flex; align-items:center; gap:4px; white-space:nowrap; color:var(--text-muted); overflow:hidden; font-size:12.5px; line-height:1.34; }
+:is(.phone,.mailbox) .hit-body small span { overflow:hidden; text-overflow:ellipsis; }
+:is(.phone,.mailbox) .hit-body small i,.chat-info small i { flex:none; width:3px; height:3px; background:currentColor; border-radius:4px; margin:0 3px; opacity:.65; }
+:is(.phone,.mailbox) .age { flex:none; align-self:flex-start; font-size:12px; color:var(--text-muted); margin-top:2px; text-align:right; }
+:is(.phone,.mailbox) .age i { display:block; width:8px; height:8px; border-radius:50%; background:var(--accent); margin:7px 0 0 auto; }
+:is(.phone,.mailbox) .mint { color:var(--accent); --tint:#1d3731; }
+:is(.phone,.mailbox) .sky { color:#9ccdec; --tint:#1d313e; }
+:is(.phone,.mailbox) .lilac { color:#c0b5f7; --tint:#302b44; }

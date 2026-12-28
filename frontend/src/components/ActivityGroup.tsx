@@ -19,7 +19,30 @@ import {
 } from '../lib/tools'
 import { ImageGallery } from './ImageGallery'
 
-export function ToolBlock(props: {
+type ActivityContext = {
+  sessionId: string
+  cwd?: string
+  resultsById: Map<string, ContentBlock>
+  onOpenLightbox: (images: InlineImageItem[], index?: number) => void
+  onOpenFile?: (path: string, line?: number) => void
+}
+
+export function ActivityBlock(props: { block: ContentBlock; context: ActivityContext }) {
+  const { block, context } = props
+  if (block.type === 'thinking' && block.thinking) return (
+    <details class="tool-card" style={{ 'border-left-color': 'var(--purple)' }}>
+      <summary style={{ color: 'var(--purple)' }}><Icon name="brain" size={14}/>Reasoning</summary>
+      <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
+        <div class="markdown" innerHTML={renderMarkdown(block.thinking)} />
+      </div>
+    </details>
+  )
+  if (block.type === 'tool_use') return <ToolBlock block={block} sessionId={context.sessionId}
+    result={block.id ? context.resultsById.get(block.id) : undefined} cwd={context.cwd}
+    onOpenLightbox={context.onOpenLightbox} onOpenFile={context.onOpenFile}/>
+}
+
+function ToolBlock(props: {
   sessionId: string
   block: ContentBlock
   result?: ContentBlock
@@ -259,19 +282,14 @@ export function ToolBlock(props: {
   )
 }
 
-export function ActivityGroup(props: {
-  sessionId: string
+export function ActivityGroup(props: ActivityContext & {
   groupKey: string
   messages: ChatMessage[]
-  resultsById: Map<string, ContentBlock>
-  cwd?: string
   open: boolean
   onToggle: (open: boolean) => void
   excludeImages?: InlineImageItem[]
   galleryCollapsed?: boolean
   onToggleGallery?: (collapsed: boolean) => void
-  onOpenLightbox: (images: InlineImageItem[], index?: number) => void
-  onOpenFile?: (path: string, line?: number) => void
 }) {
   // Long sessions can have hundreds of hidden tools. Build their cards only
   // while the activity is expanded, leaving the summary and counts available.
@@ -329,28 +347,9 @@ export function ActivityGroup(props: {
           <Icon name="chevron-down" size={15} class="turn"/>
         </summary>
         <div class="activity-body">
-          <For each={expanded() ? flatBlocks() : []}>{(block) => (
-            <>
-              <Show when={block.type === 'thinking' && block.thinking}>
-                <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                  <summary style={{ color: 'var(--purple)' }}><Icon name="brain" size={14}/>Reasoning</summary>
-                  <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
-                    <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
-                  </div>
-                </details>
-              </Show>
-              <Show when={block.type === 'tool_use'}>
-                <ToolBlock
-                  sessionId={props.sessionId}
-                  block={block}
-                  result={block.id ? props.resultsById.get(block.id) : undefined}
-                  cwd={props.cwd}
-                  onOpenLightbox={props.onOpenLightbox}
-                  onOpenFile={props.onOpenFile}
-                />
-              </Show>
-            </>
-          )}</For>
+          <For each={expanded() ? flatBlocks() : []}>{block =>
+            <ActivityBlock block={block} context={props}/>
+          }</For>
         </div>
       </details>
 

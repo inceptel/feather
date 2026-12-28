@@ -1,70 +1,74 @@
-import { Marked } from 'marked'
-import { markedHighlight } from 'marked-highlight'
+import { Marked, Renderer } from 'marked'
+import { createSignal, type Accessor } from 'solid-js'
 import DOMPurify from 'dompurify'
 import Anser from 'anser'
-import hljs from 'highlight.js/lib/core'
-import javascript from 'highlight.js/lib/languages/javascript'
-import typescript from 'highlight.js/lib/languages/typescript'
-import python from 'highlight.js/lib/languages/python'
-import bash from 'highlight.js/lib/languages/bash'
-import json from 'highlight.js/lib/languages/json'
-import css from 'highlight.js/lib/languages/css'
-import xml from 'highlight.js/lib/languages/xml'
-import rust from 'highlight.js/lib/languages/rust'
-import go from 'highlight.js/lib/languages/go'
-import diff from 'highlight.js/lib/languages/diff'
-import sql from 'highlight.js/lib/languages/sql'
-import yaml from 'highlight.js/lib/languages/yaml'
-import markdown from 'highlight.js/lib/languages/markdown'
 import { fileUrl, localFilePath } from './path.ts'
 import { addHeadingIds, linkTarget } from './linkTarget.ts'
-import { createKatexExtension, mathOnlyInline, renderMathCode } from './markdownMath.ts'
+import { createKatexExtension, mathOnlyInline } from './markdownMath.ts'
 import { enhanceMarkdownTables } from './markdownTable.ts'
 
-const langs: Record<string, any> = {
-  javascript, js: javascript, typescript, ts: typescript, python, py: python,
-  bash, sh: bash, shell: bash, json, css, html: xml, xml, rust, go, diff, sql, yaml, yml: yaml, markdown, md: markdown,
+// The parser owns the decision to load a renderer. Prices, ordinary backticks,
+// plain fences and unsupported languages need neither download.
+const languages = new Set(('javascript js jsx mjs cjs typescript ts tsx mts cts python py gyp ipython ' +
+  'bash shell sh zsh json jsonc json5 css xml html xhtml rss atom xjb xsd xsl plist wsf svg ' +
+  'rust rs go golang diff patch sql yaml yml markdown md mkdown mkd').split(' '))
+const language = (info?: string) => info?.trim().toLowerCase().split(/\s+/, 1)[0] || ''
+const mathFence = (lang: string) => /^(math|latex|tex)$/.test(lang)
+const [syntax, setSyntax] = createSignal<typeof import('./syntax').default | null>()
+let math: typeof import('katex').default | null | undefined
+let mathLoad: Promise<void> | undefined
+let syntaxLoad: Promise<void> | undefined
+
+function loadMath() {
+  return mathLoad ??= Promise.all([
+    import('katex'), typeof document !== 'undefined' && import('katex/dist/katex.min.css'),
+  ]).then(([mod]) => { math = mod.default }).catch(error => {
+    console.warn('[markdown] math unavailable, showing source', error)
+    math = null
+  })
 }
-for (const [k, v] of Object.entries(langs)) hljs.registerLanguage(k, v)
+
+function loadSyntax() {
+  return syntaxLoad ??= import('./syntax.ts').then(mod => { setSyntax(mod.default) }).catch(error => {
+    console.warn('[markdown] syntax colors unavailable', error)
+    setSyntax(null)
+  })
+}
+
+function highlight(code: string, lang: string) {
+  if (!languages.has(lang)) return
+  const hljs = syntax()
+  if (hljs === undefined) void loadSyntax()
+  return hljs?.highlight(code, { language: lang }).value
+}
 
 export function highlightSource(code: string, ext: string): string {
-  const lang = hljs.getLanguage(ext) ? ext : ''
-  const raw = lang ? hljs.highlight(code, { language: lang }).value : Anser.escapeForHtml(code)
+  const raw = highlight(code, ext.toLowerCase()) ?? Anser.escapeForHtml(code)
   return DOMPurify.sanitize(raw, { ADD_ATTR: ['class'], FORBID_TAGS: ['style'] })
 }
 
-const marked = new Marked(
-  {
-    gfm: true,
-    breaks: true,
-    renderer: {
-      code({ text, lang }: { text: string; lang?: string }) {
-        const l = (lang || '').trim().toLowerCase()
-        if (l === 'math' || l === 'latex' || l === 'tex') {
-          const html = renderMathCode(text, true)
-          if (html) return `<div class="katex-block">${html}</div>`
-        }
-        return false
-      },
-      codespan({ text }: { text: string }) {
-        const m = mathOnlyInline(text)
-        if (m) {
-          const html = renderMathCode(m.expr, m.display)
-          if (html) return html
-        }
-        return false
-      },
+function renderMath(raw: string, displayMode: boolean) {
+  return math?.renderToString(raw.trim(), { throwOnError: false, displayMode }) ?? Anser.escapeForHtml(raw)
+}
+
+const fallback = new Renderer()
+const marked = new Marked({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    code(token) {
+      const lang = language(token.lang)
+      if (mathFence(lang)) return `<div class="katex-block">${renderMath(token.text, true)}</div>`
+      const text = highlight(token.text, lang)
+      if (text === undefined) return false
+      return fallback.code({ ...token, text, escaped: true }).replace('class="language-', 'class="hljs language-')
+    },
+    codespan({ text }) {
+      const m = mathOnlyInline(text)
+      return m ? renderMath(m.expr, m.display) : false
     },
   },
-  markedHighlight({
-    langPrefix: 'hljs language-',
-    highlight(code, lang) {
-      if (lang && hljs.getLanguage(lang)) return hljs.highlight(code, { language: lang }).value
-      return code
-    },
-  }),
-  createKatexExtension({ throwOnError: false }),
-)
+}, createKatexExtension(renderMath))
 
 if (typeof DOMPurify.addHook === 'function') DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (node.nodeName === 'A' && data.attrName === 'href') {
@@ -97,23 +101,49 @@ if (typeof DOMPurify.addHook === 'function') DOMPurify.addHook('uponSanitizeAttr
   }
 })
 
-const cache = new Map<string, string>()
+const cache = new Map<string, string | Accessor<string | undefined>>()
 
-export function parseMarkdownHtml(text: string): string {
-  return marked.parse(String(text || '').trimEnd()) as string
+export function parseMarkdownHtml(text: string): string | Promise<string> {
+  const tokens = marked.lexer(String(text || '').trimEnd())
+  if (!/[$`~]/.test(text)) return marked.parser(tokens)
+  const pending = new Set<Promise<void>>()
+  marked.walkTokens(tokens, token => {
+    if (token.type === 'code') {
+      const lang = language(token.lang)
+      if (languages.has(lang) && syntax() === undefined) pending.add(loadSyntax())
+      if (mathFence(lang) && math === undefined) pending.add(loadMath())
+    } else if (math === undefined && (token.type === 'inlineKatex' || token.type === 'blockKatex' ||
+      (token.type === 'codespan' && mathOnlyInline(token.text)))) pending.add(loadMath())
+  })
+  return pending.size ? Promise.all(pending).then(() => marked.parser(tokens)) : marked.parser(tokens)
 }
 
-export function renderMarkdown(text: string): string {
-  const hit = cache.get(text)
-  if (hit !== undefined) return hit
-  const html = parseMarkdownHtml(text)
-  const safe = DOMPurify.sanitize(html, {
+function sanitize(html: string) {
+  return DOMPurify.sanitize(html, {
     ADD_ATTR: ['class', 'target', 'rel', 'data-local-file', 'data-local-line', 'data-local-fragment', 'data-local-relative', 'data-anchor-hash', 'data-local-src'],
     FORBID_TAGS: ['style'],
   })
+}
+
+// Only the first use of a formatter is asynchronous. All other messages
+// (including plain text on the first load) render in the current frame.
+export function renderMarkdown(text: string): string | undefined {
+  const hit = cache.get(text)
+  if (hit !== undefined) return typeof hit === 'string' ? hit : hit()
   if (cache.size > 1500) cache.delete(cache.keys().next().value!)
-  cache.set(text, safe)
-  return safe
+  const parsed = parseMarkdownHtml(text)
+  if (typeof parsed === 'string') {
+    const safe = sanitize(parsed)
+    cache.set(text, safe)
+    return safe
+  }
+  const [html, setHtml] = createSignal<string>()
+  cache.set(text, html)
+  void parsed.then(value => setHtml(sanitize(value))).catch(error => {
+    console.warn('[markdown] showing unformatted text', error)
+    setHtml(Anser.escapeForHtml(text))
+  })
+  return html()
 }
 
 export function ansiToHtml(raw: string): string {

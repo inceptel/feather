@@ -6,6 +6,9 @@
 .phone .chat-info strong,.phone .crumb strong,.phone .crumb small { line-height:1.35; display:block; font-size:15.5px; max-width:100%;
   white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .phone .chat-info small,.phone .crumb small { display:flex; gap:4px; align-items:center; font-size:12px; color:var(--text-muted); }
+.conversation-stack { --composer-inset:var(--bottom); margin-bottom:var(--composer-inset); }
+/* The composer already has 10px of padding below the box. */
+.conversation-stack.installed-chat { --composer-inset:min(13px,var(--bottom)); }
 .conversation-stack,.thread,.reader,.reading-area { position:relative; flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; }
 .thread { position:absolute; inset:0; }
 .thread.under { visibility:hidden; pointer-events:none; }
@@ -50,24 +53,20 @@
 .phone .composer-inner { gap:5px; }
 .phone .composer-row {
   border-radius:calc(23px * var(--sq)); border:1px solid var(--border); background:var(--bg-elevated);
-  display:grid; grid-template-columns:44px 44px 44px 1fr auto 44px; gap:0 2px; padding:0 5px 5px;
+  align-items:flex-end; gap:2px; padding:5px;
 }
 .phone .composer-row:focus-within { border-color:#4b816f; }
-.phone .composer-row .composer-input { width:100%; min-width:0; grid-column:1/-1; grid-row:1; padding:11px;
+.phone .composer-row .composer-input { min-width:0; padding:10px 4px;
   font:16px/1.45 var(--sans); background:transparent; min-height:44px; border:0; outline:0; resize:none; max-height:min(28dvh,180px); }
 .phone .composer-row .icon-btn { min-width:44px; height:44px; background:transparent; color:var(--text-secondary);
   padding:0 5px; border:none; border-radius:calc(14px * var(--sq)); }
 .phone .composer-row .icon-btn.btn-danger { color:var(--text); font-weight:610; padding:0 9px; }
-.phone .composer-row > .icon-btn:nth-last-of-type(2) { grid-column:5; }
-.phone .composer-row > .btn-primary { grid-column:6; }
 .phone .composer-row .btn-primary { background:var(--accent); border-radius:var(--tile); padding:0; width:44px; height:44px; color:#0a2a20; }
 .phone .composer-row .btn-primary:disabled { color:var(--text-muted); opacity:1; background:var(--border); }
-.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(env(safe-area-inset-top) + 10px) 12px calc(10px + var(--bottom)); }
-.phone .composer-fullscreen .composer-row { grid-template-rows:minmax(0,1fr) 44px; min-height:0; }
-.phone .composer-fullscreen .composer-input { height:100%!important; max-height:none; font-size:17px; }
-.phone .history-popover { position:absolute; bottom:calc(100% - 4px); left:12px; right:12px; max-height:min(50dvh,320px); z-index:15; }
-.phone .composer-fullscreen .history-popover { bottom:76px; }
-.phone .history-item,.phone .attach-x,.phone .history-popover .btn,.phone .composer-status-bar .btn { min-height:44px!important; min-width:44px; }
+.phone .composer-fullscreen { position:fixed; z-index:90; inset:0; height:100%; padding:calc(var(--safe-top) + 10px) 12px calc(10px + var(--composer-inset)); }
+.phone .composer-fullscreen .composer-inner { min-height:0; }
+.phone .composer-fullscreen .composer-input { max-height:none; font-size:17px; }
+.phone .attach-x,.phone .composer-status-bar .btn { min-height:44px!important; min-width:44px; }
 .phone .attach-strip { flex-wrap:nowrap; overflow-x:auto; }
 .phone .attach-chip { flex:none; }
 .keyboard .phone .composer:not(.composer-fullscreen) { padding-bottom:6px; }
@@ -76,8 +75,7 @@
   .phone .conversation-head,.phone .reader-top { height:47px; }
   .phone .chat-column { gap:10px; }
   .phone .terminal-keys { padding:3px 4px; }
-  .phone .composer:not(.composer-fullscreen) .composer-row { grid-template-columns:44px 44px minmax(0,1fr) 44px auto 44px; padding:2px 6px; }
-  .phone .composer:not(.composer-fullscreen) .composer-input { grid-column:3; max-height:84px; }
+  .phone .composer:not(.composer-fullscreen) .composer-input { max-height:84px; }
 }
 @media (max-width: 380px) {
   .phone .conversation-head .back-chats { width:44px; padding:0; justify-content:center; }

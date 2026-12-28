@@ -8,7 +8,7 @@ export function createSidecarStack({ config, chats, isTmuxActive, now = Date.now
   let sidecar
   const deliveries = createSidecarDelivery({
     file: path.join(config.sidecarsDir, 'deliveries.json'),
-    sendToChat: (id, text, opts) => chats.sendToChat(id, text, opts),
+    sendToChat: (id, text, opts) => chats.sendToChat(id, text, { ...opts, automatic: true }),
     transcriptFor: (id) => ({ path: chats.resolveTranscriptPath(id), adapter: chats.resolveAdapter(id) }),
     // Proof that a chat is between turns: its process is gone, or its transcript ends on a finished turn.
     isIdle: (id) => !isTmuxActive(id) || chats.getMessages(id, 1).turnEnded === true,

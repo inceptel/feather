@@ -44,6 +44,7 @@ function restoreReadingPosition(scroll: HTMLElement, column: HTMLElement, positi
 export function createReadingPosition(onFollow: (following: boolean) => void) {
   let following = true
   let lastTop = 0
+  let lastHeight = 0
   let position: ReadingPosition | undefined
 
   function follow(value: boolean) {
@@ -54,7 +55,8 @@ export function createReadingPosition(onFollow: (following: boolean) => void) {
 
   function bottom(scroll: HTMLElement, smooth: boolean) {
     follow(true)
-    scroll.scrollTo({ top: scroll.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    lastHeight = scroll.scrollHeight
+    scroll.scrollTo({ top: lastHeight, behavior: smooth ? 'smooth' : 'auto' })
     lastTop = scroll.scrollTop
   }
 
@@ -64,15 +66,18 @@ export function createReadingPosition(onFollow: (following: boolean) => void) {
     if (!scroll.clientHeight) return false
     const selection = document.getSelection()
     const selecting = selection && !selection.isCollapsed && scroll.contains(selection.anchorNode)
-    // Allow fractional scroll rounding. Even a small swipe up is deliberate.
+    // A taller pane can clamp scrollTop before new replies arrive in the
+    // same frame. Only movement above the old content's new limit is a swipe.
+    const keptTop = Math.min(lastTop, lastHeight - scroll.clientHeight)
     const atBottom = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2
-    if (following && (selecting || (scroll.scrollTop < lastTop && !atBottom()))) follow(false)
+    if (following && (selecting || (scroll.scrollTop < keptTop && !atBottom()))) follow(false)
     if (!following) {
       restoreReadingPosition(scroll, column, position)
       if (atBottom() && !selecting) follow(true)
       else position = readingPosition(scroll, column)
     }
     lastTop = scroll.scrollTop
+    lastHeight = scroll.scrollHeight
     return following
   }
 

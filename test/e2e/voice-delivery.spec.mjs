@@ -1,34 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setup } from './mobileFixture.mjs'
+import { mockRecorder, setup } from './mobileFixture.mjs'
 import { readNote } from '../../frontend/src/replies/format.ts'
 
 const original = 'We could walk down to the creek.'
 const other = 'The trail map is in the car.'
 const transcript = 'Take the footbridge.'
 const nextDraft = 'Which map should I bring?'
-
-// Keep the recorder's stop callback asynchronous, as on a phone. No microphone,
-// transcription service or agent is needed. The fixture blocks unhandled writes.
-async function mockRecorder(page) {
-  await page.addInitScript(() => {
-    const track = { stop() {} }
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track] }) },
-    })
-    window.MediaRecorder = class {
-      constructor(stream) { this.stream = stream; this.mimeType = 'audio/webm' }
-      start() { this.state = 'recording' }
-      stop() {
-        this.state = 'inactive'
-        queueMicrotask(() => {
-          this.ondataavailable({ data: new Blob([new Uint8Array(1600)]) })
-          this.onstop()
-        })
-      }
-    }
-  })
-}
 
 for (const engine of ['chromium', 'webkit']) {
   for (const changeReply of [false, true]) {
@@ -141,7 +119,7 @@ for (const engine of ['chromium', 'webkit']) {
 
 for(const engine of ['chromium','webkit']) {
   test(engine+' phone · a reload during voice delivery keeps the exact files, quote and pending likes',async t=>{
-    const {open,page,a,button,touch}=await setup(t,engine,false,'block',0,false)
+    const {open,page,a,button,touch}=await setup(t,engine,false,'block')
     a.say(original)
     a.say(other)
     await mockRecorder(page)

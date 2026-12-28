@@ -13,7 +13,7 @@ import {
   extractImagesFromToolBlocks,
   type InlineImageItem,
 } from '../lib/mediaExtract'
-import { ToolBlock } from './ActivityGroup'
+import { ActivityBlock } from './ActivityGroup'
 import { ImageGallery } from './ImageGallery'
 import { TextWithAttachments } from './TextWithAttachments'
 
@@ -139,24 +139,7 @@ export function MessageBubble(props: {
                 onOpenFile={props.onOpenFile}
               />
             </Show>
-            <Show when={block.type === 'thinking' && block.thinking}>
-              <details class="tool-card" style={{ 'border-left-color': 'rgba(192,132,252,0.5)' }}>
-                <summary style={{ color: 'var(--purple)' }}><Icon name="brain" size={14}/>Reasoning</summary>
-                <div class="tool-body" style={{ padding: '10px 12px', 'font-size': '12.5px', color: 'var(--text-secondary)' }}>
-                  <div class="markdown" innerHTML={renderMarkdown(block.thinking!)} />
-                </div>
-              </details>
-            </Show>
-            <Show when={block.type === 'tool_use'}>
-              <ToolBlock
-                sessionId={props.sessionId}
-                block={block}
-                result={block.id ? props.resultsById.get(block.id) : undefined}
-                cwd={props.cwd}
-                onOpenLightbox={props.onOpenLightbox}
-                onOpenFile={props.onOpenFile}
-              />
-            </Show>
+            <ActivityBlock block={block} context={props}/>
           </>
         )}</For>
 

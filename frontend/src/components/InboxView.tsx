@@ -1,544 +1,221 @@
-import { plainLabel, topicIcon } from '../lib/plainLabel'
-import { glide } from '../lib/glide'
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { Search, X } from 'lucide-solid'
 import { Count, Icon } from './Icon'
+import { FeatherMark } from './FeatherMark'
+import { createPresence } from '../lib/presence'
+import { bulkMarkInbox, markInbox, type InboxCard, type InboxPatch, type SessionItem } from '../api'
+import { glide } from '../lib/glide'
 import { createInboxClock } from '../lib/inboxClock'
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import type { Mailbox } from '../lib/inboxMailbox'
 import {
-  addAutoSwipeRule, bulkMarkInbox, fetchInbox, fetchInboxCopilotStatus, fetchInboxTabs,
-  huhAllInbox, markInbox, moveInboxToList, replyInbox, runInboxCopilot, sendInboxCopilotFeedback,
-  type AutoSwipeAction, type InboxAttachment, type InboxAutoTab, type InboxCard,
-  type InboxCopilotStatus, type InboxCounts, type InboxVoiceResult,
-} from '../api'
-import {
-  collectVisibleCardIds, computeSnoozeUntil, countStaleActive, filterInboxCards,
-  isEditableTarget, SNOOZE_PRESET_LABELS, type InboxFilter, type SnoozePreset,
+  filterInboxCards, formatElapsedDuration, isEditableTarget, previewLine, snoozeLabel, type InboxFilter,
 } from '../lib/inboxTriage'
-import { InboxHotMicBar } from './InboxHotMicBar'
-import { InboxListModal, InboxZeroHelperModal, InboxZeroState } from './InboxMailboxModals'
-import { InboxFullscreenModal } from './InboxRichCard'
-import { InboxRouterDrawer } from './InboxRouterDrawer'
+import type { ChatIcon } from '../mobile/chatIcons'
+import { shortTime, titleFor } from '../mobile/library'
+import { LibraryRow } from './LibraryRow'
 import { InboxSnoozeModal } from './InboxSnoozeModal'
 import { InboxSwipeRow } from './InboxSwipeRow'
-import { InboxThreadPane } from './InboxThreadPane'
 
-type UndoEntry = {
-  label: string
-  ids: string[]
-  patch: { archived?: boolean; unread?: boolean; snoozedUntil?: number | null }
-  learn?: { match: string; action: AutoSwipeAction }
-}
-
-const EMPTY_COUNTS: InboxCounts = { action: 0, updates: 0, email: 0, chat: 0, alert: 0, snoozed: 0, unread: 0 }
+const folders = { inbox: 'Inbox', snoozed: 'Snoozed', archive: 'Archive' }
+const symbols = { inbox: 'inbox', snoozed: 'alarm', archive: 'archive' } as const
+const empty = {
+  inbox: { icon: 'check', title: 'You’re at Inbox Zero' },
+  snoozed: { icon: 'moon', title: 'Nothing snoozed' },
+  archive: { icon: 'archive', title: 'No archived items' },
+} as const
 
 export function InboxView(props: {
-  refreshTick: number
+  model: Mailbox
+  sessions: SessionItem[]
+  icon: (id: string, title: string) => ChatIcon
+  phone?: boolean
   onOpenChat: (id: string) => void
-  onUnreadChange: (n: number) => void
 }) {
-  const [cards, setCards] = createSignal<InboxCard[]>([])
-  const [counts, setCounts] = createSignal<InboxCounts>(EMPTY_COUNTS)
-  const [filter, setFilter] = createSignal<InboxFilter>('all')
-  const [autoTabs, setAutoTabs] = createSignal<InboxAutoTab[]>([])
-  const [activeTabId, setActiveTabId] = createSignal<string>('all')
-  const [tabsBusy, setTabsBusy] = createSignal(false)
-  const [query, setQuery] = createSignal('')
-  const [selectedId, setSelectedId] = createSignal<string | null>(null)
-  const [mobileInChat, setMobileInChat] = createSignal(false)
-  const [routerOpen, setRouterOpen] = createSignal(false)
-  const [zeroOpen, setZeroOpen] = createSignal(false)
-  const [snoozeTarget, setSnoozeTarget] = createSignal<InboxCard | null>(null)
-  const [listTarget, setListTarget] = createSignal<InboxCard | null>(null)
-  const [huhBusy, setHuhBusy] = createSignal(false)
-  const [copilot, setCopilot] = createSignal<InboxCopilotStatus | null>(null)
-  const [undo, setUndo] = createSignal<UndoEntry | null>(null)
-  const [fullscreen, setFullscreen] = createSignal<{ card: InboxCard; attachment?: InboxAttachment | null } | null>(null)
-
-  let listScrollRef: HTMLDivElement | undefined
-  let focusReplyFn: (() => void) | null = null
-  let undoTimer: ReturnType<typeof setTimeout> | undefined
-  let tabReqSeq = 0
-
-  const getVisibleCardIds = () => collectVisibleCardIds(listScrollRef, visible())
-
-  const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
-  const rowTime = createInboxClock(() => visible().some(c => c.liveActivity?.working))
-  const staleCount = createMemo(() => countStaleActive(cards(), 72))
-  const activeCardSet = createMemo(() => new Set(filterInboxCards(cards(), 'all').map(c => c.id)))
-  const liveAutoTabs = createMemo(() => {
-    const alive = activeCardSet()
-    return autoTabs()
-      .map(t => ({ ...t, cardIds: t.cardIds.filter(id => alive.has(id)) }))
-      .filter(t => t.cardIds.length > 0)
-  })
-  const activeAutoTab = createMemo(() => liveAutoTabs().find(t => t.id === activeTabId()) || null)
-
-  createEffect(() => {
-    if (activeTabId() !== 'all' && autoTabs().length > 0 && !activeAutoTab()) {
-      setActiveTabId('all')
-    }
-  })
-
+  const box = props.model
+  const [expanded, setExpanded] = createSignal('')
+  const [snooze, setSnooze] = createSignal<InboxCard>()
+  const sheet = createPresence(() => !!snooze())
+  const last = createMemo<InboxCard | undefined>(previous => snooze() || previous)
+  const [notice, setNotice] = createSignal<{ text: string; undo?: () => Promise<unknown> }>()
+  const sessions = createMemo(() => new Map(props.sessions.map(s => [s.id, s])))
+  const session = (card: InboxCard) => card.sessionId ? sessions().get(card.sessionId) : undefined
+  const title = (card: InboxCard) => titleFor(session(card), card.chatTitle || card.headline)
   const visible = createMemo(() => {
-    let base = filterInboxCards(cards(), filter())
-    if (isInboxBucket() && activeTabId() !== 'all') {
-      const tab = activeAutoTab()
-      if (!tab) return []
-      const set = new Set(tab.cardIds)
-      base = base.filter(c => set.has(c.id))
-    }
-    const q = query().trim().toLowerCase()
-    if (!q) return base
-    return base.filter(c => `${c.chatTitle} ${c.headline} ${c.summary} ${c.question || ''}`.toLowerCase().includes(q))
+    const list = filterInboxCards(box.cards, box.filter())
+    const query = box.query().trim().toLowerCase()
+    return query ? list.filter(c => [title(c), c.headline, c.summary, c.question, c.rawText]
+      .some(text => text?.toLowerCase().includes(query))) : list
   })
+  const snoozed = createMemo(() => filterInboxCards(box.cards, 'snoozed').length)
+  const active = () => box.filter() === 'inbox'
+  const questions = createMemo(() => active() ? visible().filter(c => c.kind === 'needs_you') : [])
+  const updates = createMemo(() => active() ? visible().filter(c => c.kind !== 'needs_you') : visible())
+  const ordered = createMemo(() => [...questions(), ...updates()])
+  const now = createInboxClock(() => visible().some(c => c.liveActivity?.working))
+  let tabs!: HTMLDivElement, list!: HTMLDivElement, search!: HTMLInputElement
+  let timer: ReturnType<typeof setTimeout>
+  glide(() => tabs, '[aria-selected="true"]')
 
-  const obviousArchives = createMemo(() =>
-    visible().filter(c => !c.archived && c.suggestion?.action === 'archive' && (c.suggestion?.confidence ?? 0) >= 0.85),
-  )
-
-  const selectedCard = createMemo(() => {
-    const id = selectedId()
-    const list = visible()
-    return list.find(c => c.id === id) || list[0] || null
-  })
-
-  function showToast(entry: UndoEntry) {
-    clearTimeout(undoTimer)
-    setUndo(entry)
-    undoTimer = setTimeout(() => setUndo(null), 7000)
+  function reset() {
+    list.scrollTop = box.scroll = 0
+    setExpanded('')
   }
 
-  async function loadTabs(force = false) {
-    const seq = ++tabReqSeq
-    setTabsBusy(true)
+  function toast(text: string, undo?: () => Promise<unknown>) {
+    clearTimeout(timer)
+    setNotice({ text, undo })
+    timer = setTimeout(() => setNotice(), 7000)
+  }
+
+  async function change(action: () => Promise<unknown>) {
     try {
-      const res = await fetchInboxTabs(force)
-      if (seq !== tabReqSeq) return
-      const next = res.tabs || []
-      setAutoTabs(next)
-      if (activeTabId() !== 'all' && !next.some(t => t.id === activeTabId())) {
-        setActiveTabId('all')
-      }
-    } catch (err: any) {
-      if (seq === tabReqSeq) console.warn('[inbox] tabs failed:', err?.message || err)
-    } finally { if (seq === tabReqSeq) setTabsBusy(false) }
-  }
-
-  async function load(refreshTabs = true) {
-    try {
-      const res = await fetchInbox(filter() === 'done')
-      setCards(res.cards)
-      if (res.counts) setCounts(res.counts)
-      const totalOpen = res.counts
-        ? (res.counts.action || 0) + (res.counts.updates || 0)
-        : (res.actionCount ?? res.unread)
-      props.onUnreadChange(totalOpen)
-      if (refreshTabs && isInboxBucket()) void loadTabs(false)
-      void fetchInboxCopilotStatus().then(setCopilot).catch(() => {})
-    } catch (err: any) {
-      console.warn('[inbox] load failed:', err?.message || err)
+      await action()
+      await box.refresh()
+    } catch (e) {
+      console.warn('[inbox] update failed', e)
+      toast('Couldn’t update the Inbox. Try again.')
     }
   }
 
-  createEffect(() => {
-    void props.refreshTick
-    void filter()
-    void load()
-  })
-
-  function switchTopMode(mode: 'snoozed' | 'inbox' | 'done') {
-    setMobileInChat(false)
-    setFilter(mode === 'inbox' ? 'all' : mode)
-  }
-
-  function selectCard(card: InboxCard) {
-    setSelectedId(card.id)
-    setMobileInChat(true)
-    if (card.unread) {
-      setCards(prev => prev.map(c => c.id === card.id ? { ...c, unread: false } : c))
-      void markInbox(card.id, { unread: false }).catch(() => {})
-    }
-  }
-
-  function advanceAfterRemove(removedId: string) {
-    const list = visible()
-    const idx = list.findIndex(c => c.id === removedId)
-    const next = list[idx + 1] || list[idx - 1] || null
-    setSelectedId(next?.id || null)
-    if (!next) setMobileInChat(false)
-  }
-
-  async function toggleArchive(card: InboxCard, labelOverride?: string) {
-    const nextArch = !card.archived
-    if (nextArch) advanceAfterRemove(card.id)
-    setCards(prev => prev.map(c => c.id === card.id ? { ...c, archived: nextArch, unread: false, snoozedUntil: null } : c))
-    await markInbox(card.id, { archived: nextArch, unread: false })
-    if (nextArch) {
-      const match = (card.chatTitle || card.headline || '').trim()
-      showToast({
-        label: labelOverride || 'Archived',
-        ids: [card.id],
-        patch: { archived: false, unread: true },
-        learn: match ? { match, action: 'archive' } : undefined,
-      })
-    } else {
-      showToast({ label: 'Moved back to Inbox', ids: [], patch: {} })
-    }
-    await load()
-  }
-
-  async function archiveActiveTab() {
-    const tab = activeAutoTab()
-    const ids = visible().map(c => c.id)
-    if (!tab || !ids.length) return
-    const res = await bulkMarkInbox({ ids, patch: { archived: true } })
-    setActiveTabId('all')
-    if (res.count > 0) {
-      showToast({ label: `Archived ${tab.label} (${res.count})`, ids: res.ids, patch: { archived: false, unread: true } })
-    }
-    await load()
-  }
-
-  async function snoozeUntilMs(card: InboxCard, until: number, label: string) {
-    setSnoozeTarget(null)
-    advanceAfterRemove(card.id)
-    setCards(prev => prev.map(c => c.id === card.id ? { ...c, snoozedUntil: until, archived: false, unread: false } : c))
-    await markInbox(card.id, { snoozedUntil: until })
-    showToast({ label, ids: [card.id], patch: { snoozedUntil: null, unread: true } })
-    await load()
-  }
-
-  async function snooze(card: InboxCard, preset: SnoozePreset) {
-    await snoozeUntilMs(card, computeSnoozeUntil(preset), SNOOZE_PRESET_LABELS[preset])
-  }
-
-  async function handleMoveList(card: InboxCard, bucket: 'read' | 'buy' | 'watch', always: boolean) {
-    setListTarget(null)
-    advanceAfterRemove(card.id)
-    await moveInboxToList(card.id, bucket)
-    if (always && (card.chatTitle || card.headline)) {
-      await addAutoSwipeRule({ match: card.chatTitle || card.headline, action: `list_${bucket}` as AutoSwipeAction, applyExisting: true })
-    }
-    showToast({
-      label: `Moved to ${bucket.toUpperCase()}${always ? ' · Auto-Swipe saved' : ''}`,
-      ids: [card.id],
-      patch: { archived: false, unread: true },
+  function update(card: InboxCard, patch: InboxPatch, text: string) {
+    const { id, archived, snoozedUntil, unread } = card
+    void change(async () => {
+      await markInbox(id, patch)
+      toast(text, () => markInbox(id, { archived, snoozedUntil: snoozedUntil || null, unread }))
     })
-    await load()
+  }
+  function archive(card: InboxCard) {
+    update(card, { archived: !card.archived }, card.archived ? 'Restored to Inbox' : 'Archived')
+  }
+  function archiveUpdates() {
+    const unread = new Set(updates().filter(c => c.unread).map(c => c.id))
+    void change(async () => {
+      const { ids } = await bulkMarkInbox({ scope: 'updates', patch: { archived: true } })
+      if (!ids.length) return
+      toast(ids.length === 1 ? 'Archived 1 update' : 'Archived ' + ids.length + ' updates', () =>
+        Promise.all([true, false].map(wasUnread => {
+          const group = ids.filter(id => unread.has(id) === wasUnread)
+          return group.length && bulkMarkInbox({ ids: group, patch: { archived: false, unread: wasUnread } })
+        })))
+    })
   }
 
-  async function sendSingleHuh(card: InboxCard) {
-    setListTarget(null)
-    await replyInbox(card.id, 'huh', true)
-    showToast({ label: `Sent “huh” to ${card.chatTitle || card.headline}`, ids: [], patch: {} })
-    await load()
+  function undo() {
+    const action = notice()?.undo
+    if (!action) return
+    setNotice()
+    void change(action)
   }
 
-  async function handleSweep(scope: 'updates' | 'older_than' | 'source' | 'all_active', label: string, source?: string) {
-    const res = await bulkMarkInbox({ scope, olderThanHours: 72, source, patch: { archived: true } })
-    setZeroOpen(false)
-    if (res.count > 0) showToast({ label: `${label} (${res.count})`, ids: res.ids, patch: { archived: false, unread: true } })
-    await load()
-  }
-
-  async function handleVoiceExecuted(res: InboxVoiceResult) {
-    if (res.switchTabId) {
-      setFilter('all')
-      setActiveTabId(res.switchTabId)
-      setMobileInChat(false)
+  function row(card: InboxCard) {
+    const open = () => expanded() === card.id
+    function expand() {
+      setExpanded(open() ? '' : card.id)
+      if (open() && !card.sessionId && card.unread) void change(() => markInbox(card.id, { unread: false }))
     }
-    if (res.openCardId) {
-      setSelectedId(res.openCardId)
-      setMobileInChat(true)
+    function visit() {
+      if (!card.sessionId) return expand()
+      box.scroll = list.scrollTop
+      props.onOpenChat(card.sessionId)
     }
-    await load()
-  }
-
-  async function undoByIds(ids: string[]) {
-    if (!ids.length) return
-    await bulkMarkInbox({ ids, patch: { archived: false, snoozedUntil: null, unread: true } })
-    await load()
-  }
-
-  async function learnFromToast() {
-    const u = undo()
-    if (!u?.learn) return
-    const res = await addAutoSwipeRule({ match: u.learn.match, action: u.learn.action, applyExisting: true })
-    showToast({ label: `Auto-Swipe saved for “${u.learn.match.slice(0, 22)}” (${res.appliedCount} swept)`, ids: [], patch: {} })
-    await load()
-  }
-
-  async function runUndo() {
-    const u = undo()
-    if (!u) return
-    clearTimeout(undoTimer)
-    setUndo(null)
-    if (u.ids.length) await bulkMarkInbox({ ids: u.ids, patch: u.patch })
-    await load()
-  }
-
-  async function handleHuhAll() {
-    if (huhBusy()) return
-    setHuhBusy(true)
-    try {
-      const res = await huhAllInbox({ limit: 20 })
-      showToast({ label: `Sent HUH check-in to ${res.count} chat${res.count === 1 ? '' : 's'}`, ids: [], patch: {} })
-      await load()
-    } catch (err: any) {
-      showToast({ label: err?.message || 'HUH All failed', ids: [], patch: {} })
-    } finally { setHuhBusy(false) }
-  }
-
-  async function triggerCopilot(force = false) {
-    try {
-      const st = await runInboxCopilot({ force })
-      setCopilot(st)
-      showToast({ label: st.started ? 'Gemini Co-Pilot prepping your cards…' : 'Gemini Co-Pilot already running…', ids: [], patch: {} })
-    } catch (err: any) {
-      showToast({ label: err?.message || 'Co-Pilot failed to start', ids: [], patch: {} })
-    }
-  }
-
-  async function applySuggestion(card: InboxCard) {
-    const sug = card.suggestion
-    if (!sug) return
-    void sendInboxCopilotFeedback({
-      cardId: card.id,
-      cardTitle: card.chatTitle || card.headline,
-      suggestedAction: sug.action,
-      userAction: sug.action,
-      accepted: true,
-    }).catch(() => {})
-    if (sug.action === 'archive') { await toggleArchive(card, 'Archived (Co-Pilot)'); return }
-    if (sug.action === 'snooze') { await snooze(card, (sug.snoozePreset || 'weekend') as SnoozePreset); return }
-    if (sug.action === 'list') { await handleMoveList(card, (sug.listBucket || 'read') as 'read' | 'buy' | 'watch', false); return }
-    if (sug.action === 'huh') { await sendSingleHuh(card); return }
-    if (sug.action === 'reply') { selectCard(card); return }
-  }
-
-  async function dismissSuggestion(card: InboxCard) {
-    const sug = card.suggestion
-    if (!sug) return
-    setCards(prev => prev.map(c => c.id === card.id ? { ...c, suggestion: null } : c))
-    await markInbox(card.id, { suggestion: null } as any)
-    void sendInboxCopilotFeedback({
-      cardId: card.id,
-      cardTitle: card.chatTitle || card.headline,
-      suggestedAction: sug.action,
-      userAction: 'dismiss',
-      accepted: false,
-    }).catch(() => {})
-  }
-
-  async function approveObviousArchives() {
-    const batch = obviousArchives()
-    if (!batch.length) return
-    const ids = batch.map(c => c.id)
-    const res = await bulkMarkInbox({ ids, patch: { archived: true } })
-    for (const c of batch.slice(0, 10)) {
-      void sendInboxCopilotFeedback({
-        cardId: c.id, cardTitle: c.chatTitle || c.headline,
-        suggestedAction: 'archive', userAction: 'archive', accepted: true,
-      }).catch(() => {})
-    }
-    if (res.count > 0) {
-      showToast({ label: `Archived ${res.count} obvious items`, ids: res.ids, patch: { archived: false, unread: true } })
-    }
-    await load()
+    return <InboxSwipeRow card={card} expanded={open()} expand={expand}
+      archive={() => archive(card)} snooze={() => setSnooze(card)}>
+      <LibraryRow id={card.sessionId} title={title(card)} icon={props.icon(card.sessionId || card.id, title(card))}
+        agent={session(card)?.agent || card.agent} live={session(card)?.hasTmux || session(card)?.isActive || card.liveActivity?.working}
+        unread={card.unread} open={visit} expanded={open()}
+        age={card.snoozedUntil ? snoozeLabel(card.snoozedUntil, now()) : shortTime(card.updatedAt || card.createdAt || 0, now())}>
+        <small>
+          <Show when={card.liveActivity?.working}>
+            <span class="mint" data-testid="row-working-pill">Working {formatElapsedDuration(card.liveActivity?.since, now())}</span><i/>
+          </Show>
+          <span classList={{ 'question-preview': card.kind === 'needs_you' }}>{previewLine(card) || card.headline}</span>
+        </small>
+      </LibraryRow>
+    </InboxSwipeRow>
   }
 
   onMount(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target) || fullscreen() || snoozeTarget() || listTarget() || zeroOpen()) return
-      if (e.key === 'z' && undo()?.ids.length) { e.preventDefault(); void runUndo(); return }
-      const list = visible()
-      if (!list.length) return
-      const curIdx = Math.max(0, list.findIndex(c => c.id === selectedCard()?.id))
-      const cur = list[curIdx]
-      if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); setSelectedId(list[Math.min(list.length - 1, curIdx + 1)].id) }
-      else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); setSelectedId(list[Math.max(0, curIdx - 1)].id) }
-      else if (e.key === 'e' && cur) { e.preventDefault(); void toggleArchive(cur) }
-      else if (e.key === 's' && cur && !cur.archived) { e.preventDefault(); setSnoozeTarget(cur) }
-      else if (e.key === 'l' && cur && !cur.archived) { e.preventDefault(); setListTarget(cur) }
-      else if (e.key === 'r' && cur) { e.preventDefault(); setMobileInChat(true); queueMicrotask(() => focusReplyFn?.()) }
-      else if (e.key === 'o' && cur?.sessionId) { e.preventDefault(); props.onOpenChat(cur.sessionId) }
+    list.scrollTop = box.scroll
+    const keys = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || isEditableTarget(e.target) ||
+          list.closest('[hidden]') || document.querySelector('dialog[open], [aria-modal="true"]')) return
+      if (e.key === 'z' && notice()?.undo) { e.preventDefault(); undo(); return }
+      if (!['ArrowDown', 'j', 'ArrowUp', 'k', 's', 'e', 'o'].includes(e.key)) return
+      const rows = [...list.querySelectorAll<HTMLElement>('.hit-row')]
+      const target = document.activeElement?.closest('[data-card-id]')?.querySelector<HTMLElement>('.hit-row')
+      if (!rows.length || (!target && document.activeElement !== document.body)) return
+      const index = target ? rows.indexOf(target) : 0
+      const card = ordered()[index]
+      if (!card) return
+      e.preventDefault()
+      if (e.key === 'e') archive(card)
+      else if (e.key === 's' && !card.archived) setSnooze(card)
+      else if (e.key === 'o') rows[index].click()
+      else if (e.key === 'j' || e.key === 'ArrowDown') rows[Math.min(index + 1, rows.length - 1)].focus()
+      else if (e.key === 'k' || e.key === 'ArrowUp') rows[Math.max(0, index - 1)].focus()
     }
-    window.addEventListener('keydown', onKey)
-    onCleanup(() => { window.removeEventListener('keydown', onKey); clearTimeout(undoTimer) })
+    window.addEventListener('keydown', keys)
+    onCleanup(() => {
+      clearTimeout(timer)
+      window.removeEventListener('keydown', keys)
+    })
   })
 
-  let mailboxes!: HTMLDivElement
-  glide(() => mailboxes, '.imsg-mb-seg.on')
-
-  return (
-    <div class={`inbox-imsg ${mobileInChat() ? 'in-chat' : ''}`}>
-      <aside class="imsg-rail">
-        <div class="imsg-rail-top">
-          <div class="imsg-mb-nav" ref={mailboxes} role="tablist" aria-label="Mailbox view">
-            <button type="button" role="tab" aria-selected={filter() === 'snoozed'} class={`imsg-mb-seg ${filter() === 'snoozed' ? 'on snooze' : ''}`} onClick={() => switchTopMode('snoozed')}>
-              <Icon name="alarm" size={16}/>Snoozed<Show when={counts().snoozed > 0}><Count n={counts().snoozed}/></Show>
-            </button>
-            <button type="button" role="tab" aria-selected={isInboxBucket()} class={`imsg-mb-seg ${isInboxBucket() ? 'on inbox' : ''}`} onClick={() => switchTopMode('inbox')}>
-              <Icon name="inbox" size={16}/>Inbox<Show when={counts().action + counts().updates > 0}><Count n={counts().action + counts().updates}/></Show>
-            </button>
-            <button type="button" role="tab" aria-selected={filter() === 'done'} class={`imsg-mb-seg ${filter() === 'done' ? 'on arch' : ''}`} onClick={() => switchTopMode('done')}>
-              <Icon name="archive" size={16}/>Archive
-            </button>
+  return <section class="mailbox" aria-label="Inbox">
+    <header class="mailbox-head">
+      <Show when={props.phone}><div class="brand"><h1>Inbox</h1></div></Show>
+      <label class="find-field"><Search size={20}/>
+        <input ref={search} type="search" aria-label="Search Inbox" placeholder="Search Inbox" value={box.query()}
+          onInput={e => { box.setQuery(e.currentTarget.value); reset() }}/>
+        <Show when={box.query()}>
+          <button aria-label="Clear search" onClick={() => { box.setQuery(''); reset(); search.focus() }}><X size={18}/></button>
+        </Show>
+      </label>
+      <div class="mailbox-tabs" role="tablist" aria-label="Mailboxes" ref={tabs}>
+        <For each={Object.keys(folders) as InboxFilter[]}>{key =>
+          <button role="tab" aria-label={folders[key]} aria-selected={box.filter() === key} onClick={() => { box.select(key); reset() }}>
+            <Icon name={symbols[key]}/>{folders[key]}
+            <Show when={key === 'inbox' ? box.count() : key === 'snoozed' ? snoozed() : 0}>{n => <Count n={n()}/>}</Show>
+          </button>
+        }</For>
+      </div>
+    </header>
+    <div class="mailbox-list" role="tabpanel" aria-label={folders[box.filter()]} ref={list} onScroll={() => { box.scroll = list.scrollTop }}>
+      <Show when={box.error()}><p role="alert">{box.error()} <button class="btn" onClick={() => void box.refresh()}>Retry</button></p></Show>
+      <Show when={box.loaded()}>
+        <Show when={questions().length}>
+          <div class="mailbox-heading"><h2>Needs you</h2></div>
+          <For each={questions()}>{row}</For>
+        </Show>
+        <Show when={active() && updates().length}>
+          <div class="mailbox-heading">
+            <h2>Updates</h2>
+            <Show when={!box.query().trim()}><button onClick={archiveUpdates}>Archive all updates</button></Show>
           </div>
-
-          <div class="imsg-head-bar">
-            <button type="button" class="imsg-btn" title="Help me get to zero & Auto-Swipe rules" onClick={() => setZeroOpen(true)}><Icon name="sweep" size={16}/>Zero</button>
-            <button type="button" class="imsg-btn" title="Have Gemini prep suggested moves for open cards" disabled={Boolean(copilot()?.running)} onClick={() => void triggerCopilot(false)}>
-              <Icon name="sparkles" size={16} class={copilot()?.running ? 'pulse' : ''}/>{copilot()?.running ? 'Prepping…' : 'Prep'}
-            </button>
-            <button type="button" class="imsg-btn warn" disabled={huhBusy()} onClick={() => void handleHuhAll()}>
-              <Icon name="zap" size={16}/>{huhBusy() ? 'Pinging…' : 'HUH All'}
-            </button>
-            <button type="button" class="imsg-btn pri imsg-new" onClick={() => { setRouterOpen(v => !v); setMobileInChat(true) }}>
-              <Icon name="compose" size={16}/>New
-            </button>
-          </div>
-
-          <div class="imsg-search">
-            <Icon name="search" size={17}/>
-            <input placeholder="Search threads…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
-          </div>
-
-          <Show when={isInboxBucket()}>
-            <div class="imsg-filters" role="tablist" aria-label="Auto-organized topic tabs">
-              <button type="button" role="tab" aria-selected={activeTabId() === 'all'} class={`imsg-tab ${activeTabId() === 'all' ? 'on' : ''}`} onClick={() => setActiveTabId('all')}>
-                All<Show when={counts().action + counts().updates > 0}><Count n={counts().action + counts().updates}/></Show>
-              </button>
-              <For each={liveAutoTabs()}>{(t) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTabId() === t.id}
-                  class={`imsg-tab ${activeTabId() === t.id ? 'on' : ''} ${t.isNoise ? 'noise' : ''}`}
-                  onClick={() => setActiveTabId(t.id)}
-                >
-                  <Icon name={topicIcon(t.label)} size={15}/>{plainLabel(t.label)}
-                  <Count n={t.cardIds.length}/>
-                </button>
-              )}</For>
-              <button type="button" class="imsg-tab" title="Re-group tabs with AI" aria-label="Re-group tabs with AI" disabled={tabsBusy()} onClick={() => void loadTabs(true)}>
-                <Icon name="refresh" size={15} class={tabsBusy() ? 'spin' : ''}/>
-              </button>
+        </Show>
+        <For each={updates()}>{row}</For>
+        <Show when={!visible().length && !box.error()}>
+          <Show when={!box.query()} fallback={<p class="empty-line">No matching items.</p>}>
+            <div class="mailbox-empty">
+              <div class={'zero-art zero-' + empty[box.filter()].icon} aria-hidden="true">
+                <i/><i/><span><Icon name={empty[box.filter()].icon} size={42}/></span><FeatherMark size={34}/>
+              </div>
+              <strong>{empty[box.filter()].title}</strong>
             </div>
           </Show>
-        </div>
-
-        <Show when={isInboxBucket() && obviousArchives().length > 0}>
-          <div class="imsg-copilot-banner" data-testid="copilot-bulk-bar">
-            <span><Icon name="sparkles" size={15}/><strong>{obviousArchives().length}</strong> look safe to archive</span>
-            <button type="button" class="imsg-sweep-btn" onClick={() => void approveObviousArchives()}>
-              <Icon name="check" size={15}/>Archive {obviousArchives().length}
-            </button>
-          </div>
         </Show>
-
-        <Show when={isInboxBucket() && activeAutoTab() && visible().length > 0}>
-          <div class="imsg-tab-sweep">
-            <span><Icon name={topicIcon(activeAutoTab()!.label)} size={15}/><strong>{plainLabel(activeAutoTab()!.label)}</strong><Count n={visible().length}/></span>
-            <button type="button" class="imsg-sweep-btn" onClick={() => void archiveActiveTab()}>
-              <Icon name="check" size={15}/>Archive all {visible().length}
-            </button>
-          </div>
-        </Show>
-
-        <div class="imsg-list" ref={listScrollRef}>
-          <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
-            <InboxSwipeRow
-              now={rowTime()}
-              card={card}
-              index={idx()}
-              selected={selectedCard()?.id === card.id}
-              filter={filter()}
-              onSelect={selectCard}
-              onArchive={c => void toggleArchive(c)}
-              onDismiss={c => void toggleArchive(c, 'Dismissed')}
-              onSnooze={c => setSnoozeTarget(c)}
-              onList={c => setListTarget(c)}
-              onApplySuggestion={c => void applySuggestion(c)}
-            />
-          )}</For>
-        </div>
-
-        <InboxHotMicBar
-          selectedCardId={selectedCard()?.id || null}
-          selectedCardTitle={selectedCard()?.chatTitle || selectedCard()?.headline || ''}
-          activeTabLabel={activeAutoTab()?.label || (filter() === 'snoozed' ? 'Snoozed' : filter() === 'done' ? 'Archive' : 'All')}
-          getVisibleCardIds={getVisibleCardIds}
-          onExecuted={handleVoiceExecuted}
-          onUndoIds={undoByIds}
-        />
-      </aside>
-
-      <section class="imsg-main">
-        <InboxRouterDrawer open={routerOpen()} onClose={() => setRouterOpen(false)} onRouted={() => void load()} onOpenChat={props.onOpenChat} />
-        <Show when={selectedCard()?.id} keyed fallback={
-          <div class="imsg-empty-stage">
-            <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}><Icon name="chevron-left" size={24}/></button>
-            <span class="empty-mark"><Icon name="inbox" size={30}/></span>
-            <strong>Nothing selected</strong>
-            <span>Pick a thread, or hold <Icon name="mic" size={15}/>Talk to command your inbox.</span>
-          </div>
-        }>{(_id) => {
-          const current = () => selectedCard()
-          return (
-            <Show when={current()}>
-              <InboxThreadPane
-                card={current()!}
-                onBack={() => setMobileInChat(false)}
-                onOpenChat={props.onOpenChat}
-                onFullscreen={(c, att) => setFullscreen({ card: c, attachment: att })}
-                onArchive={c => toggleArchive(c)}
-                onRequestSnooze={c => setSnoozeTarget(c)}
-                onRequestList={c => setListTarget(c)}
-                onApplySuggestion={c => applySuggestion(c)}
-                onDismissSuggestion={c => dismissSuggestion(c)}
-                onReload={() => load()}
-                onFocusRef={fn => { focusReplyFn = fn }}
-              />
-            </Show>
-          )
-        }}</Show>
-      </section>
-
-      <InboxSnoozeModal
-        card={snoozeTarget()}
-        onPick={(c, preset) => void snooze(c, preset)}
-        onPickCustom={(c, ms) => void snoozeUntilMs(c, ms, 'Snoozed to custom time')}
-        onClose={() => setSnoozeTarget(null)}
-      />
-      <InboxListModal
-        card={listTarget()}
-        onMoveList={(c, bucket, always) => void handleMoveList(c, bucket, always)}
-        onSendHuh={c => void sendSingleHuh(c)}
-        onClose={() => setListTarget(null)}
-      />
-      <InboxZeroHelperModal
-        open={zeroOpen()}
-        counts={counts()}
-        staleCount={staleCount()}
-        onSweep={handleSweep}
-        onRulesChanged={() => load()}
-        onClose={() => setZeroOpen(false)}
-      />
-      <Show when={fullscreen()} keyed>{(fs) => (
-        <InboxFullscreenModal card={fs.card} attachment={fs.attachment} onClose={() => setFullscreen(null)} />
-      )}</Show>
-
-      <Show when={undo()} keyed>{(u) => (
-        <div class="inbox-toast" role="status">
-          <span>{plainLabel(u.label)}</span>
-          <Show when={u.learn}>
-            <button type="button" class="imsg-btn warn" onClick={() => void learnFromToast()}>Always?</button>
-          </Show>
-          <Show when={u.ids.length > 0}>
-            <button type="button" class="imsg-btn pri" onClick={() => void runUndo()}>Undo</button>
-          </Show>
-        </div>
-      )}</Show>
+      </Show>
     </div>
-  )
+    <Show when={sheet.shown() && last()} keyed>{card =>
+      <InboxSnoozeModal closing={sheet.closing()} title={title(card)} onClose={() => setSnooze()} onPick={until => {
+        setSnooze()
+        update(card, { snoozedUntil: until }, 'Snoozed')
+      }}/>
+    }</Show>
+    <Show when={notice()}>{message =>
+      <div class="inbox-toast" role="status">{message().text}
+        <Show when={message().undo}><button onClick={undo}><Icon name="undo"/> Undo</button></Show>
+      </div>
+    }</Show>
+  </section>
 }

@@ -8,7 +8,7 @@ async function sessions(ui) {
   const {a,b,page,root}=ui
   const rows=[a,b].map(({id},i)=>({
     id,agent:'codex',title:i?'Second project':'Story plan for autumn',cwd:root,updatedAt:new Date().toISOString(),
-    hasFrontPage:!!i,isActive:true,hasTmux:true,autopilot:null,
+    hasFrontPage:!!i,hasLinks:!i,isActive:true,hasTmux:true,autopilot:null,
   }))
   await page.route(/\/api\/sessions\?/,r=>{
     const id=new URL(r.request().url()).searchParams.get('id')
@@ -17,7 +17,7 @@ async function sessions(ui) {
 }
 
 for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
-  test(engine+(desktop?' desktop':' phone')+' · live models in the list and chat follow changes without losing a draft',async t=>{
+  test(engine+(desktop?' desktop':' phone')+' · live models follow changes without losing a draft',async t=>{
     const ui=await setup(t,engine,desktop,'block')
     const {open,page,button,a,b}=ui
     await sessions(ui)
@@ -34,9 +34,9 @@ for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',t
     })
     await open()
     const first=page.locator(row).filter({hasText:'Story plan'})
-    await first.getByText('GPT-6.3-Astra',{exact:true}).waitFor()
-    await page.locator(row).filter({hasText:'Second project'}).getByText('GPT-6.2-Sol',{exact:true}).waitFor()
-    assert.ok(calls.some(ids=>ids.includes(a.id)&&ids.includes(b.id)))
+    await first.waitFor()
+    assert.equal(await page.locator(row+' .model-label').count(),0)
+    assert.deepEqual(calls,[])
     await first.getByText('Story plan for autumn',{exact:true}).click()
     await label.getByText('persistent',{exact:true}).waitFor()
     assert.equal(await label.getAttribute('title'),'Current model · gpt-6.3-astra · persistent')
@@ -53,12 +53,63 @@ for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',t
     }
     primary.effort='xhigh'
     if (desktop) await page.getByRole('button',{name:'Links',exact:true}).last().click()
-    else await button('Files').tap()
+    else { await button('Chat actions').tap(); await button('Files').tap() }
     await button('Chat').click()
     await label.getByText('xhigh',{exact:true}).waitFor()
     assert.equal(await page.locator('.composer-input').inputValue(),'keep this draft')
     assert.equal(await label.getByText('persistent',{exact:true}).count(),0)
+    assert.deepEqual([...new Set(calls.flat())],[a.id])
+    assert.ok(calls.every(ids=>ids.length===1 && !ids.includes(b.id)))
     assert.ok(!calls.flat().includes(a.externalId))
+  })
+}
+
+for (const engine of ['webkit','chromium']) {
+  test(engine+' desktop · the list shows activity, unseen changes and unsent drafts without model lookups',async t=>{
+    const {open,page,a,b}=await setup(t,engine,true,'block')
+    const title='Watch for late changes to the concert schedule and confirm the last train home'
+    const rows=[a,b].map(({id},i)=>({
+      id,agent:'codex',title:i?'Second project':title,cwd:'/Studio',updatedAt:new Date().toISOString(),
+      isActive:!i,hasTmux:!!i,
+    }))
+    await page.route(/\/api\/sessions\?/,r=>r.fulfill({json:{sessions:rows}}))
+    const lookups=[]
+    await page.route('**/api/session-models?**',r=>{
+      lookups.push(new URL(r.request().url()).searchParams.get('ids'))
+      return r.fulfill({json:{models:{}}})
+    })
+    await page.addInitScript(([first,second])=>{
+      const tabs=[{id:'map-file',kind:'file',target:'/Studio/map.md',title:'Map'}]
+      localStorage.setItem('feather.mobile.workspace.1',JSON.stringify({groups:[{id:first,tabs}],seen:{[first]:1,[second]:1}}))
+      localStorage.setItem('feather3-draft-'+second,'Pick a date')
+    },[a.id,b.id])
+    await open('inbox')
+    const row=id=>page.locator('.chat-row[href="#'+id+'"]')
+    const first=row(a.id), second=row(b.id)
+    await first.waitFor()
+    assert.equal(await page.locator('.sidebar [aria-label=Live]').count(),2)
+    assert.equal(await page.locator('.sidebar [aria-label=Updated]').count(),2)
+    assert.equal(await second.getByText('Draft',{exact:true}).count(),1)
+    assert.equal(await first.getByText('Draft',{exact:true}).count(),0)
+    assert.match(await first.locator('.chat-details').textContent(),/Codex.*Studio/i)
+    assert.ok(await first.locator('.chat-row-title').evaluate(el=>{
+      const line=parseFloat(getComputedStyle(el).lineHeight)
+      return el.clientWidth>200 && Math.abs(el.clientHeight-line*2)<1
+    }))
+    await page.waitForTimeout(300)
+    assert.deepEqual(lookups,[])
+    await first.click()
+    const editor=page.locator('.composer-input:enabled')
+    await editor.waitFor()
+    await first.locator('[aria-label=Updated]').waitFor({state:'detached'})
+    assert.equal(await second.locator('[aria-label=Updated]').count(),1)
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('feather.mobile.workspace.1')).groups[0].tabs[0].title),'Map')
+    await editor.fill('A new draft')
+    await first.getByText('Draft',{exact:true}).waitFor()
+    await editor.fill('   ')
+    await first.getByText('Draft',{exact:true}).waitFor({state:'detached'})
+    assert.equal(await second.getByText('Draft',{exact:true}).count(),1)
+    assert.ok(lookups.every(id=>id===a.id))
   })
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { setup } from './mobileFixture.mjs'
+import { edges, shortScreen } from './shortScreen.mjs'
 
 async function viewer(t, engine, desktop = false) {
   const ui = await setup(t, engine, desktop)
@@ -12,6 +13,17 @@ async function viewer(t, engine, desktop = false) {
   ui.a.say('Here is another copy. [Attached file: '+ui.root+'/book.pdf] (book.pdf)', 'user')
   const link = name => ui.page.getByRole('link',{name,exact:true}).first()
   return { ...ui, link }
+}
+
+// Keep the controls awake while a busy runner rotates the display.
+// PDF.js and the layout still need the browser's real animation frames.
+async function holdToolbar(page) {
+  const frames = await page.evaluateHandle(() => ({ requestAnimationFrame, cancelAnimationFrame }))
+  const now = new Date()
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(new Date(now.getTime() + 60_000))
+  await frames.evaluate(f => { Object.assign(window, f) })
+  await frames.dispose()
 }
 
 async function covers(page, selector) {
@@ -53,12 +65,18 @@ for (const engine of ['webkit','chromium']) {
     await atPage(page,4)
     const address = page.url()
     const history = await page.evaluate(()=>window.history.length)
+    await holdToolbar(page)
     await touch('Full screen')
     await covers(page,'.pdf-scroll')
+    if (engine==='webkit') {
+      const restore = await shortScreen(page)
+      assert.deepEqual(await edges(page,'.pdf-scroll'), [0,817])
+      await restore()
+    }
     if (engine==='chromium') await page.waitForFunction(()=>document.fullscreenElement?.classList.contains('reader'))
     else assert.ok(!await page.evaluate(()=>!!document.fullscreenElement))
     assert.ok(!await button('Close tab').isVisible())
-    assert.ok(!await button('Chat').isVisible())
+    assert.ok(!await page.locator('.reader .crumb').isVisible())
     await page.touchscreen.tap(155,350)
     await page.locator('.viewer-quiet').waitFor()
     await rotate(932,430)
@@ -84,7 +102,7 @@ for (const engine of ['webkit','chromium']) {
       await page.evaluate(()=>document.exitFullscreen())
     } else await page.keyboard.press('Escape')
     await button('Full screen').waitFor()
-    await button('Chat').waitFor()
+    await page.locator('.reader .crumb').waitFor()
     await atPage(page,4)
   })
 
@@ -103,8 +121,12 @@ for (const engine of ['webkit','chromium']) {
     await video.evaluate(async el=>{el.muted=true;el.loop=true;await el.play()})
     const start = await video.evaluate(el=>el.currentTime)
     const original = await video.elementHandle()
+    await holdToolbar(page)
     await touch('Full screen')
     await covers(page,'.reader video')
+    const restore = await shortScreen(page)
+    assert.deepEqual(await edges(page,'.reader video'), [0,817])
+    await restore()
     await page.setViewportSize({width:900,height:410})
     await covers(page,'.reader video')
     assert.equal(await video.evaluate(el=>getComputedStyle(el).objectFit),'contain')
@@ -115,8 +137,8 @@ for (const engine of ['webkit','chromium']) {
     await touch('Exit full screen')
     assert.ok(await original.evaluate(el=>el.isConnected && !el.paused))
     await page.waitForFunction(t=>document.querySelector('video')?.currentTime>t,start)
-    await touch('Chat')
-    await touch('Tabs')
+    await touch('Back to Story plan for autumn')
+    await touch('Chat actions')
     assert.equal(await page.locator('.tab-child').count(),1)
   })
 }
@@ -151,8 +173,9 @@ test('Closing an expanded report by following a link leaves a usable child tab',
   await page.frameLocator('iframe.reading-frame').getByText('Details').tap()
   await page.locator('.document h1').waitFor()
   await page.waitForFunction(()=>!document.fullscreenElement)
-  await button('Chat').waitFor()
-  await touch('Tabs')
+  await touch('Back to report')
+  await touch('Back to Story plan for autumn')
+  await touch('Chat actions')
   assert.deepEqual(await page.locator('.tab-child').evaluateAll(rows=>rows.map(r=>+r.dataset.level)),[0,1])
 })
 

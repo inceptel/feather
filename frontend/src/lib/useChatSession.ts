@@ -185,6 +185,9 @@ export function createChatSession(opts: {
           setShowingCached(false)
           saveSnapshot()
           if (!newer) {
+            // On wake, history can finish the turn before the stream replays
+            // it. Those events will be skipped because the cursor moved on.
+            if (res.working === false) setLiveStream('')
             setWorking(!!res.working || merged.messages.some(m => m.delivery === 'sent'))
             setActiveIntent(res.activeToolIntent || null)
           }

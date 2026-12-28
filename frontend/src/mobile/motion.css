@@ -1,22 +1,12 @@
 /* Phone layout: movement, colored icon tiles, and floating sheets on bigger screens. */
 .phone-dock > .glide { background:var(--accent-dim); border-radius:var(--tile); }
-.phone .filters > .glide { background:var(--accent-dim); border-radius:calc(13px * var(--sq)); }
-.phone .filters button { gap:6px; }
-.phone .filters .count { min-width:19px; height:19px; font-size:11px; }
 
 .phone :is(.more,.sheet) .menu-line { min-height:58px; }
-.phone :is(.more,.sheet) .menu-line > svg:first-child,.phone .sheet .menu-line > .chat-symbol {
-  box-sizing:border-box; width:38px; height:38px; padding:9px; border-radius:var(--tile); background:var(--tint); color:var(--ink); stroke-width:1.9;
-}
-.phone .sheet .menu-line > .chat-symbol { padding:0; }
-.phone .menu-line:nth-of-type(5n+1) { --ink:#92eac3; --tint:#1d3731; }
-.phone .menu-line:nth-of-type(5n+2) { --ink:#9ccdec; --tint:#1d313e; }
-.phone .menu-line:nth-of-type(5n+3) { --ink:#c9befa; --tint:#302b44; }
-.phone .menu-line:nth-of-type(5n+4) { --ink:#efc38e; --tint:#382e24; }
-.phone .menu-line:nth-of-type(5n+5) { --ink:#f1b5b3; --tint:#3d292d; }
 .phone .menu-line.rose { --ink:#f1aba9; --tint:#3d292d; }
 .phone .sheet .overflow-item { min-height:58px; padding:0; gap:14px; border-radius:0; font:inherit; color:inherit; }
 .phone .sheet .overflow-item > svg { box-sizing:border-box; flex:none; width:38px; height:38px; margin:0 2px; padding:9px; border-radius:var(--tile); background:var(--bg-hover); color:var(--text-secondary); }
+.phone .chat-helpers .menu-line { padding-block:8px; }
+.phone .chat-helpers .menu-line small { font-size:13px; }
 .phone .menu-line.ai-row { padding:8px 4px; background:none; border-radius:0; gap:16px; }
 .phone .menu-line.ai-row .ai-icon { scale:1.5; margin:0 6px; flex:none; }
 .phone .menu-line.ai-row .ai-icon svg { width:18px; height:18px; color:inherit; }
@@ -32,8 +22,6 @@
   .phone .sheet { inset:0; margin:auto; height:fit-content; border-radius:calc(26px * var(--sq)); overflow:hidden; }
   .phone .sheet-handle { visibility:hidden; height:0; }
   .phone .sheet-inner { max-height:86dvh; padding-bottom:20px; }
-  .phone .quick-dialog { align-items:center; padding:20px; }
-  .phone .quick-box { border-radius:calc(26px * var(--sq)); border:1px solid var(--border); }
 }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -42,19 +30,19 @@
   @keyframes from-right { from { translate:44px 0; opacity:0; } }
   @keyframes from-left { from { translate:-34px 0; opacity:0; } }
   .phone .sheet[open] { animation:sheet-in .44s var(--glide); }
-  .phone .sheet[open]::backdrop,.quick-dialog[open]::backdrop { animation:fade-in .3s ease; }
+  .phone .sheet[open]::backdrop { animation:fade-in .3s ease; }
   .phone .sheet.leaving { animation:sheet-out .2s cubic-bezier(.5,0,.9,.5) forwards; }
   .phone .sheet.leaving::backdrop { animation:fade-out .2s ease forwards; }
-  .quick-dialog[open] > * { animation:box-in .44s var(--spring); }
   @media (min-width:720px) and (min-height:600px) {
     .phone .sheet[open] { animation:box-in .42s var(--spring); }
     .phone .sheet.leaving { animation:box-out .2s ease-in forwards; }
   }
 
   .phone[data-arrive=right] > :is(.conversation-head,.conversation-stack) { animation:from-right .4s var(--glide); }
-  .phone[data-arrive=left] > :is(.library-head,.library-rows,.scroll,.inbox-imsg) { animation:from-left .4s var(--glide); }
-  .phone[data-arrive=rise] > :is(.library-rows,.scroll,.inbox-imsg,.scroll-body) { animation:rise-in .38s var(--glide); }
-  .phone[data-arrive=rise] > .library-head { animation:fade-in .3s ease; }
+  .phone[data-arrive=left] > .home-page { animation:from-left .4s var(--glide); }
+  .phone[data-arrive=rise] > .more,
+  .phone[data-arrive=rise] > .home-page > :is(.library-rows,.scroll,.mailbox,.scroll-body) { animation:rise-in .38s var(--glide); }
+  .phone[data-arrive=rise] > .home-page > .library-head { animation:fade-in .3s ease; }
   .phone .conversation-stack > :not(.thread) { animation:rise-in .34s var(--glide); }
   .phone .conversation-stack > .thread:not(.under) { animation:fade-in .28s ease; }
   .phone-dock button[aria-current] svg { animation:settle .55s var(--spring); }

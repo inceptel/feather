@@ -5,20 +5,15 @@ import path from 'node:path'
 import { setup } from './mobileFixture.mjs'
 
 const counter = `<!doctype html>
-  <h1>Counter</h1><button id="points" onclick="this.textContent=1+Number(this.textContent)">0</button>
-  <output></output>
-  <script>
-    feather.on('data', data => document.querySelector('h1').textContent = data.title)
-    feather.on('file', async file => document.querySelector('output').textContent = await file.text())
-  </script>`
+  <h1>Counter</h1><button id="points" onclick="this.textContent=1+Number(this.textContent)">0</button>`
 
 for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
   const name = engine + (desktop ? ' desktop' : ' phone')
-  test(name + ' · a new binding changes the real composer, without restarting an inline page', async t => {
+  test(name + ' · a local page waits for a click and keeps its state when pinned, expanded and updated', async t => {
     const {page,a,b,root,open,button} = await setup(t,engine,desktop)
-    const update = settings => fs.writeFileSync(path.join(root,'score.live.json'),JSON.stringify(settings))
     fs.writeFileSync(path.join(root,'score.html'), counter)
-    update({data:{title:'Round one'}})
+    const watched = []
+    page.on('request', r => { if (r.url().includes('score.live.json')) watched.push(r.url()) })
     a.say('Example in code only. `[Example](./score.html#live)`')
     a.say('[Do not run](./score.html#live)','user')
     a.say('[Web page](https://example.org/page.html#live)')
@@ -33,55 +28,27 @@ for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',
     const player = page.frameLocator('.live-card iframe')
     const score = player.locator('#points')
     const live = page.locator('.live-card')
-    const history = button('Sent message history')
     const file = (name, text) => page.locator('.composer input[type=file]').setInputFiles({
       name,mimeType:'text/plain',buffer:Buffer.from(text),
     })
-    await player.getByText('Round one').waitFor()
+    await player.getByText('Counter').waitFor()
     const original = await score.elementHandle()
-    const target = await history.elementHandle()
     assert.equal(await score.evaluate(() => {
       try { return !!parent.document } catch { return false }
     }), false)
     await file('private.txt','Private draft')
     await score.click()
     assert.equal(await score.textContent(),'1')
-    assert.equal(await player.locator('output').textContent(),'')
-    await button('Share new files').click()
-    await file('new.txt','Second selection')
-    await player.getByText('Second selection').waitFor()
-    update({data:{title:'Round two'},increases:{points:'move-history'}})
-    await player.getByText('Round two').waitFor()
-    await score.click()
-    assert.equal(await page.locator('.clock-landing').count(),0)
-    const initial = await history.boundingBox()
-    await button('Chat effects').click()
-    await score.click()
-    await button('Undo').waitFor()
-    await page.waitForFunction(() => {
-      const btn=document.querySelector('.composer .in-flight')
-      return btn?.getBoundingClientRect().width <= 44.1
-    })
-    const moved = await history.boundingBox()
-    assert.ok(Math.hypot(initial.x-moved.x,initial.y-moved.y)>175)
-    assert.equal(await history.evaluate((el,node)=>el===node,target),true)
-    if (desktop) {
-      await history.focus()
-      await page.keyboard.press('Space')
-      assert.equal(await page.locator('.composer-input').inputValue(),'')
-    } else await history.click()
-    await page.locator('.history-popover').waitFor()
-    await page.locator('.history-popover-head button').first().click()
-    await button('Undo').click()
-    assert.ok(Math.abs((await history.boundingBox()).x-initial.x)<1)
+    assert.equal(await score.evaluate(() => typeof window.feather.emit), 'undefined')
+    assert.equal(await page.locator('.attach-chip').count(),1)
     if (desktop) {
       await page.locator('.composer-input').evaluate(el=>{
         const dt = new DataTransfer()
         dt.items.add(new File(['A single drop'],'drag.txt',{type:'text/plain'}))
         el.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))
       })
-      await player.getByText('A single drop').waitFor()
-      assert.equal(await page.locator('.attach-chip').count(),3)
+      await page.locator('.attach-chip').filter({ hasText:'drag.txt' }).waitFor()
+      assert.equal(await page.locator('.attach-chip').count(),2)
     }
     await button('Pin').click()
     await live.locator('[aria-label="Expand"]').click()
@@ -97,12 +64,12 @@ for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',
     await page.getByText('A new answer has arrived.').waitFor()
     assert.equal(await page.locator('.composer-input').inputValue(),'Keep my draft')
     assert.equal(await score.evaluate((el,node)=>el===node,original),true)
-    assert.equal(await score.textContent(),'3')
+    assert.equal(await score.textContent(),'1')
     await button('Close preview').click()
     await button('Open here · Score').click()
-    await button('Chat effects').waitFor()
-    assert.equal(await button('Chat effects').getAttribute('aria-pressed'),'false')
-    assert.equal(await button('Share new files').getAttribute('aria-pressed'),'false')
+    await player.getByText('Counter').waitFor()
+    assert.equal(await score.textContent(),'0')
+    assert.deepEqual(watched,[])
     await page.evaluate(id=>location.hash=id,b.id)
     await page.getByText('Rendezvous in the mountains').waitFor()
     assert.equal(await live.count(),0)
@@ -169,46 +136,6 @@ for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',
   })
 }
 
-test('a running page with no Feather code can gain, lose and regain a rule', async t => {
-  const {page,a,root,open,button} = await setup(t,'chromium')
-  const config = path.join(root,'tally.live.json')
-  const rule = JSON.stringify({increases:{total:'move-history'}})
-  fs.writeFileSync(path.join(root,'tally.html'),
-    '<button id="total" onclick="this.textContent=1+Number(this.textContent)">8</button>')
-  a.say('[Tally](./tally.html#live)')
-  await open(a.id)
-  await button('Open here · Tally').waitFor()
-  assert.equal(await page.locator('.live-card iframe').count(),0)
-  await button('Open here · Tally').click()
-  const total = page.frameLocator('.live-card iframe').locator('#total')
-  const effects = button('Chat effects')
-  await total.click()
-  const original = await total.elementHandle()
-  assert.equal(await effects.count(),0)
-  fs.writeFileSync(config,rule)
-  await effects.click()
-  await total.click()
-  await button('Undo').waitFor()
-  fs.writeFileSync(config,'{')
-  await page.getByText('Checking settings…').waitFor()
-  assert.equal(await button('Undo').count(),0)
-  await total.click()
-  fs.rmSync(config)
-  await page.getByText('Checking settings…').waitFor({state:'detached'})
-  assert.equal(await effects.count(),0)
-  assert.equal(await button('Undo').count(),0)
-  fs.writeFileSync(config,rule)
-  await effects.waitFor()
-  assert.equal(await effects.getAttribute('aria-pressed'),'false')
-  await effects.click()
-  await total.click()
-  await button('Undo').waitFor()
-  assert.equal(await total.evaluate((el,node)=>el===node,original),true)
-  assert.equal(await total.textContent(),'12')
-  await button('Close preview').click()
-  assert.equal(await button('Undo').count(),0)
-})
-
 for (const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',true]]) {
   test(engine + (desktop ? ' desktop' : ' phone') + ' · the regular video viewer makes automatic frames optional', async t => {
     const {page,a,root,open,button} = await setup(t,engine,desktop)
@@ -271,13 +198,13 @@ test('pressing Send as a paused seek finishes waits for the replacement frame', 
   assert.equal(await frame.count(),0)
 })
 
-test('older links wait for a click and sharing excludes hidden and revoked selections', async t => {
+test('older links wait for a click and the sandbox only receives visibility', async t => {
   const { page, a, root, open, button } = await setup(t, 'chromium')
   fs.writeFileSync(path.join(root, 'list.html'), `
     <p></p><output></output>
     <script>
       feather.on('visibility', visible => document.querySelector('p').textContent = visible ? 'Visible' : 'Hidden')
-      feather.on('file', file => document.querySelector('output').textContent += file.name + ' ')
+      try { feather.on('file', () => {}) } catch { document.querySelector('output').textContent = 'File access denied' }
     </script>`)
   a.say('[List](./list.html#live)')
   for (let i = 0; i < 15; i++) a.say('Later note ' + i)
@@ -290,17 +217,13 @@ test('older links wait for a click and sharing excludes hidden and revoked selec
   const attach = name => page.locator('.composer input[type=file]').setInputFiles({
     name, mimeType: 'text/plain', buffer: Buffer.from('Test'),
   })
-  await button('Share new files').click()
+  await list.getByText('File access denied').waitFor()
   await page.locator('.msg-wrap > .scroll-body').evaluate(el => el.scrollTop = el.scrollHeight)
   await list.getByText('Hidden', { exact: true }).waitFor()
   await attach('offscreen.txt')
   await page.locator('.live-card').scrollIntoViewIfNeeded()
   await list.getByText('Visible', { exact: true }).waitFor()
-  await button('Sharing new files').click()
   await attach('private.txt')
-  await button('Share new files').click()
-  await attach('shared.txt')
-  await list.getByText('shared.txt', { exact: true }).waitFor()
-  assert.equal(await list.locator('output').textContent(), 'shared.txt ')
-  assert.equal(await page.locator('.attach-chip').count(), 3)
+  assert.equal(await page.locator('.attach-chip').count(), 2)
+  assert.equal(await list.locator('output').textContent(),'File access denied')
 })

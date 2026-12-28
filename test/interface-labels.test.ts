@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { splitAgentLabel, agentTitle } from '../frontend/src/lib/agentLabel.ts'
-import { plainLabel } from '../frontend/src/lib/plainLabel.ts'
 import { AGENT_ART } from '../frontend/src/components/agentArt.ts'
 
 test('an agent label becomes its name and one version number', () => {
@@ -24,18 +23,12 @@ test('every supplied agent icon is found by the start of its name', () => {
   }
 })
 
-test('labels from an AI or the server lose their emoji and keep their words', () => {
-  assert.equal(plainLabel('📦 Deliveries'), 'Deliveries')
-  assert.equal(plainLabel('Family 👨‍👩‍👧 & home'), 'Family & home')
-  assert.equal(plainLabel('Route 66'), 'Route 66')
-})
-
 test('no emoji or symbol glyph is written into the interface source', () => {
   const root = new URL('../frontend/src', import.meta.url).pathname
   const glyph = /[\p{Emoji_Presentation}\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B00-\u2BFF\u2190-\u21FF\u2300-\u23FF\u25A0-\u25FF\uFE0F]/u
   const found: string[] = []
   for (const name of fs.readdirSync(root, { recursive: true }) as string[]) {
-    if (!/\.(tsx?|css)$/.test(name) || name.endsWith('lib/plainLabel.ts')) continue
+    if (!/\.(tsx?|css)$/.test(name)) continue
     const text = fs.readFileSync(path.join(root, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ''))
     text.split('\n').forEach((line, i) => { if (glyph.test(line.replace(/(^|\s)\/\/.*$/, ''))) found.push(`${name}:${i + 1} ${line.trim().slice(0, 120)}`) })
   }

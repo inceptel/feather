@@ -1,5 +1,3 @@
-import katex, { type KatexOptions } from 'katex'
-
 export interface InlineMathMatch {
   raw: string
   text: string
@@ -25,14 +23,6 @@ function lastRawChar(tokens?: Array<{ raw?: string }>): string {
     if (raw && raw.length > 0) return raw[raw.length - 1]
   }
   return ''
-}
-
-export function renderMathCode(raw: string, displayMode: boolean, options: KatexOptions = {}): string | null {
-  try {
-    return katex.renderToString(raw.trim(), { throwOnError: false, ...options, displayMode })
-  } catch {
-    return null
-  }
 }
 
 export function mathOnlyInline(code: string): { expr: string; display: boolean } | null {
@@ -103,13 +93,7 @@ export function matchInlineMathAt(src: string, index: number, prevChar: string):
   return null
 }
 
-export function createKatexExtension(options: KatexOptions = {}) {
-  const katexOpts: KatexOptions = { throwOnError: false, ...options }
-  const renderToken = (token: { text: string; displayMode: boolean }, trailingNewline: boolean) => {
-    const html = katex.renderToString(token.text, { ...katexOpts, displayMode: token.displayMode })
-    return trailingNewline ? `<div class="katex-block">${html}</div>\n` : html
-  }
-
+export function createKatexExtension(render: (text: string, displayMode: boolean) => string) {
   return {
     extensions: [
       {
@@ -136,7 +120,7 @@ export function createKatexExtension(options: KatexOptions = {}) {
           }
         },
         renderer(token: any) {
-          return renderToken(token, false)
+          return render(token.text, token.displayMode)
         },
       },
       {
@@ -156,7 +140,7 @@ export function createKatexExtension(options: KatexOptions = {}) {
           }
         },
         renderer(token: any) {
-          return renderToken(token, true)
+          return `<div class="katex-block">${render(token.text, true)}</div>\n`
         },
       },
     ],

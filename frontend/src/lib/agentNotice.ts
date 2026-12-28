@@ -1,9 +1,10 @@
+import type { IconName } from '../components/Icon'
+
 // User-role messages that Feather or an automation injected, not the person:
 // show them as one right-aligned collapsed line with an icon instead of a giant bubble.
 
 export interface AgentNotice {
-  /** A name from components/Icon. */
-  icon: string
+  icon: IconName
   label: string
   body: string
 }

@@ -5,7 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import codex from '../server/harnesses/codex.js'
 import {readLatestMessages} from '../server/core/transcript.js'
-import {deriveToolIntentState,isFinalAssistantMessage} from '../frontend/src/lib/toolIntentStatus.ts'
+import {toolIntentTransition,isFinalAssistantMessage} from '../frontend/src/lib/toolIntentStatus.ts'
 import {createScheduler} from '../server/core/scheduler.js'
 
 const timestamp='2026-12-14T20:28:40.275Z'
@@ -23,7 +23,8 @@ test('Codex commentary stays visible and working across both a live update and a
   const file=path.join(root,'progress.jsonl')
   const txt=message('commentary'), progress=codex.parseLine(txt)
   assert.equal(isFinalAssistantMessage(progress),false)
-  assert.deepEqual(deriveToolIntentState([progress]),{working:true,status:''})
+  const working=toolIntentTransition(null,progress)
+  assert.deepEqual(working,{working:true,status:''})
   fs.writeFileSync(file,txt)
   for(const compact of [false,true]) {
     const page=readLatestMessages(file,codex,1,0,{compact})
@@ -35,7 +36,7 @@ test('Codex commentary stays visible and working across both a live update and a
   for(const type of ['turn_aborted','task_aborted','task_complete']){
     const finish=codex.parseLine(end(type))
     assert.equal(!!finish.aborted,type!=='task_complete')
-    assert.equal(deriveToolIntentState([progress,finish]).working,false)
+    assert.equal(toolIntentTransition(working,finish).working,false)
     fs.writeFileSync(file,txt+end(type))
     const page=readLatestMessages(file,codex,1)
     assert.equal(page.working,false)
@@ -46,7 +47,7 @@ test('unmarked answers and explicit final answers still clear progress, user tex
   for(const phase of [undefined,'final_answer']){
     const reply=codex.parseLine(message(phase))
     assert.equal(isFinalAssistantMessage(reply),true)
-    assert.equal(deriveToolIntentState([codex.parseLine(message('commentary')),reply]).working,false)
+    assert.equal(toolIntentTransition({working:true,status:''},reply).working,false)
   }
   assert.equal(codex.parseLine(message('commentary','user')).phase,undefined)
 })

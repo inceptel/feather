@@ -303,7 +303,7 @@ export function createChatService({
   }
 
   const discovery = createChatDiscovery({
-    config, chatsState, searchIndex, linksService, getMessages, resolveAdapter, resolveTranscriptPath, listSidecarGroups,
+    config, chatsState, searchIndex, linksService, getMessages, listSidecarGroups,
     isSending,
   })
 

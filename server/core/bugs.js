@@ -53,6 +53,16 @@ export function buildBugPrompt({ note = '', screenshotPath = null, context = {},
     lines.push(`- Source chat: ${srcTitle}(${String(ctx.sourceSessionId).slice(0, 80)})`)
   }
   if (ctx.viewport) lines.push(`- Viewport: ${String(ctx.viewport).slice(0, 40)}`)
+  const layout = ctx.layout
+  if (layout && typeof layout === 'object') {
+    const px = n => Number.isFinite(n) ? Math.round(n * 100) / 100 : '?'
+    lines.push(
+      '- Installed app: ' + (layout.installed === true ? 'yes' : 'no'),
+      `- Heights in CSS px: innerHeight ${px(layout.innerHeight)}, root ${px(layout.rootHeight)}, body ${px(layout.bodyHeight)}, screen ${px(layout.screenHeight)}`,
+      `- Visual viewport: height ${px(layout.visualHeight)}, offsetTop ${px(layout.offsetTop)}, offsetLeft ${px(layout.offsetLeft)}`,
+      '- Safe area (top, right, bottom, left): ' + [0,1,2,3].map(i => px(layout.safeArea?.[i])).join(', '),
+    )
+  }
   if (ctx.buildVersion) lines.push(`- Build: ${String(ctx.buildVersion).slice(0, 60)}`)
   if (ctx.userAgent) lines.push(`- User-Agent: ${String(ctx.userAgent).slice(0, 240)}`)
   if (Array.isArray(ctx.recentErrors) && ctx.recentErrors.length) {

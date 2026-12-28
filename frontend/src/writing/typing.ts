@@ -1,11 +1,13 @@
-import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js'
-import type { ChatMessage } from '../api'
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js'
+import { directChat } from '../replies/format'
+import { useCapabilities } from '../lib/capabilities'
+import type { ChatMessage, SessionItem } from '../api'
 import { apiUrl } from '../lib/path'
 import { helperPreference } from '../replies/liaison'
 import { checkedEdits, type Change } from './edits'
 import { completed, sample, validSample } from './window'
 
-export type TypingScope = { title:string; messages:ChatMessage[]; reply?:string }
+export type TypingScope = { session?:SessionItem|null; title:string; messages:ChatMessage[]; reply?:string }
 type Span = { start:number; end:number }
 type Record = { before:string; after:string; label:string; changes:Change[] }
 const headers={'X-Feather-Typing':'1'}
@@ -14,12 +16,15 @@ export function typing(
   sid:Accessor<string>, el:()=>HTMLTextAreaElement|undefined, update:(s:string)=>unknown,
   scope:Accessor<TypingScope|undefined>, blocked:Accessor<boolean>,
 ) {
-  const [working,setWorking]=createSignal(false)
   const [paused,setPaused]=createSignal(false)
   const [history,setHistory]=createSignal<Record[]>([])
-  const chat=helperPreference('typing',sid)
-  const enabled=chat.enabled
-  const available=()=>false
+  const chat = helperPreference('typing')
+  const capabilities = useCapabilities()
+  const enabled = createMemo(() => {
+    if (!chat.enabled() || !capabilities()?.typing) return false
+    const session = scope()?.session
+    return session?.id === sid() && directChat(session)
+  })
   const last=()=>history().at(-1)
   let timer:ReturnType<typeof setTimeout>|undefined
   let request:AbortController|undefined
@@ -33,7 +38,6 @@ export function typing(
     timer=undefined
     request?.abort()
     request=undefined
-    setWorking(false)
   }
   function reset(value=el()?.value || ""){
     cancel()
@@ -95,7 +99,6 @@ export function typing(
     const timeout=setTimeout(()=>ac.abort(),8000)
     tried=prefix
     after=Date.now()+1400
-    setWorking(true)
     try{
       const res=await fetch(apiUrl('/api/typing/check'),{method:'POST',headers:{...headers,'Content-Type':'application/json'},
         body:JSON.stringify(part),signal:ac.signal,cache:'no-store',redirect:'error'})
@@ -109,7 +112,7 @@ export function typing(
       if (version!==revision || ac.signal.aborted || session!==sid() || !usable() || el()!==field ||
           !field.value.startsWith(prefix) || scope()?.reply!==context.reply) return
       setPaused(false)
-      const changes=checkedEdits(part,result.edits,false).map(c=>({...c,start:start+c.start})).filter(c=>
+      const changes=checkedEdits(part,result.edits).map(c=>({...c,start:start+c.start})).filter(c=>
         c.start>=floor && !protectedSpans.some(r=>r.start<c.start+c.from.length && c.start<r.end))
       if(!changes.length) return
       // An accepted edit protects only the words it touched. More context
@@ -130,7 +133,6 @@ export function typing(
       clearTimeout(timeout)
       if(request===ac){
         request=undefined
-        setWorking(false)
         schedule()
       }
     }
@@ -166,7 +168,6 @@ export function typing(
     previous=value
     if(!paste && !composing && !e.isComposing) schedule()
   }
-  function toggle() { chat.change(!chat.enabled()) }
   createEffect(on(()=>[sid(),enabled()],()=>{
     reset()
     after=retryAt=0
@@ -181,7 +182,7 @@ export function typing(
     onCleanup(()=>document.removeEventListener('visibilitychange',hide))
   })
   onCleanup(()=>{disposed=true;cancel()})
-  return {available,enabled,working,paused,input,undo,last,toggle,cancel,reset,
+  return {enabled,paused,input,undo,last,cancel,reset,
     compose(){composing=true;cancel()},
     composed(){composing=false; previous=el()?.value||''},
   }

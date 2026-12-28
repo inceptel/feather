@@ -41,12 +41,6 @@ function defaultGateways(homeDir, env) {
       model: env.FEATHER_INBOX_MODEL || 'openai-codex/gpt-6-luna',
     })
   }
-  gateways.push({
-    name: 'openrouter',
-    url: 'https://openrouter.ai/api/v1/chat/completions',
-    tokenEnv: 'OPENROUTER_API_KEY',
-    model: env.FEATHER_INBOX_FALLBACK_MODEL || 'anthropic/claude-haiku-4.5',
-  })
   return gateways
 }
 
@@ -64,12 +58,6 @@ export function assertDirectoryOrMissing(dirPath, label) {
   }
 }
 
-export function ensureOwnerOnlyFile(filePath) {
-  try {
-    if (fs.existsSync(filePath)) fs.chmodSync(filePath, 0o600)
-  } catch (e) { console.warn(`[config] chmod 0600 failed on ${filePath}: ${e.message}`) }
-}
-
 export function loadConfig(env = process.env) {
   const home = env.HOME || os.homedir()
   loadEnvFile(path.join(home, '.env'))
@@ -84,7 +72,6 @@ export function loadConfig(env = process.env) {
   assertDirectoryOrMissing(uploadsDir, 'uploadsDir')
   const appDir = path.resolve(import.meta.dirname, '..')
   const readOnly = /^(1|true|yes|on)$/i.test(String(env.FEATHER_READ_ONLY || ''))
-  const voiceEnabled = /^(1|true|yes|on)$/i.test(String(env.FEATHER_VOICE || ''))
   const standbyPoolCapacity = Math.min(4, Math.max(0, parseInt(env.FEATHER_STANDBY_POOL || '0', 10) || 0))
 
   return {
@@ -101,8 +88,6 @@ export function loadConfig(env = process.env) {
     wikiDir: path.resolve(env.FEATHER_WIKI_DIR || path.join(home, 'wiki')),
     defaultAgent: env.FEATHER_DEFAULT_AGENT || 'claude',
     readOnly,
-    voiceEnabled,
-    voicePort: parseInt(env.FEATHER_VOICE_PORT || '4930', 10),
     standbyPoolCapacity,
     reapOwnedOnly: !/^(0|false|no|off)$/i.test(String(env.FEATHER_REAP_OWNED_ONLY ?? '1')),
     idleMs: Number(env.FEATHER_IDLE_MS) || 60 * 60 * 1000,
@@ -133,9 +118,6 @@ export function loadConfig(env = process.env) {
       scheduler: path.join(stateDir, 'scheduler.json'),
       schedulerRuns: path.join(stateDir, 'scheduler-runs.jsonl'),
       receipts: path.join(stateDir, 'receipts.json'),
-      memory: path.join(stateDir, 'memory-state.json'),
-      brief: path.join(stateDir, 'brief.json'),
-      intakeToken: path.join(stateDir, 'intake-token'),
       searchDb: path.join(stateDir, 'cache', 'search.db'),
       factsCache: path.join(stateDir, 'cache', 'session-facts.json'),
       providerLimitsCache: path.join(stateDir, 'cache', 'provider-limits.json'),

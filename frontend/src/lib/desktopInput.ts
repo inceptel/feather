@@ -19,8 +19,7 @@ export function bindDesktopInput(opts: {
 }) {
   const { composer, sidebarOpen, setSidebarOpen, toggleSidebar, currentChatId, currentTab, route, launcher, chat } = opts
   const onGlobalKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.live-card, .clock-landing, .live-open'))) return
-    // A focused button needs Space even when it has moved out of the composer.
+    if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.live-card, .live-open'))) return
     if (e.key === ' ' && e.target instanceof Element && e.target.closest('button')) return
     if (opts.blocked() || (e.target instanceof Element && e.target.closest('.codex-questions, .question-jump'))) return
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {

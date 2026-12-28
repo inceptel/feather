@@ -3,10 +3,18 @@ import { apiUrl } from './path.ts'
 
 export const sessionPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
+export function installedApp() {
+  return matchMedia('(display-mode: standalone)').matches || !!(navigator as Navigator & { standalone?: boolean }).standalone
+}
+
 export function isPhoneLayout() {
   const view = new URLSearchParams(location.search).get('layout')
   if (view === 'mobile' || view === 'desktop') return view === 'mobile'
-  if (/^#(?:wiki|files|scheduler|autopilot|costs|shell|terminal|brief)(?:\?|$)/.test(location.hash)) return false
+  if (/^#(?:wiki|files|scheduler|autopilot|costs|shell|terminal)(?:\?|$)/.test(location.hash)) return false
+  return isPhoneDevice()
+}
+
+export function isPhoneDevice() {
   return /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent) ||
     ((navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window) && Math.min(screen.width, innerWidth) <= 820)
 }

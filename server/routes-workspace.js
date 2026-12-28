@@ -1,4 +1,4 @@
-// Route group for Wiki, Memory, Scheduler, Sidecar, Inbox, Costs, Quick Links, Pins, and Bug Reports.
+// Route group for Wiki, Scheduler, Sidecar, Inbox, Costs, Quick Links, Pins, and Bug Reports.
 import { createBugService } from './core/bugs.js'
 import { activeTmuxSessions } from './tmux.js'
 
@@ -7,14 +7,8 @@ export function installWorkspaceRoutes(app, {
   wrap,
   config,
   inbox,
-  inboxActions,
-  autoSwipe,
-  inboxVoice,
-  inboxVoiceProviders,
-  inboxCopilot,
   sidecar,
   wiki,
-  memory,
   scheduler,
   autopilot,
   chats,
@@ -23,8 +17,6 @@ export function installWorkspaceRoutes(app, {
   quickLinksState,
   pinsState,
   prefs,
-  brief,
-  intake,
 }) {
   // Unified Inbox
   app.get('/api/inbox', wrap(req => {
@@ -54,24 +46,7 @@ export function installWorkspaceRoutes(app, {
   }))
   app.post('/api/inbox/digest', wrap(req => inbox.addDigest(req.body || {})))
   app.post('/api/inbox/bulk', wrap(req => inbox.bulkMark(req.body || {})))
-  app.post('/api/inbox/huh-all', wrap(req => inboxActions.huhAll(req.body || {})))
-  app.post('/api/inbox/route', wrap(req => inboxActions.routeMessage(req.body || {})))
-  app.post('/api/inbox/reroute', wrap(req => inboxActions.rerouteOmpTurn(req.body || {})))
-  app.get('/api/inbox/tabs', wrap(req => inboxVoice.getAutoTabs({ force: req.query.refresh === '1' })))
-  app.get('/api/inbox/voice/providers', wrap(() => inboxVoiceProviders.listProviders()))
-  app.post('/api/inbox/voice/session', wrap(req => inboxVoiceProviders.startLiveSession(req.body || {})))
-  app.post('/api/inbox/voice-command', wrap(req => inboxVoice.executeVoiceCommand(req.body || {})))
-  app.get('/api/inbox/copilot/status', wrap(() => inboxCopilot.status()))
-  app.post('/api/inbox/copilot/run', wrap(req => inboxCopilot.triggerRun(req.body || {})))
-  app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
-  app.get('/api/inbox/copilot/feedback', wrap(req => ({ feedback: inboxCopilot.readRecentFeedback(Number(req.query.limit) || 30) })))
-  app.post('/api/inbox/copilot/feedback', wrap(req => inboxCopilot.recordFeedback(req.body || {})))
-  app.get('/api/inbox/autoswipe', wrap(() => ({ rules: autoSwipe.listRules() })))
-  app.post('/api/inbox/autoswipe', wrap(req => autoSwipe.addRule(req.body || {})))
-  app.delete('/api/inbox/autoswipe/:id', wrap(req => autoSwipe.deleteRule(req.params.id)))
-  app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id)))
-  app.post('/api/inbox/:id/list', wrap(req => autoSwipe.moveCardToList(req.params.id, req.body?.bucket)))
-  app.post('/api/inbox/:id/reply', wrap(req => inbox.reply(req.params.id, req.body?.text, { keepOpen: Boolean(req.body?.keepOpen) })))
+  app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id, { opened: true })))
   app.post('/api/inbox/:id/mark', wrap(req => inbox.mark(req.params.id, req.body || {})))
 
   // One-tap screenshot bug filing -> separate bug chat + Inbox card
@@ -89,15 +64,13 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/sidecar/:id/peers/:role/delete', wrap(req => sidecar.removePeer(req.params.id, req.params.role)))
   app.post('/api/sidecar/:id/delete', wrap(req => sidecar.deleteGroup(req.params.id)))
 
-  // Wiki & Memory
+  // Wiki
   app.get('/api/wiki', wrap(() => ({ pages: wiki.listPages() })))
   app.get('/api/wiki/page', wrap(req => wiki.readPage(req.query.page)))
   app.post('/api/wiki/page', wrap(req => wiki.writePage(req.body?.page, req.body?.content)))
   app.delete('/api/wiki/page', wrap(req => wiki.deletePage(req.query.page || req.body?.page)))
   app.get('/api/wiki/search', wrap(async req => ({ results: await wiki.search(String(req.query.q || '')) })))
   app.get('/api/wiki/history', wrap(async req => ({ commits: await wiki.history(req.query.page ? String(req.query.page) : null) })))
-  app.get('/api/memory', wrap(() => memory.status()))
-  app.post('/api/memory/consolidate', wrap(req => memory.consolidate({ force: Boolean(req.body?.force) })))
 
   // Scheduler & Autopilot controls
   app.get('/api/scheduler', wrap(() => ({ rules: scheduler.listRules(), runs: scheduler.recentRuns(40) })))
@@ -137,35 +110,10 @@ export function installWorkspaceRoutes(app, {
     return pinsState.read()
   }))
 
-  // Personal OS: PREFS.md, Brief (Read/Buy/Watch + Scratchpad), and Intake auto-router
   app.get('/api/prefs', wrap(() => ({ path: prefs.filePath, content: prefs.readRaw() })))
   app.post('/api/prefs', wrap(req => {
     const saved = prefs.write(req.body?.content)
     void wiki.commitIfDirty().catch(() => {})
     return saved
   }))
-
-  app.get('/api/brief', wrap(req => ({
-    items: brief.list({ bucket: String(req.query.bucket || 'all'), status: String(req.query.status || 'open') }),
-    counts: brief.counts(),
-  })))
-  app.post('/api/brief', wrap(req => ({ item: brief.add(req.body || {}), counts: brief.counts() })))
-  app.get('/api/brief/scratchpad', wrap(() => brief.readScratchpad()))
-  app.post('/api/brief/scratchpad', wrap(req => {
-    const saved = brief.writeScratchpad(req.body?.content)
-    void wiki.commitIfDirty().catch(() => {})
-    return saved
-  }))
-  app.patch('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
-  app.post('/api/brief/:id', wrap(req => ({ item: brief.update(req.params.id, req.body || {}), counts: brief.counts() })))
-  app.delete('/api/brief/:id', wrap(req => ({ ...brief.remove(req.params.id), counts: brief.counts() })))
-  app.post('/api/brief/:id/discuss', wrap(req => brief.discuss(req.params.id, req.body?.prompt || '')))
-
-  app.get('/api/intake/config', wrap(() => ({
-    token: intake.ensureToken(),
-    publicUrl: config?.publicOrigin ? `${config.publicOrigin}/public/v3-intake` : '',
-    localUrl: `http://127.0.0.1:${config?.port || 4875}/api/intake`,
-  })))
-  app.post('/api/intake/rotate', wrap(() => ({ token: intake.rotateToken() })))
-  app.post('/api/intake', wrap(req => intake.capture(req.body || {})))
 }

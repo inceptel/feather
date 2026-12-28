@@ -1,8 +1,8 @@
 import { Show, Suspense, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { createAgentList } from './lib/useAgents'
 import {
-  clearInboxForChat, deleteChat, fetchInbox, fetchPins, fetchQuickLinks,
-  interruptChat, renameChat, resumeChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
+  deleteChat, fetchPins, fetchQuickLinks,
+  interruptChat, renameChat, saveQuickLinks, setAutopilot, setPin, unarchiveChat,
   type PinMeta, type QuickLink,
 } from './api'
 import { apiUrl } from './lib/path'
@@ -10,7 +10,8 @@ import { checkStaleBuildVersion, hashForRoute, routeFromHash } from './lib/shell
 import { setTabIcon } from './lib/featherMark'
 import { SIDEBAR_COLLAPSED_KEY, readBoolPref, writeBoolPref } from './lib/sidebarPrefs'
 import { createDesktopDirectory } from './lib/desktopDirectory'
-import { createChatModels } from './lib/chatModels'
+import { createChatModel } from './lib/chatModels'
+import { createWorkspace } from './lib/workspaceStore'
 import { pageTitle } from './lib/pageTitle'
 import { createChatSession } from './lib/useChatSession'
 import { createChatLauncher } from './lib/chatWindow'
@@ -20,8 +21,9 @@ import { attachBrowserNetworkListeners, createNetworkMonitor, type NetworkPhase 
 import { Sidebar, type RouteView } from './components/Sidebar'
 import { ChatHeader, ChatStatusBanners } from './components/ChatHeader'
 import { ConnectionBar } from './components/ConnectionBar'
+import { createMailbox } from './lib/inboxMailbox'
+import { createChatIcons } from './mobile/chatIconState'
 import { InboxView } from './components/InboxView'
-import { BriefView } from './components/BriefView'
 import { WikiView } from './components/WikiView'
 import { DesktopSession, Terminal } from './components/DesktopSession'
 import { FilePreviewDrawer, FilesView } from './components/FilesView'
@@ -40,10 +42,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readBoolPref(SIDEBAR_COLLAPSED_KEY, false))
   const { agents, refreshAgents } = createAgentList()
   const [pins, setPins] = createSignal<Record<string, PinMeta>>({})
-  const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>([])
-  const [inboxUnread, setInboxUnread] = createSignal(0)
-  const [inboxTick, setInboxTick] = createSignal(0)
-  const [briefTick, setBriefTick] = createSignal(0)
+  const [quickLinks, setQuickLinks] = createSignal<QuickLink[]>()
   const [frontTick, setFrontTick] = createSignal(0)
   const [preview, setPreview] = createSignal<{ path: string; line?: number } | null>(null)
   const [modalSpec, setModalSpec] = createSignal<ModalSpec | null>(null)
@@ -66,7 +65,10 @@ export default function App() {
   const currentTab = () => route().kind === 'chat' ? ((route() as Extract<RouteView, { kind: 'chat' }>).tab || 'chat') : 'chat'
   const { sessions, currentSession, refreshSessions, searchQuery, searching, onSearch, showArchived, setShowArchived } =
     createDesktopDirectory(currentChatId)
-  const modelFor = createChatModels(sessions,currentChatId,currentTab)
+  const inbox = createMailbox(currentChatId)
+  const icons = createChatIcons(sessions)
+  const model = createChatModel(currentSession, currentChatId, currentTab)
+  const { ws, markSeen } = createWorkspace()
 
   function navigate(next: RouteView) {
     if (next.kind === 'chat' && next.id === currentChatId() && (!next.tab || next.tab === 'chat')) chat.reload()
@@ -78,18 +80,10 @@ export default function App() {
   const askConfirm = (title: string, message?: string) => new Promise<boolean>(resolve => setModalSpec({ kind: 'confirm', title, message, resolve }))
   const askPrompt = (title: string, placeholder = '', initialValue = '') => new Promise<string | null>(resolve => setModalSpec({ kind: 'prompt', title, placeholder, initialValue, resolve }))
 
-  function inboxBadgeCount(r: { counts?: { action?: number; updates?: number }; actionCount?: number; unread?: number }): number {
-    if (r.counts && (r.counts.action !== undefined || r.counts.updates !== undefined)) {
-      return (r.counts.action || 0) + (r.counts.updates || 0)
-    }
-    return r.actionCount ?? r.unread ?? 0
-  }
-
   function openGlobalEvents() {
     if (globalEvents) { try { globalEvents.close() } catch {} globalEvents = null }
     const es = new EventSource(apiUrl('/api/events'))
-    es.addEventListener('inbox_updated', () => { setInboxTick(t => t + 1); void fetchInbox().then(r => setInboxUnread(inboxBadgeCount(r))).catch(() => {}) })
-    es.addEventListener('brief_updated', () => setBriefTick(t => t + 1))
+    es.addEventListener('inbox_updated', () => void inbox.refresh())
     es.addEventListener('sessions_changed', () => void refreshSessions())
     es.onerror = () => {
       if (es === globalEvents && typeof navigator !== 'undefined' && navigator.onLine === false) net.handleOffline()
@@ -115,13 +109,13 @@ export default function App() {
     onRecovered: () => {
       void refreshSessions()
       void checkBuildVersion()
-      setInboxTick(t => t + 1)
+      void inbox.refresh()
     },
   })
 
   const chat = createChatSession({
     currentChatId,
-    onFrontUpdated: () => setFrontTick(t => t + 1),
+    onFrontUpdated: () => { setFrontTick(t => t + 1); void refreshSessions() },
     onSessionsChanged: () => void refreshSessions(),
     onResetMenu: () => setMenuOpen(false),
     onStreamStatus: st => st === 'connected' ? net.reportStreamConnected() : net.reportStreamDisconnected(),
@@ -133,7 +127,7 @@ export default function App() {
     getSessionId: currentChatId,
     getSessionTitle: () => currentSession()?.title || null,
     buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
-    onFiled: () => { void refreshSessions(); setInboxTick(t => t + 1) },
+    onFiled: () => { void refreshSessions(); void inbox.refresh() },
   })
 
   createEffect(() => { if (currentTab() === 'sidecar') void refreshAgents() })
@@ -141,11 +135,15 @@ export default function App() {
 
   createEffect(() => {
     document.title = route().kind === 'inbox' ? 'Feather Inbox' : pageTitle(currentSession()?.title)
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (meta) meta.content = route().kind === 'inbox' ? '#fafbfc' : '#0b0f14'
   })
-  createEffect(() => { const cid = currentChatId(); setPromptsOnly(false); if (cid) void clearInboxForChat(cid).catch(() => {}) })
+  createEffect(() => { currentChatId(); setPromptsOnly(false) })
 
+  createEffect(() => {
+    const s = currentSession()
+    if (s && s.id === currentChatId() && currentTab() === 'chat' && chat.historyStatus() === 'ready') {
+      markSeen(s.id, Date.parse(s.updatedAt))
+    }
+  })
   createEffect(() => setTabIcon(!!currentSession() && (chat.working() || !!currentSession()!.isActive)))
 
   onMount(() => {
@@ -157,12 +155,10 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     void Promise.all([
       fetchPins().catch(() => ({})),
-      fetchQuickLinks().catch(() => []),
-      fetchInbox().catch(() => ({ cards: [], unread: 0, actionCount: 0 })),
-    ]).then(([pl,ql,ib]) => {
+      fetchQuickLinks().catch(error => { console.warn('[sidebar] could not load quick links', error); return undefined }),
+    ]).then(([pl,ql]) => {
       setPins(pl)
       setQuickLinks(ql)
-      setInboxUnread(inboxBadgeCount(ib))
     })
     void refreshSessions('')
 
@@ -192,19 +188,21 @@ export default function App() {
   })
 
   async function handleAddQuickLink() {
+    const links = quickLinks()
+    if (!links) return
     const label = await askPrompt('Link label', 'e.g. Jelly, Grafana, CAD')
     if (!label?.trim()) return
     const url = await askPrompt('Link URL or proxy path', 'e.g. /jelly/ or https://...')
     if (!url?.trim()) return
-    const next = [...quickLinks(), { label: label.trim(), url: url.trim() }]
+    const next = [...links, { label: label.trim(), url: url.trim() }]
     await saveQuickLinks(next)
     setQuickLinks(next)
   }
 
   async function handleRemoveQuickLink(idx: number) {
-    const item = quickLinks()[idx]
-    if (!item || !(await askConfirm(`Remove "${item.label}"?`))) return
-    const next = quickLinks().filter((_, i) => i !== idx)
+    const links = quickLinks()
+    if (!links?.[idx] || !(await askConfirm(`Remove "${links[idx].label}"?`))) return
+    const next = links.filter((_, i) => i !== idx)
     await saveQuickLinks(next)
     setQuickLinks(next)
   }
@@ -233,17 +231,16 @@ export default function App() {
         agents={agents}
         onOpenAgentMenu={refreshAgents}
         sessions={sessions()}
-        modelFor={modelFor}
+        seen={ws().seen}
         pins={pins()}
         quickLinks={quickLinks()}
-        inboxUnread={inboxUnread()}
+        inboxUnread={inbox.count()}
         searchQuery={searchQuery()}
         searching={searching()}
         onSearch={onSearch}
         showArchived={showArchived()}
         onToggleArchived={() => { const next = !showArchived(); setShowArchived(next); void refreshSessions(searchQuery(), next) }}
         onRestoreChat={async (id) => { await unarchiveChat(id); await refreshSessions(searchQuery(), showArchived()) }}
-        onRenameChat={async (id, title) => { await renameChat(id, title); await refreshSessions() }}
         onNewChat={launcher.launch}
         startFailed={launcher.failed()}
         creating={launcher.creating()}
@@ -268,7 +265,7 @@ export default function App() {
         <Show when={dragging()}><div class="drop-overlay">Drop images or files to attach</div></Show>
 
         <ChatHeader
-          model={modelFor(currentChatId())}
+          model={model()}
           route={route()}
           currentChatId={currentChatId()}
           currentSession={currentSession()}
@@ -298,7 +295,9 @@ export default function App() {
             if (next?.trim()) { await renameChat(id, next.trim()); await refreshSessions() }
           }}
           onInterrupt={async () => { chat.clearWorking(); await interruptChat(currentChatId()!) }}
-          onResume={async () => { await resumeChat(currentChatId()!); await refreshSessions() }}
+          working={chat.working()} tab={currentTab()}
+          onTab={tab => { setChatTab(tab); if (tab === 'chat') chat.reload() }}
+          onFolder={() => navigate({ kind: 'files', dir: currentSession()?.cwd })}
           onArchive={async () => {
             const id = currentChatId()!
             if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return
@@ -310,7 +309,6 @@ export default function App() {
 
         <ConnectionBar
           phase={netPhase()}
-          daylight={route().kind === 'inbox'}
           onRetry={() => net.retryNow()}
         />
 
@@ -322,10 +320,7 @@ export default function App() {
         />
 
         <Show when={route().kind === 'inbox'}>
-          <InboxView refreshTick={inboxTick()} onUnreadChange={setInboxUnread} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
-        </Show>
-        <Show when={route().kind === 'brief'}>
-          <BriefView refreshTick={briefTick()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} confirm={askConfirm} />
+          <InboxView model={inbox} sessions={sessions()} icon={icons.icon} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} />
         </Show>
         <Show when={route().kind === 'wiki'}><WikiView confirm={askConfirm} /></Show>
         <Show when={route().kind === 'files'}>
@@ -354,7 +349,7 @@ export default function App() {
         </Show>
 
         <Show when={route().kind === 'chat' && currentChatId()}>{(id) => (
-          <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()} setChatTab={setChatTab}
+          <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()}
             navigate={navigate} frontTick={frontTick()} agents={agents} refreshSessions={refreshSessions} askConfirm={askConfirm}
             active={!preview() && !fontsOpen() && !modalSpec() && !bugReporter.draft() && !menuOpen()} setPreview={setPreview}
             promptsOnly={promptsOnly()} onExitPromptsOnly={() => setPromptsOnly(false)} onComposer={api => { composerApi = api }}/>
@@ -367,7 +362,7 @@ export default function App() {
       <FontDialog open={fontsOpen()} onClose={() => setFontsOpen(false)}/>
       <Modal spec={modalSpec()} onClose={() => setModalSpec(null)} />
       <BugReportModal draft={bugReporter.draft()} agents={agents} onClose={bugReporter.close} onFiled={bugReporter.handleFiled} />
-      <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => navigate({ kind: 'inbox' })} onDismiss={bugReporter.dismissNotice} />
+      <BugFiledToast notice={bugReporter.notice()} onOpenChat={id => navigate({ kind: 'chat', id, tab: 'chat' })} onOpenInbox={() => { inbox.showLatest(); navigate({ kind: 'inbox' }) }} onDismiss={bugReporter.dismissNotice} />
     </div>
   )
 }

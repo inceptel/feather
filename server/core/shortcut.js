@@ -74,15 +74,13 @@ async function readJson(req) {
   return body && typeof body === 'object' && !Array.isArray(body) ? body : {}
 }
 
-// The key picks the flow: the Shortcut key reaches only the fixed chat, the capture key only capture.
 // This route checks the key before it reads any body, so mount it before the global JSON parser.
-export function installPublicIntakeRoute(app, { intake, shortcut }) {
+export function installPublicIntakeRoute(app, { shortcut }) {
   app.post('/api/public/intake', async (req, res) => {
     try {
       const provided = req.get('X-Feather-Intake-Token') || req.get('Authorization') || ''
-      if (shortcut.matches(provided)) return res.json(await shortcut.handle(req))
-      if (!intake.validateToken(provided)) throw httpError(401, 'invalid intake token')
-      res.json(await intake.capture(await readJson(req)))
+      if (!shortcut.matches(provided)) throw httpError(401, 'invalid intake token')
+      res.json(await shortcut.handle(req))
     } catch (err) {
       const code = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500
       if (err?.closeConnection) res.set('Connection', 'close')
@@ -91,11 +89,11 @@ export function installPublicIntakeRoute(app, { intake, shortcut }) {
   })
 }
 
-export function installShortcutIntake(app, { config, intake, chats, inbox }) {
+export function installShortcutIntake(app, { config, chats, inbox }) {
   const shortcut = createShortcutService({
     keyFile: path.join(config.stateDir, SHORTCUT_KEY_FILENAME),
     transcribe: (audio, contentType) => deepgramTranscribe({ key: config.deepgramKey, audio, contentType }),
     send: async text => { await chats.sendToChat(COORDINATOR_CHAT_ID, text); inbox.clearForSession(COORDINATOR_CHAT_ID) },
   })
-  installPublicIntakeRoute(app, { intake, shortcut })
+  installPublicIntakeRoute(app, { shortcut })
 }

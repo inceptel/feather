@@ -1,4 +1,5 @@
 import { resizeImage } from './attachments'
+import { installedApp } from './navigation'
 
 export interface BugContext {
   route: string
@@ -7,6 +8,7 @@ export interface BugContext {
   sourceSessionId: string | null
   sourceChatTitle: string | null
   viewport: string
+  layout?: ReturnType<typeof measureLayout>
   userAgent: string
   buildVersion: string
   recentErrors: string[]
@@ -49,6 +51,29 @@ export function getRecentErrors(): string[] {
   return [...recentErrors]
 }
 
+// Capture the original view before the report form can bring up its keyboard.
+function measureLayout() {
+  const probe = document.createElement('div')
+  const sides = ['top', 'right', 'bottom', 'left']
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding:' + sides.map(side => 'env(safe-area-inset-' + side + ',0px)').join(' ')
+  document.body.appendChild(probe)
+  try {
+    const css = getComputedStyle(probe)
+    const vv = window.visualViewport
+    return {
+      installed: installedApp(),
+      innerHeight: window.innerHeight,
+      visualHeight: vv?.height,
+      offsetTop: vv?.offsetTop,
+      offsetLeft: vv?.offsetLeft,
+      rootHeight: document.getElementById('root')?.getBoundingClientRect().height,
+      bodyHeight: document.body.getBoundingClientRect().height,
+      screenHeight: screen.height,
+      safeArea: sides.map(side => parseFloat(css.getPropertyValue('padding-' + side))),
+    }
+  } finally { probe.remove() }
+}
+
 export function collectBugContext(opts: {
   routeKind: string
   sourceSessionId: string | null
@@ -63,6 +88,7 @@ export function collectBugContext(opts: {
     sourceSessionId: opts.sourceSessionId || null,
     sourceChatTitle: opts.sourceChatTitle || null,
     viewport: hasWin ? `${window.innerWidth}x${window.innerHeight}` : '',
+    layout: hasWin && typeof document !== 'undefined' ? measureLayout() : undefined,
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
     buildVersion: opts.buildVersion || '',
     recentErrors: getRecentErrors(),
@@ -78,11 +104,10 @@ export async function captureScreenBlob(): Promise<ScreenCaptureResult> {
     const html2canvas = mod.default
     const target = document.getElementById('root') || document.body
     const bg = window.getComputedStyle(document.body).backgroundColor || '#0b0f14'
+    const width = Math.max(window.innerWidth, target.clientWidth)
+    const height = Math.max(window.innerHeight, target.clientHeight, document.body.clientHeight)
     const canvas = await html2canvas(target, {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      windowWidth: window.innerWidth,
-      windowHeight: window.innerHeight,
+      width, height, windowWidth: width, windowHeight: height,
       x: 0,
       y: 0,
       scale: Math.min(window.devicePixelRatio || 1, 2),

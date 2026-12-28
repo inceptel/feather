@@ -1,7 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { createTableView } from './MarkdownPreview'
 import { Icon } from './Icon'
 import type { ChatMessage, ContentBlock } from '../api'
 import { isOptimisticMessage } from '../lib/delivery'
+import { extractAttachments } from '../lib/attachments'
 import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
 import { createReadingPosition } from '../lib/readingPosition'
 import { parseReplies, questionStates, type AnswerSender } from '../lib/questionReplies'
@@ -39,7 +41,7 @@ export function MessageView(props: {
 }) {
   const [lightbox, setLightbox] = createSignal<{ images: InlineImageItem[]; index: number } | null>(null)
   const [pdfModal, setPdfModal] = createSignal<{ src: string; name: string } | null>(null)
-  const [expandedTable, setExpandedTable] = createSignal<{ html: string; trigger: HTMLButtonElement | null } | null>(null)
+  const table = createTableView(handleClick)
   const [copiedId, setCopiedId] = createSignal<string | null>(null)
   const [nearBottom, setNearBottom] = createSignal(true)
   const [unseen, setUnseen] = createSignal(0)
@@ -47,7 +49,6 @@ export function MessageView(props: {
   const collapsedGalleries = new Map<string, boolean>()
   let scrollRef: HTMLDivElement | undefined
   let columnRef: HTMLDivElement | undefined
-  let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
   let lastSent = ''
   let lastCount = 0
@@ -87,9 +88,29 @@ export function MessageView(props: {
     return chatTimeline(props.messages, agent(), resultsById(), same ? previous : [])
   }, [])
   const states = createMemo(() => questionStates(timeline()))
-  const visibleTimeline = createMemo(() => props.promptsOnly
+  const candidateRows = createMemo(() => props.promptsOnly
     ? timeline().filter(item => item.kind === 'message' && item.msg.role === 'user' && !isAgentNoticeMessage(item.msg))
     : timeline())
+  // Paint a new page in one go so a late equation or code block cannot push
+  // a reply out from under the reader. Keep the existing page while paging.
+  const formatting = createMemo(() => {
+    let waiting = false
+    for (const item of candidateRows()) {
+      if (item.kind !== 'message' || item.questions) continue
+      for (const block of item.msg.content) {
+        if (block.type !== 'text' || !block.text || !/[$`~]/.test(block.text)) continue
+        if (renderMarkdown(extractAttachments(block.text).cleanText) === undefined) waiting = true
+      }
+    }
+    return waiting
+  })
+  let lastPage = ''
+  const visibleTimeline = createMemo<TimelineItem[]>(previous => {
+    if (formatting()) return lastPage === props.sessionId ? previous : []
+    lastPage = props.sessionId
+    return candidateRows()
+  }, [])
+  const streamHtml = createMemo<string>(previous => props.liveStreamText ? renderMarkdown(props.liveStreamText) ?? previous : '', '')
   // The last activity keeps growing with each tool call. Update its steps in
   // place so a gallery or an expanded step stays open throughout the turn.
   const activityId = (key: string) => props.sessionId + ':' + key
@@ -127,18 +148,9 @@ export function MessageView(props: {
     return handleScroll() && !props.promptsOnly && !answering()
   }
 
-  function closeTableModal() {
-    const trig = expandedTable()?.trigger
-    setExpandedTable(null)
-    queueMicrotask(() => trig?.focus())
-  }
-
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (expandedTable()) { e.preventDefault(); closeTableModal() }
-        else if (pdfModal()) { e.preventDefault(); setPdfModal(null) }
-      }
+      if (e.key === 'Escape' && !e.defaultPrevented && pdfModal()) { e.preventDefault(); setPdfModal(null) }
     }
     window.addEventListener('keydown', onKey)
     document.addEventListener('selectionchange', handleScroll)
@@ -155,20 +167,17 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
-    if (expandedTable()) queueMicrotask(() => tableCloseBtn?.focus())
-  })
-
-  createEffect(() => {
+    if (formatting()) return
     const sid = props.sessionId
     const count = timeline().length
-    const streamLen = (props.liveStreamText || '').length
+    const streamLen = streamHtml().length
     const rows = props.messages
     const cwd = props.cwd
     const earlier = firstId && rows[0]?.uuid !== firstId && rows.some(m => m.uuid === firstId)
     firstId = rows[0]?.uuid
     if (props.olderFailed || props.historyStatus !== 'ready') paging = undefined
     queueMicrotask(() => {
-      if (scrollRef) enhanceMarkdownDom(scrollRef, (html, trigger) => setExpandedTable({ html, trigger }), { inlineImages: false, cwd })
+      if (scrollRef) enhanceMarkdownDom(scrollRef, table.expand, { inlineImages: false, cwd })
       if (sid !== lastSession) {
         lastSession = sid
         paging = undefined
@@ -289,7 +298,7 @@ export function MessageView(props: {
           </Show>
 
           <For each={rowsToRender()} fallback={<div class="history-empty" role="status">
-            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || props.loadingMore
+            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || formatting() || props.loadingMore
               ? 'Loading messages…' : props.promptsOnly ? 'No prompts on this page.' : props.hasMore ? 'Earlier messages are available.' : 'Send a message to start the conversation.'}
           </div>}>{(item, at) => {
             if (typeof item === 'string') {
@@ -345,7 +354,7 @@ export function MessageView(props: {
 
           <Show when={!props.promptsOnly && props.liveStreamText}>
             <div class="msg-assistant">
-              <div class="markdown" innerHTML={renderMarkdown(props.liveStreamText!)} />
+              <div class="markdown" innerHTML={streamHtml()} />
             </div>
           </Show>
 
@@ -364,20 +373,7 @@ export function MessageView(props: {
         </button>
       </Show>
 
-      <Show when={expandedTable()}>{(modal) => (
-        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
-          <div class="md-table-modal-bar">
-            <span>Table</span>
-            <button
-              ref={tableCloseBtn}
-              class="btn btn-ghost"
-              aria-label="Close expanded table"
-              onClick={closeTableModal}
-            ><Icon name="close" size={19}/></button>
-          </div>
-          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal().html} />
-        </div>
-      )}</Show>
+      <table.Dialog/>
 
       <Show when={pdfModal()}>{(pdf) => (
         <AttachmentPdf src={pdf().src} name={pdf().name} close={() => setPdfModal(null)}/>

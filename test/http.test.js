@@ -45,7 +45,7 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     const setLinks = await fetch(`${base}/api/quick-links`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ label: 'Feather v3', url: '/v3/' }, { label: 'Voice', url: '/voice/' }]),
+      body: JSON.stringify([{ label: 'Feather v3', url: '/v3/' }, { label: 'Help', url: '/help/' }]),
     })
     assert.equal(setLinks.status, 200)
     const gotLinks = await fetch(`${base}/api/quick-links`).then(r => r.json())
@@ -62,6 +62,13 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     assert.ok(filesRes.entries.some(e => e.name === 'demo'))
     const fileRes = await fetch(`${base}/api/file?path=${encodeURIComponent(pageFile)}`)
     assert.equal(fileRes.status, 200)
+
+    const missing = path.join(projectsDir, 'demo', 'missing.mp4')
+    for (const url of ['/api/page' + missing, '/api/file?path=' + encodeURIComponent(missing)]) {
+      const response = await fetch(base + url)
+      assert.equal(response.status, 404)
+      assert.deepEqual(await response.json(), { error: 'not found' })
+    }
 
     // Idempotent upload
     const up1 = await fetch(`${base}/api/upload`, {
@@ -114,6 +121,9 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     })
     const wikiPage = await fetch(`${base}/api/wiki/page?page=Home.md`).then(r => r.json())
     assert.match(wikiPage.content, /Feather v3 rocks/)
+
+    assert.equal((await fetch(`${base}/api/memory`)).status, 404)
+    assert.equal((await fetch(`${base}/api/memory/consolidate`, { method: 'POST' })).status, 404)
 
     // Unified Inbox digest + mark
     const digest = await fetch(`${base}/api/inbox/digest`, {

@@ -9,7 +9,6 @@ function safeDecode(s: string): string {
 
 export function routeFromHash(rawHash: string): RouteView {
   const hash = rawHash.replace(/^#/, '')
-  if (hash === 'brief') return { kind: 'brief' }
   if (hash === 'wiki') return { kind: 'wiki' }
   if (hash === 'costs') return { kind: 'costs' }
   if (hash === 'scheduler' || hash === 'autopilot') return { kind: 'scheduler' }
@@ -27,12 +26,6 @@ export function hashForRoute(r: RouteView): string {
   if (r.kind === 'inbox') return ''
   if (r.kind === 'files' && r.dir) return `#${FILES_DIR_PREFIX}${encodeURIComponent(r.dir)}`
   return `#${r.kind}`
-}
-
-export function updateFavicon(color: string) {
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link) }
-  link.href = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="${encodeURIComponent(color)}"/></svg>`
 }
 
 export async function checkStaleBuildVersion(buildVer: string) {

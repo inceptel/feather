@@ -1,28 +1,24 @@
 import { createReplies, Replies } from '../replies/desk'
 import { LiveThread } from '../live/LiveThread'
-import { Bug } from 'lucide-solid'
 import { createEffect, createMemo, createSignal, ErrorBoundary, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack } from 'solid-js'
-import { ChevronLeft, Ellipsis, FolderOpen, MessageCircle, PanelsTopLeft, SquareTerminal } from 'lucide-solid'
-import { resumeChat, type SessionItem } from '../api'
+import { ChevronLeft, Ellipsis, SquareTerminal } from 'lucide-solid'
+import { CHAT_START_ERROR, resumeChat, type SessionItem } from '../api'
 import { Composer } from '../components/Composer'
 import { MessageView } from '../components/MessageView'
 import { ModelLabel } from '../components/ModelLabel'
-import { bookmarked } from '../lib/navigation'
+import { bookmarked, installedApp } from '../lib/navigation'
 import { deliverFile, fetchLocalFile } from '../lib/fileTransfer'
 import { apiUrl } from '../lib/path'
 import { createChatSession } from '../lib/useChatSession'
 import { ChatGlyph } from './ChatGlyph'
-import { Dock, DockItem, Empty, Round, Warning } from './controls'
+import { Empty, Round, Warning } from './controls'
 import { Files } from './Files'
 import { Find, type SearchTarget } from './Find'
 import { agentName, titleFor } from './library'
 import { linkClick } from './links'
-import { ChatHelpers } from '../replies/ChatHelpers'
 import { ChatMenu } from './Menus'
 import { Reader } from './Reader'
-import type { ChatPage } from './routes'
 import type { Desk, Directory } from './state'
-import { Tabs } from './Tabs'
 import { fileName, fileResource, type Resource } from './workspace'
 
 const Terminal = lazy(() => import('../components/Terminal').then(m => ({ default: m.Terminal })))
@@ -38,7 +34,7 @@ function Console(props: { id: string; session?: SessionItem; directory: Director
       await props.directory.refresh()
     } catch (e) {
       console.warn('[terminal] could not resume',e)
-      setError('Couldn’t resume this terminal.')
+      setError(CHAT_START_ERROR)
     } finally { setBusy(false) }
   }
   return <Suspense fallback={<p class="caption">Loading terminal…</p>}>
@@ -63,8 +59,8 @@ export function Conversation(props: {
   notify: (message: string) => void; back: () => void
 }) {
   const { desk, directory: dir, id } = props
+  const installed = installedApp()
   const replies = createReplies(() => id)
-  const [helpers, setHelpers] = createSignal(false)
   const [menu, setMenu] = createSignal(false)
   const [promptsOnly, setPromptsOnly] = createSignal(false)
   const [finding, setFinding] = createSignal<SearchTarget | undefined>(props.search)
@@ -75,7 +71,6 @@ export function Conversation(props: {
   let thread!: HTMLDivElement
   const session = () => dir.get(id) || extra()
   const page = createMemo(() => desk.route().page || 'chat')
-  const go = (page: ChatPage) => desk.chat(id, page)
   const chat = createChatSession({
     currentChatId: () => id,
     onFrontUpdated: () => setTick(i => i+1),
@@ -137,16 +132,18 @@ export function Conversation(props: {
     if (s && page() === 'chat' && chat.historyStatus() === 'ready') desk.markSeen(id, Date.parse(s.updatedAt))
   })
   createEffect(() => { page(); setMenu(false) })
-  function refresh() { chat.reload(); dir.reload(); setTick(n => n+1) }
-  function returnToChat() {
-    if (page() === 'chat') refresh()
-    else { go('chat'); if (chat.historyStatus() !== 'loading') chat.reload() }
+  function back() {
+    if (page() === 'chat') return props.back()
+    desk.chat(id)
+    if (chat.historyStatus() !== 'loading') chat.reload()
   }
+  const backLabel = () => page() !== 'chat' ? 'Chat' : desk.fromInbox() ? 'Inbox' : 'Chats'
   return <>
     <Show when={page() !== 'read'}>
       <header class="conversation-head">
-        <button class="back-chats" aria-label="Chats" onClick={props.back}><ChevronLeft size={20}/><span>Chats</span></button>
-        <button class="chat-info" onClick={() => setMenu(true)}>
+        <button class="back-chats" aria-label={backLabel()} onClick={back}><ChevronLeft size={20}/><span>{backLabel()}</span></button>
+        <button class="chat-info" title={page() === 'chat' ? 'Show Terminal' : 'Show Chat'}
+          onClick={() => page() === 'chat' ? desk.chat(id, 'terminal') : back()}>
           <strong>{title()}</strong><small class="chat-summary">
             <span class="chat-harness">
               <Show when={session()}><ChatGlyph compact icon={dir.icons.icon(id,title())} agent={session()?.agent}/></Show>
@@ -154,20 +151,19 @@ export function Conversation(props: {
               <Show when={status()}><i/>{status()}</Show>
               <Show when={session()?.autopilot?.enabled}><i/>Auto on</Show>
             </span>
-            <Show when={dir.modelFor(id)}>{info=><ModelLabel info={info()}/>}</Show>
+            <Show when={dir.model()}>{info=><ModelLabel info={info()}/>}</Show>
           </small>
         </button>
-        <button class="phone-report" type="button" aria-label="Screenshot bug report" onClick={props.capture}><Bug size={19}/></button>
         <Round label="Chat actions" press={() => setMenu(true)}><Ellipsis size={22}/></Round>
       </header>
     </Show>
-    <div class="conversation-stack">
+    <div class="conversation-stack" classList={{ 'installed-chat': installed && page() === 'chat' && !session()?.archived }}>
       <div class="thread" ref={thread} classList={{ under: page() !== 'chat' }} inert={page() !== 'chat'}>
         <Show when={unknown() && !session()}><Warning text="This chat isn’t available." retry={() => location.reload()} /></Show>
         <Show when={finding()}>{target =>
           <Find target={target()} chat={chat} active={page() === 'chat'} root={() => thread} close={() => setFinding(undefined)} />
         }</Show>
-        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu() && !helpers()}>
+        <Replies.Provider value={replies}><LiveThread sessionId={id} active={page()==='chat' && !menu()}>
           <MessageView sessionId={id} agent={session()?.agent} inAppFiles
             onAnswer={session() && !session()?.archived ? send : undefined} cwd={session()?.cwd}
             messages={chat.messages()} hasMore={chat.hasMore()} loadingMore={chat.loadingMore()}
@@ -190,7 +186,6 @@ export function Conversation(props: {
               folder={folder()} browse={setFolder} open={open}/>
           </Match>
           <Match when={page() === 'terminal'}><Console id={id} session={session()} directory={dir}/></Match>
-          <Match when={page() === 'tabs'}><Tabs desk={desk} directory={dir}/></Match>
           <Match when={page() === 'read'}>
             <Show keyed when={desk.child()?.id}>{_childId =>
               <Reader desk={desk} directory={dir} chatId={id} tab={untrack(desk.child)!} notify={props.notify} download={path => void downloadFile(path)}/>
@@ -199,19 +194,10 @@ export function Conversation(props: {
         </Switch>
       </ErrorBoundary>
     </div>
-    <Dock label="Conversation">
-      <DockItem label="Chat" active={page() === 'chat'} press={returnToChat}><MessageCircle/></DockItem>
-      <DockItem label="Terminal" active={page() === 'terminal'} press={() => go('terminal')}><SquareTerminal/></DockItem>
-      <DockItem label="Files" active={page() === 'files'} press={() => go('files')}><FolderOpen/></DockItem>
-      <DockItem label="Tabs" active={page() === 'tabs' || page() === 'read'} count={desk.group()?.tabs.length} press={() => go('tabs')}>
-        <PanelsTopLeft/>
-      </DockItem>
-    </Dock>
-    <Show when={helpers()}><ChatHelpers session={session()} close={() => setHelpers(false)}/></Show>
     <Show when={menu()}>
-      <ChatMenu helpers={() => setHelpers(true)} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
-        find={() => { go('chat'); setPromptsOnly(false); setFinding({ text: '' }) }}
-        promptsOnly={promptsOnly()} prompts={() => { go('chat'); setFinding(undefined); setPromptsOnly(v => !v) }} refresh={refresh} notify={props.notify}/>
+      <ChatMenu working={chat.working()} capture={props.capture} desk={desk} directory={dir} id={id} dismiss={() => setMenu(false)}
+        find={() => { desk.chat(id); setPromptsOnly(false); setFinding({ text: '' }) }}
+        promptsOnly={promptsOnly()} prompts={() => { desk.chat(id); setFinding(undefined); setPromptsOnly(v => !v) }} notify={props.notify}/>
     </Show>
   </>
 }

@@ -70,12 +70,21 @@ export async function setup(t, engine, desktop = false) {
   const open = id => page.goto(base + '/#' + id, { waitUntil: 'domcontentloaded' })
   const button = name => page.getByRole('button', { name, exact: true })
   const compose = page.locator('.composer-input')
-  async function helpers() {
-    await page.locator('.chat-info strong, .topbar-title strong', {hasText:a.id.slice(0,8)}).waitFor({state:'hidden'})
-    await button('Chat actions').tap()
-    await button('Chat helpers').tap()
-    await page.getByRole('dialog',{name:'Chat helpers'}).waitFor()
-  }
-  return { page, base, a, b, open, button, compose, helpers }
+  return { page, base, a, b, open, button, compose, helpers: () => openChatSettings(page, desktop) }
+}
 
+export async function openChatSettings(page, desktop = false) {
+  const button = name => page.getByRole('button', { name, exact:true })
+  const chat = page.url()
+  if (desktop) await button('Settings').click()
+  else {
+    await button('Chats').tap()
+    await button('More').tap()
+  }
+  await page.getByRole('switch', {name:/Longer jobs/}).waitFor()
+  return async () => {
+    if (desktop) await button('Close settings').click()
+    else await page.goto(chat, {waitUntil:'domcontentloaded'})
+    await page.locator('.composer-input:enabled').waitFor()
+  }
 }

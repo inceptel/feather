@@ -49,16 +49,6 @@ export async function retryMediaOperation<T>(
   throw lastError
 }
 
-export function runMediaOperationOnce<T>(inFlight: Map<string, Promise<T>>, id: string, operation: () => Promise<T>): Promise<T> {
-  const existing = inFlight.get(id)
-  if (existing) return existing
-  const pending = Promise.resolve().then(operation).finally(() => {
-    if (inFlight.get(id) === pending) inFlight.delete(id)
-  })
-  inFlight.set(id, pending)
-  return pending
-}
-
 export function isRetryableVoiceMemo(memo: { status?: string; transcript?: string; blob?: { size?: number } } | null | undefined): boolean {
   const size = Number(memo?.blob?.size || 0)
   return memo?.status === 'failed' && (

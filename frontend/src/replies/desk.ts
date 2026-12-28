@@ -1,6 +1,6 @@
 import { mountPrefix } from '../lib/path'
 import { createSignal, createMemo, createContext, onCleanup, onMount, useContext, type Accessor } from 'solid-js'
-import { routingPreference, preferenceSent } from './liaison'
+import { routingPreference } from './liaison'
 import type { SessionItem } from '../api'
 import { quote, validQuote, type ContextNote, type Quoted } from './format'
 import { warnStorage } from '../lib/drafts'
@@ -74,7 +74,6 @@ export function createReplies(session:Accessor<string>) {
     const {replyTo,thumbsUp:likes=[]}=note
     const selected=current().sid===sid ? current().reply() : undefined
     const sent=()=>{
-      if (note.liaison===true) preferenceSent(sid)
       if (replyTo) {
         const saved=loadQuote(sid)
         // A reloaded quote has a new object identity. Clear it only when

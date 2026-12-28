@@ -1,26 +1,22 @@
 import { createReplies, Replies } from '../replies/desk'
-import { lazy, Show, Suspense } from 'solid-js'
-import { resumeChat, type AgentInfo, type SessionItem } from '../api'
+import { createSignal, lazy, Show, Suspense } from 'solid-js'
+import { CHAT_START_ERROR, resumeChat, type AgentInfo, type SessionItem } from '../api'
 import type { createChatSession } from '../lib/useChatSession'
-import { glide } from '../lib/glide'
 import { LiveThread } from '../live/LiveThread'
 import { Composer, type ComposerApi } from './Composer'
 import { DiffTab } from './FilesView'
 import { FrontPageTab } from './FrontPageTab'
-import { Count, Icon } from './Icon'
 import { MessageView } from './MessageView'
 import { SidecarTab } from './SidecarTab'
-import type { RouteView } from './Sidebar'
+import type { ChatTab, RouteView } from './Sidebar'
 
 export const Terminal = lazy(() => import('./Terminal').then(m => ({ default: m.Terminal })))
-type Tab = NonNullable<Extract<RouteView, {kind:'chat'}>['tab']>
 
 export function DesktopSession(props: {
   sessionId: string
   session?: SessionItem | null
-  tab: Tab
+  tab: ChatTab
   chat: ReturnType<typeof createChatSession>
-  setChatTab: (tab: Tab) => void
   navigate: (next: RouteView) => void
   frontTick: number
   agents: AgentInfo[]
@@ -33,26 +29,20 @@ export function DesktopSession(props: {
   onComposer: (api: ComposerApi) => void
 }) {
   const replies = createReplies(() => props.sessionId)
-  const { chat, setChatTab, navigate, refreshSessions, askConfirm, setPreview } = props
-  let tabs!: HTMLDivElement
-  glide(() => tabs, '.pill.active')
-  const peers = () => (props.session?.sidecars || []).reduce((n, g) => n + (g.peers?.length || 0), 0)
+  const { chat, navigate, refreshSessions, askConfirm, setPreview } = props
+  const [failed, setFailed] = createSignal<string>()
+  async function resume() {
+    const id = props.sessionId
+    setFailed(undefined)
+    try {
+      await resumeChat(id)
+      await refreshSessions()
+    } catch (e) {
+      console.warn('[terminal] could not resume', e)
+      setFailed(id)
+    }
+  }
   return <>
-    <div class="pill-tabs" ref={tabs}>
-      <button class={`pill ${props.tab === 'chat' ? 'active' : ''}`} onClick={() => { setChatTab('chat'); chat.reload() }}><Icon name="message" size={15}/>Chat</button>
-      <button class={`pill ${props.tab === 'page' ? 'active' : ''}`} onClick={() => setChatTab('page')}>
-        <Icon name={props.session?.hasFrontPage ? 'page' : 'open'} size={15}/>{props.session?.hasFrontPage ? 'Page' : 'Links'}
-      </button>
-      <button class={`pill ${props.tab === 'sidecar' ? 'active' : ''}`} onClick={() => setChatTab('sidecar')}>
-        <Icon name="sidecar" size={15}/>Sidecar
-        <Show when={peers() > 0}><Count n={peers()}/></Show>
-      </button>
-      <button class={`pill ${props.tab === 'diff' ? 'active' : ''}`} onClick={() => setChatTab('diff')}><Icon name="diff" size={15}/>Diff</button>
-      <button class={`pill ${props.tab === 'terminal' ? 'active' : ''}`} onClick={() => setChatTab('terminal')}><Icon name="terminal" size={15}/>Terminal</button>
-      <Show when={props.session?.cwd}>
-        <button class="pill" onClick={() => navigate({ kind: 'files', dir: props.session!.cwd })}><Icon name="folder" size={15}/>Folder</button>
-      </Show>
-    </div>
     <Show when={props.tab === 'chat'}>
       <Replies.Provider value={replies}><LiveThread sessionId={props.sessionId} active={props.active}>
         <MessageView
@@ -95,7 +85,8 @@ export function DesktopSession(props: {
         <Show when={props.session?.hasTmux || props.session?.isActive} fallback={
           <div class="scroll-body"><div class="page-wrap"><div class="card">
             <div>Session tmux pane is dormant.</div>
-            <div><button class="btn btn-primary" onClick={async () => { await resumeChat(props.sessionId); await refreshSessions() }}>Resume session</button></div>
+            <Show when={failed() === props.sessionId}><p role="alert">{CHAT_START_ERROR}</p></Show>
+            <div><button class="btn btn-primary" onClick={resume}>Resume session</button></div>
           </div></div></div>
         }>
           <Terminal sessionId={props.sessionId} agent={props.session?.agent} onDisconnected={() => void refreshSessions()} />

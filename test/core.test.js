@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
+import { loadConfig } from '../server/config.js'
 import { createLinksService } from '../server/core/links.js'
 import { createAutopilot, parseAutopilotBoundary } from '../server/core/autopilot.js'
 import { createInboxService } from '../server/core/inbox.js'
@@ -13,6 +14,19 @@ import { createFeatherServer } from '../server/index.js'
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'feather3-test-'))
 }
+
+test('Inbox summaries discover local OMP only, with explicit gateways taking precedence', t => {
+  const home = tmpDir()
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const gateways = overrides => loadConfig({ HOME: home, ...overrides }).llmGateways
+  assert.deepEqual(gateways(), [])
+  fs.mkdirSync(path.join(home, '.omp'))
+  fs.writeFileSync(path.join(home, '.omp', 'auth-gateway.token'), '', { mode: 0o600 })
+  assert.deepEqual(gateways().map(g => g.name), ['omp-gateway'])
+  assert.deepEqual(gateways({ FEATHER_LLM_GATEWAYS: '[]' }), [])
+  const custom = [{ name: 'custom', url: 'https://example.org/v1/chat/completions', model: 'summary' }]
+  assert.deepEqual(gateways({ FEATHER_LLM_GATEWAYS: JSON.stringify(custom) }), custom)
+})
 
 test('llm client falls back across pluggable OpenAI-compatible gateways', async () => {
   const called = []
@@ -90,27 +104,23 @@ test('autopilot single generation cancels stale continuation and detects BLOCKED
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('inbox service records turnEnd and sends direct reply into owning chat', async () => {
+test('inbox service records a question in the owning chat and clears it on a successful send', async () => {
   const dir = tmpDir()
   const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
   chatsState.write({ c1: { agent: 'agy', title: 'Boat' } })
   const llm = createLlmClient({ gateways: [] }) // uses clean fallback
-  const delivered = []
   const inbox = createInboxService({
     file: path.join(dir, 'inbox.json'),
     llm,
     chatsState,
-    sendToChat: async (id, text) => { delivered.push({ id, text }); return { ok: true } },
-    createChat: async () => ({ id: 'new-1' }),
   })
 
   const card = await inbox.recordTurnEnd('c1', 'Ready to order the Honda kit?')
   assert.equal(card.kind, 'needs_you')
   assert.equal(inbox.unreadCount(), 1)
 
-  const res = await inbox.reply(card.id, 'Yes order it')
-  assert.equal(res.sessionId, 'c1')
-  assert.deepEqual(delivered, [{ id: 'c1', text: 'Yes order it' }])
+  assert.equal(card.sessionId, 'c1')
+  assert.deepEqual(inbox.clearForSession(card.sessionId).ids, [card.id])
   assert.equal(inbox.unreadCount(), 0)
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -138,10 +148,10 @@ test('HTTP server boots cleanly and serves health, quick-links, wiki, and inbox'
 
     await fetch(`${base}/api/quick-links`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ label: 'Voice', url: '/voice/' }]),
+      body: JSON.stringify([{ label: 'Help', url: '/help/' }]),
     })
     const ql = await fetch(`${base}/api/quick-links`).then(r => r.json())
-    assert.deepEqual(ql, [{ label: 'Voice', url: '/voice/' }])
+    assert.deepEqual(ql, [{ label: 'Help', url: '/help/' }])
 
     const wikiList = await fetch(`${base}/api/wiki`).then(r => r.json())
     assert.equal(wikiList.pages.length, 1)

@@ -59,8 +59,6 @@ test('createBugService creates a separate bug chat in appDir and an Inbox card w
       file: path.join(root, 'inbox.json'),
       llm: { summarizeForInbox: async () => ({ headline: 'x', summary: 'x', needsYou: false, question: null }) },
       chatsState: createJsonState({ file: path.join(root, 'chats.json'), defaultValue: {} }),
-      sendToChat: async () => {},
-      createChat: chats.createChat,
     })
 
     const bugs = createBugService({
@@ -81,6 +79,10 @@ test('createBugService creates a separate bug chat in appDir and an Inbox card w
         sourceSessionId: '22222222-2222-4222-8222-222222222222',
         sourceChatTitle: 'Origin Chat',
         viewport: '390x844',
+        layout: {
+          installed: true, innerHeight: 785, visualHeight: 785, offsetTop: 59, offsetLeft: 0,
+          rootHeight: 844, bodyHeight: 844, screenHeight: 844, safeArea: [59, 0, 34, 0],
+        },
         buildVersion: 'test-build',
         recentErrors: ['01:44:59 TypeError: boom'],
       },
@@ -94,6 +96,10 @@ test('createBugService creates a separate bug chat in appDir and an Inbox card w
     assert.match(createdCalls[0].prompt, /\[Attached image: .*abc-bug\.png\]/)
     assert.match(createdCalls[0].prompt, /Route: inbox/)
     assert.match(createdCalls[0].prompt, /Viewport: 390x844/)
+    assert.match(createdCalls[0].prompt, /Installed app: yes/)
+    assert.match(createdCalls[0].prompt, /innerHeight 785, root 844, body 844, screen 844/)
+    assert.match(createdCalls[0].prompt, /height 785, offsetTop 59, offsetLeft 0/)
+    assert.match(createdCalls[0].prompt, /Safe area .*59, 0, 34, 0/)
     assert.match(createdCalls[0].prompt, /TypeError: boom/)
 
     const cards = inbox.list()

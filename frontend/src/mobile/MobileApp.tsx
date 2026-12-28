@@ -1,8 +1,7 @@
-import { Bug } from 'lucide-solid'
 import { BugFiledToast, BugReportModal, createBugReporter } from '../components/BugReportModal'
 import { createAgentList } from '../lib/useAgents'
-import { createComputed, createEffect, createSignal, ErrorBoundary, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js'
-import { ChevronLeft, Ellipsis, Inbox as InboxIcon, MessagesSquare, PanelsTopLeft, WifiOff } from 'lucide-solid'
+import { createComputed, createEffect, createMemo, createSignal, ErrorBoundary, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js'
+import { ChevronLeft, Ellipsis, Inbox as InboxIcon, MessagesSquare, WifiOff } from 'lucide-solid'
 import { setTabIcon } from '../lib/featherMark'
 import { pageTitle } from '../lib/pageTitle'
 import { Dock, DockItem, Empty, Round } from './controls'
@@ -16,7 +15,6 @@ import { titleFor } from './library'
 import { NewChat } from './Menus'
 import type { Home } from './routes'
 import { createDesk, createDirectory } from './state'
-import { Tabs } from './Tabs'
 import './phone.css'
 import './library.css'
 import './conversation.css'
@@ -26,13 +24,13 @@ import './wide.css'
 
 declare const __BUILD_VERSION__: string
 export default function MobileApp() {
-  const [toast, setToast] = createSignal('')
+  const [toast, setToast] = createSignal<{ message: string; undo?: () => void }>()
   const [offline, setOffline] = createSignal(!navigator.onLine)
   let timer: ReturnType<typeof setTimeout>
-  function notify(message: string) {
+  function notify(message: string, undo?: () => void) {
     clearTimeout(timer)
-    setToast(message)
-    timer = setTimeout(() => setToast(''), 3300)
+    setToast({ message, undo })
+    timer = setTimeout(() => setToast(), undo ? 7000 : 3300)
   }
   const library = createLibrary()
   const desk = createDesk(notify)
@@ -45,9 +43,14 @@ export default function MobileApp() {
     buildVersion: typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : '',
     onFiled: directory.reload,
   })
-  const capture = () => void bugs.capture()
-  const install = installState()
   const home = () => desk.route().home
+  // Keep the screen beneath More intact, including the selected inbox card and search.
+  const page = createMemo<Home>(previous => home() === 'more' ? previous : home() || 'chats', 'chats')
+  const capture = () => {
+    if (home() === 'more') select(page())
+    requestAnimationFrame(() => void bugs.capture())
+  }
+  const install = installState()
   const [creating, setCreating] = createSignal(location.hash === '#new')
   let search = location.hash === '#search'
   let target: { id: string; search: SearchTarget } | undefined
@@ -55,9 +58,10 @@ export default function MobileApp() {
     target = undefined
     search = false
     if (view === 'chats' && home() === 'chats') {
+      directory.reload()
       library.setArchive(false)
       library.setQuery('')
-      library.setFilter('Recent')
+      library.setIncludeHelpers(false)
       library.scroll = 0
       document.querySelector('.library-rows')?.scrollTo(0,0)
     }
@@ -73,9 +77,6 @@ export default function MobileApp() {
     return result
   }
 
-  const tabsItem = () => <DockItem label="Tabs" active={home() === 'tabs'} count={desk.ws().groups.reduce((n,g) => n+g.tabs.length,0)}
-    press={() => select('tabs')}><PanelsTopLeft/></DockItem>
-
   createEffect(() => setTabIcon(!!desk.sid() && !!directory.get(desk.sid()!)?.isActive))
   createEffect(() => {
     const id = desk.sid()
@@ -87,17 +88,10 @@ export default function MobileApp() {
     if (search || creating()) history.replaceState(null,'','#chats')
     const connected = () => setOffline(false)
     const disconnected = () => setOffline(true)
-    const viewport = window.visualViewport
-    function resize() {
-      const shown = !!viewport && viewport.scale <= 1.01 && window.innerHeight - viewport.height > 150
-      document.documentElement.classList.toggle('keyboard', shown)
-    }
-    viewport?.addEventListener('resize',resize)
     window.addEventListener('online',connected)
     window.addEventListener('offline',disconnected)
     onCleanup(() => {
       clearTimeout(timer)
-      viewport?.removeEventListener('resize',resize)
       window.removeEventListener('online',connected)
       window.removeEventListener('offline',disconnected)
     })
@@ -119,35 +113,40 @@ export default function MobileApp() {
     }}>
       <Show keyed when={desk.sid()} fallback={
         <>
-          <Switch fallback={<Library desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
-            <Match when={home() === 'tabs'}><Tabs desk={desk} directory={directory}/></Match>
-            <Match when={home() === 'inbox'}><InboxView refreshTick={directory.inboxTick()} onUnreadChange={directory.setUnread} onOpenChat={id => desk.chat(id)}/></Match>
-            <Match when={home() === 'usage'}>
-              <CostsView onOpenChat={id => desk.chat(id)}
-                head={<Round label="Back to More" press={() => select('more')}><ChevronLeft size={22}/></Round>}/>
-            </Match>
-            <Match when={home() === 'more'}>
-              <More install={install} usage={() => select('usage')} archive={() => {
-                library.setQuery(''); library.setArchive(true); library.scroll = 0
-                select('chats')
-              }} refresh={() => { directory.reload(); notify('Refreshing chats…') }}/>
-            </Match>
-          </Switch>
+          <div class="home-page" hidden={home() === 'more'}>
+            <Switch fallback={<Library desk={desk} directory={directory} model={library} focus={search} start={() => setCreating(true)} find={find}/>}>
+              <Match when={page() === 'inbox'}><InboxView model={directory.inbox} sessions={directory.sessions()} icon={directory.icons.icon} phone onOpenChat={id => desk.chat(id)}/></Match>
+              <Match when={page() === 'usage'}>
+                <CostsView onOpenChat={id => desk.chat(id)}
+                  head={<Round label="Back to More" press={() => select('more')}><ChevronLeft size={22}/></Round>}/>
+              </Match>
+            </Switch>
+          </div>
+          <Show when={home() === 'more'}>
+            <More capture={capture} install={install} usage={() => select('usage')} archive={() => {
+              library.setQuery(''); library.setArchive(true); library.scroll = 0
+              select('chats')
+            }}/>
+          </Show>
           <Dock label="Feather">
             <DockItem label="Chats" active={home() === 'chats'} press={() => select('chats')}><MessagesSquare/></DockItem>
-            {tabsItem()}
-            <DockItem label="Inbox" active={home() === 'inbox'} count={directory.unread()} press={() => select('inbox')}><InboxIcon/></DockItem>
-            <button type="button" aria-label="Screenshot bug report" disabled={bugs.capturing()} onClick={capture}><span><Bug/></span>Report</button>
+            <DockItem label="Inbox" active={home() === 'inbox'} count={directory.inbox.count()} press={() => select('inbox')}><InboxIcon/></DockItem>
             <DockItem label="More" active={home() === 'more' || home() === 'usage'} press={() => select('more')}><Ellipsis/></DockItem>
           </Dock>
         </>
       }>{id =>
-        <Conversation capture={capture} id={id} desk={desk} directory={directory} notify={notify} back={() => select('chats')} search={consumeTarget(id)}/>
+        <Conversation capture={capture} id={id} desk={desk} directory={directory} notify={notify} back={() => select(desk.fromInbox() ? 'inbox' : 'chats')} search={consumeTarget(id)}/>
       }</Show>
       <Show when={creating()}><NewChat desk={desk} directory={directory} dismiss={() => setCreating(false)}/></Show>
     </ErrorBoundary>
     <BugReportModal draft={bugs.draft()} agents={agents} onClose={bugs.close} onFiled={bugs.handleFiled} />
-    <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => select('inbox')} onDismiss={bugs.dismissNotice} />
-    <Show when={toast()}><div class="phone-toast" role="status">{toast()}</div></Show>
+    <BugFiledToast notice={bugs.notice()} onOpenChat={id => desk.chat(id)} onOpenInbox={() => { directory.inbox.showLatest(); select('inbox') }} onDismiss={bugs.dismissNotice} />
+    <Show when={toast()}>{notice =>
+      <div class="phone-toast" role="status">{notice().message}
+        <Show when={notice().undo}>{undo =>
+          <button onClick={() => { const restore = undo(); setToast(); restore() }}>Undo</button>
+        }</Show>
+      </div>
+    }</Show>
   </main>
 }

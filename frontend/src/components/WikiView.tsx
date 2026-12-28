@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
 import { Count, Icon } from './Icon'
-import { consolidateMemory, deleteWikiPage, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
+import { deleteWikiPage, fetchWikiHistory, fetchWikiList, fetchWikiPage, saveWikiPage, searchWiki } from '../api'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
 
 const PROTECTED_PAGES = new Set(['Home.md', 'MEMORY.md', 'memory_summary.md', 'PREFS.md'])
@@ -26,28 +26,14 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
   const [historyLoaded, setHistoryLoaded] = createSignal(false)
   const [notFound, setNotFound] = createSignal(false)
   const [showHistory, setShowHistory] = createSignal(false)
-  const [memBusy, setMemBusy] = createSignal(false)
-  const [memMsg, setMemMsg] = createSignal('')
+  const [deleteMessage, setDeleteMessage] = createSignal('')
   let bodyRef: HTMLDivElement | undefined
   let pageGen = 0
 
   createEffect(() => {
-    content(); editing()
+    if (editing() || renderMarkdown(content()) === undefined) return
     queueMicrotask(() => { if (bodyRef) enhanceMarkdownDom(bodyRef) })
   })
-
-  async function runMemory() {
-    if (memBusy()) return
-    setMemBusy(true); setMemMsg('')
-    try {
-      const r = await consolidateMemory(true)
-      setMemMsg(r.consolidated ? `Consolidated ${r.rawCount || 0} memories (${r.extractedCount || 0} new)` : 'Memory up to date')
-      await loadList()
-      if (r.consolidated) await openPage('MEMORY.md')
-    } catch (e: any) {
-      setMemMsg(e?.message || 'Memory consolidation failed')
-    } finally { setMemBusy(false) }
-  }
 
   async function loadList() {
     const res = await fetchWikiList()
@@ -112,11 +98,11 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
     if (!ok) return
     try {
       await deleteWikiPage(page)
-      setMemMsg(`Deleted ${page}`)
+      setDeleteMessage(`Deleted ${page}`)
       await loadList()
       await openPage('Home.md')
     } catch (e: any) {
-      setMemMsg(e?.message || `Failed to delete ${page}`)
+      setDeleteMessage(e?.message || `Failed to delete ${page}`)
     }
   }
 
@@ -156,9 +142,6 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
           <select class="search-input" style={{ width: '220px' }} value={selected()} onChange={e => void openPage(e.currentTarget.value)}>
             <For each={pages()}>{(p) => <option value={p.page}>{p.title} ({p.page})</option>}</For>
           </select>
-          <button class="btn" disabled={memBusy()} onClick={() => void runMemory()}>
-            {memBusy() ? 'Consolidating…' : 'Consolidate memory'}
-          </button>
           <button class="btn" disabled={notFound()} onClick={() => setShowHistory(!showHistory())}>
             History <Show when={historyLoaded()}><Count n={commits().length}/></Show>
           </button>
@@ -169,7 +152,7 @@ export function WikiView(props: { initialPage?: string; confirm?: (title: string
           </Show>
         </div>
 
-        <Show when={memMsg()}><div style={{ 'font-size': '12px', color: 'var(--accent)' }}>{memMsg()}</div></Show>
+        <Show when={deleteMessage()}><div style={{ 'font-size': '12px', color: 'var(--accent)' }}>{deleteMessage()}</div></Show>
         <Show when={pageMeta().stale}>
           <div class="card" style={{ padding: '8px 12px', 'border-color': 'rgba(240,180,76,0.45)', color: 'var(--warn)', 'font-size': '12.5px' }}>
             Stale wiki page — last updated {wikiAge(pageMeta().updatedAt)}. Consider refreshing or archiving.

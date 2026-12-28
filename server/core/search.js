@@ -1,44 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getAdapter } from '../harnesses/index.js'
+import { buildMatchExpr, loadSqlite, splitSnippet } from './full-text.js'
 
 const SCHEMA_VERSION = 1
 const READ_CHUNK = 4 * 1024 * 1024
 const MAX_TEXT_PER_MSG = 64 * 1024
 
-async function loadSqlite() {
-  const orig = process.emitWarning
-  process.emitWarning = (w, ...rest) => {
-    if (/SQLite is an experimental feature/.test(String(w?.message || w))) return
-    return orig.call(process, w, ...rest)
-  }
-  try { return await import('node:sqlite') } finally { process.emitWarning = orig }
-}
-
 function messageText(msg) {
   if (!msg || !Array.isArray(msg.content)) return ''
   return msg.content.filter(b => b?.type === 'text' && b.text?.trim()).map(b => b.text.trim()).join('\n').slice(0, MAX_TEXT_PER_MSG)
-}
-
-export function buildMatchExpr(query) {
-  return String(query || '').split(/\s+/).filter(Boolean)
-    .map(t => t.split(/[^\p{L}\p{N}_]+/u).filter(Boolean))
-    .filter(w => w.length)
-    .map(w => `"${w.join(' ').replace(/"/g, '""')}"*`)
-    .join(' ')
-}
-
-function splitSnippet(raw) {
-  const parts = []
-  const re = /\u0001([\s\S]*?)\u0002/g
-  let last = 0, m
-  while ((m = re.exec(raw))) {
-    if (m.index > last) parts.push({ text: raw.slice(last, m.index), match: false })
-    parts.push({ text: m[1], match: true })
-    last = re.lastIndex
-  }
-  if (last < raw.length) parts.push({ text: raw.slice(last), match: false })
-  return parts.map(p => ({ ...p, text: p.text.replace(/\s+/g, ' ') })).filter(p => p.text)
 }
 
 export function createSearchIndex({ dbPath }) {

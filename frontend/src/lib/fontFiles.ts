@@ -1,6 +1,6 @@
 // Self-hosted variable fonts. Roboto Slab is Apache 2.0, the rest are OFL 1.1.
 // The build includes each package's full notice in font-licenses.txt.
-import sourceSerif4 from '@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url'
+import sourceSerif4 from '@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2?url'
 import newsreader from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url'
 import playfairDisplay from '@fontsource-variable/playfair-display/files/playfair-display-latin-wght-normal.woff2?url'
 import lora from '@fontsource-variable/lora/files/lora-latin-wght-normal.woff2?url'

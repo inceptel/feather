@@ -1,10 +1,10 @@
 import { render } from 'solid-js/web'
-import 'katex/dist/katex.min.css'
 import './styles/app.css'
+import './styles/chat.css'
 import './styles/sidebar.css'
 import './styles/media.css'
+import './styles/lightbox.css'
 import './styles/inbox.css'
-import './styles/inbox-states.css'
 import './styles/bug.css'
 import './styles/fonts.css'
 import './styles/shape.css'
@@ -18,7 +18,8 @@ installBugErrorCapture()
 startFonts()
 const root = document.getElementById('root')!
 async function start() {
-  const phone = !/\/inbox\/?$/.test(location.pathname) && isPhoneLayout()
+  const phone = isPhoneLayout()
+  if (phone && !location.hash && /\/inbox\/?$/.test(location.pathname)) history.replaceState(null, '', '#inbox')
   const entry = phone ? import('./mobile/MobileApp') : import('./App')
   const [leaving, { default: App }, enter] = await Promise.all([resolveBookmark(), entry, beginWindow(root)])
   if (leaving || (enter && !enter())) return

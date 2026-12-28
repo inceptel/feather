@@ -49,7 +49,6 @@ start_server() {
       FEATHER_PROJECTS_DIR="$QA_ROOT/projects" \
       FEATHER_DEFAULT_AGENT=agy \
       FEATHER_STANDBY_POOL=1 \
-      FEATHER_VOICE=0 \
       FEATHER_REAP_OWNED_ONLY=1 \
       node server/index.js >>"$LOG_FILE" 2>&1 </dev/null &
     echo $! >"$PID_FILE"

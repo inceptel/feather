@@ -43,7 +43,7 @@ function Body(props: ReaderProps & { chatId:string; linked: () => void; onSave: 
   return <Switch fallback={<Document {...props}/>}>
     <Match when={tab.kind === 'chat'}>
       <Empty icon={<MessagesSquare/>} title={tab.title}>
-        This conversation will stay in your tabs.
+        Find this link again under Open files in the chat menu.
         <button class="primary" onClick={props.linked}>Open linked chat</button>
       </Empty>
     </Match>
