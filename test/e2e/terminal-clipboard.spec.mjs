@@ -83,6 +83,7 @@ test('Playwright E2E: mobile terminal Paste (1-tap + fallback), Select & Copy, a
     })
 
     await page.goto(`${base}/#${sid}`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Chat actions' }).tap()
     await page.getByRole('button', { name: 'Terminal', exact:true }).tap()
     await page.waitForSelector('.terminal-host canvas', { timeout: 10000 })
     await page.waitForSelector('.term-key-paste', { timeout: 5000 })

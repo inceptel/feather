@@ -348,6 +348,7 @@ export function InboxView(props: {
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (mailboxes.closest('[hidden]')) return
       if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target) || fullscreen() || snoozeTarget() || listTarget() || zeroOpen()) return
       if (e.key === 'z' && undo()?.ids.length) { e.preventDefault(); void runUndo(); return }
       const list = visible()

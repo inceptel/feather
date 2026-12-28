@@ -8,12 +8,9 @@
   display:flex; flex-direction:column; max-height:86dvh; padding-bottom:var(--bottom);
 }
 .phone .icon-picker { display:flex; flex-direction:column; min-height:0; }
-.phone .icon-current { display:flex; gap:12px; align-items:center; }
-.phone .icon-current > div { min-width:0; }
-.phone .icon-current strong {
-  display:block; font-size:15px; line-height:1.35; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-}
-.phone .icon-current small { color:var(--text-muted); }
+.phone .sheet-inner .icon-current { flex-direction:row; align-items:center; }
+.phone .icon-current input { min-width:0; flex:1; }
+.phone .icon-current .primary { width:auto; }
 .phone .auto-icon, .phone .icon-grid button {
   min-height:46px; min-width:44px; display:flex; justify-content:center; align-items:center;
   color:var(--text-secondary); background:var(--bg-elevated); border:1px solid var(--border);
@@ -35,7 +32,6 @@
   .phone .icon-grid { grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); }
 }
 @media (max-height:440px) {
-  .phone .icon-current { display:none; }
   .phone .auto-icon { margin-top:0; }
   .phone .sheet-inner:has(.icon-picker) header { margin-bottom:5px; }
 }

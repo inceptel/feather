@@ -4,19 +4,18 @@
   .phone { --column:1640px; --talk:1240px; --edge:28px; --inset:max(var(--edge),calc((100vw - var(--column)) / 2)); --talk-inset:max(var(--edge),calc((100vw - var(--talk)) / 2)); }
   .phone * { scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
 
-  .phone :is(.library-rows,.more,.file-list,.tab-list) { display:grid; grid-template-columns:repeat(var(--across,2),minmax(0,1fr)); gap:10px 12px; align-content:start; align-items:start; padding-bottom:28px; }
-  .phone :is(.library-rows,.more,.file-list,.tab-list) > :not(.library-item,.menu-line,.file-row,.tab-group) { grid-column:1/-1; }
-  .phone :is(.library-rows,.more,.file-list,.tab-list) > .section-label { margin:14px 0 0; }
+  .phone :is(.library-rows,.more,.file-list) { display:grid; grid-template-columns:repeat(var(--across,2),minmax(0,1fr)); gap:10px 12px; align-content:start; align-items:start; padding-bottom:28px; }
+  .phone :is(.library-rows,.more,.file-list) > :not(.library-item,.menu-line,.file-row) { grid-column:1/-1; }
+  .phone :is(.library-rows,.more,.file-list) > .section-label { margin:14px 0 0; }
   /* A card that is alone under its heading takes the whole row. */
-  .phone .section-label + :is(.library-item,.menu-line,.file-row,.tab-group):is(:last-child,:has(+ .section-label)) { grid-column:1/-1; }
+  .phone .section-label + :is(.library-item,.menu-line,.file-row):is(:last-child,:has(+ .section-label)) { grid-column:1/-1; }
 
   .phone .library-rows > .library-item,.phone .more > .menu-line,.phone .file-list > .file-row {
     padding:0 16px; border:1px solid var(--border-subtle); border-radius:calc(17px * var(--sq)); background:var(--bg-panel); transition:background-color .2s ease,border-color .2s ease,scale .5s var(--spring);
   }
-  .phone .library-rows > .library-item,.phone .more > .menu-line,.phone .tab-group { align-self:stretch; }
+  .phone .library-rows > .library-item,.phone .more > .menu-line { align-self:stretch; }
   .phone .file-list > .file-row { padding-block:11px; }
   .phone .more > .menu-line { min-height:66px; }
-  .phone .tab-group { margin:0; }
   .phone :is(.library-rows > .library-item,.more > .menu-line,.file-list > .file-row):hover { background:var(--bg-elevated); border-color:var(--border); }
 
   .phone .conversation-head { padding-inline:var(--talk-inset); }

@@ -6,6 +6,7 @@
 .phone .chat-info strong,.phone .crumb strong,.phone .crumb small { line-height:1.35; display:block; font-size:15.5px; max-width:100%;
   white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .phone .chat-info small,.phone .crumb small { display:flex; gap:4px; align-items:center; font-size:12px; color:var(--text-muted); }
+.conversation-stack { margin-bottom:var(--bottom); }
 .conversation-stack,.thread,.reader,.reading-area { position:relative; flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; }
 .thread { position:absolute; inset:0; }
 .thread.under { visibility:hidden; pointer-events:none; }

@@ -145,6 +145,7 @@ for (const name of ['chromium', 'webkit']) {
     })
     await button('Retry now').waitFor()
     assert.equal(await page.locator('.msg-assistant').count(), 1)
+    await button('Chat actions').tap()
     await button('Terminal').tap()
     await page.locator('.term-key').first().waitFor()
     deny = false
@@ -194,6 +195,8 @@ test('a late first stream catches up, and a suspended request times out without 
   await pendingStream.continue()
   await page.getByText('Between history and subscription').waitFor()
   assert.equal(loads, 2)
+  await button('Chat actions').tap()
+  await button('Files').tap()
   const delayed = page.waitForRequest(r => r.url().includes('/messages?'))
   await button('Chat').tap()
   await delayed

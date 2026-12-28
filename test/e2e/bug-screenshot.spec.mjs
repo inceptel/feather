@@ -14,7 +14,7 @@ function loadPlaywright() {
   throw new Error('playwright module not found')
 }
 
-test('Playwright E2E: screenshot bug button works anywhere on phone viewport and creates separate bug chat + Inbox card', async () => {
+test('Playwright E2E: reporting a bug captures the phone screen under the menu and creates separate bug chat + Inbox card', async () => {
   const { chromium } = loadPlaywright()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-bug-e2e-'))
   const stateDir = path.join(root, 'state')
@@ -61,25 +61,27 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
 
-    // Verify screenshot button is visible and >=44x44 on Inbox, Brief, and Chat with zero horizontal overflow
-    for (const hash of ['', '#brief', `#${sid}`]) {
-      await page.goto(`${base}/${hash}`, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('button[aria-label="Screenshot bug report"]')
-      const metrics = await page.evaluate(() => {
-        const btn = document.querySelector('button[aria-label="Screenshot bug report"]')
-        const r = btn.getBoundingClientRect()
-        return {
-          w: r.width,
-          h: r.height,
-          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-        }
-      })
-      assert.ok(metrics.w >= 43.5 && metrics.h >= 43.5, `bug button too small on ${hash || 'inbox'}: ${metrics.w}x${metrics.h}`)
-      assert.equal(metrics.overflow, false, `horizontal overflow on ${hash || 'inbox'}`)
+    const button = name => page.getByRole('button',{name,exact:true})
+    for (const hash of ['', '#inbox', '#'+sid]) {
+      await page.goto(base+'/'+hash, { waitUntil: 'domcontentloaded' })
+      assert.equal(await button('Screenshot bug report').count(),0)
+      const snoozed = page.getByRole('tab',{name:/Snoozed/})
+      if (hash==='#inbox') await snoozed.tap()
+      await button(hash==='#'+sid?'Chat actions':'More').tap()
+      const report = button('Report a bug')
+      const metrics = await report.evaluate(btn => ({
+        w:btn.offsetWidth, h:btn.offsetHeight, overflow:document.documentElement.scrollWidth>innerWidth,
+      }))
+      assert.ok(metrics.w>=44 && metrics.h>=44)
+      assert.equal(metrics.overflow,false)
+      await report.tap()
+      await page.locator('.bug-shot-img').waitFor()
+      assert.equal(new URL(page.url()).hash, hash || '#chats')
+      if (hash==='#inbox') assert.equal(await snoozed.getAttribute('aria-selected'),'true')
+      assert.equal(await page.locator('dialog[open]').count(),0)
+      if (hash!=='#'+sid) await page.locator('.bug-modal button[aria-label="Close"]').click()
     }
 
-    // Click screenshot button from Chat view -> auto-captures screenshot and opens modal
-    await page.locator('button[aria-label="Screenshot bug report"]').click()
     await page.waitForSelector('.bug-modal', { timeout: 10000 })
     await page.waitForSelector('.bug-shot-img', { timeout: 10000 })
 

@@ -80,19 +80,12 @@ export function createDesk(notify: (text: string) => void) {
     }
     edit(id, g => closeChild(g, tabId))
   }
-  function dismiss(id: string) {
-    if (sid() === id) go({ home: 'tabs' }, true)
-    update(v => ({ ...v, groups: v.groups.filter(g => g.id !== id) }))
-  }
   createEffect(() => {
     const id = sid()
     if (id) update(v => visit(v, id, Date.now()))
   })
   createEffect(() => {
     const r = route()
-    if (r.sid && r.page === 'read' && child() && group()?.lastTab !== r.child) {
-      edit(r.sid, g => ({ ...g, lastTab: r.child }))
-    }
     if (r.sid && r.page === 'read' && !child()) {
       // A closed child in the browser's Back stack is never re-created.
       go({ sid: r.sid, page: 'chat' }, true)
@@ -124,7 +117,7 @@ export function createDesk(notify: (text: string) => void) {
       window.removeEventListener('storage', storage)
     })
   })
-  return { ws, route, sid, group, child, go, chat, show, close, dismiss, selectTab, markSeen, savePosition }
+  return { ws, route, sid, group, child, go, chat, show, close, selectTab, markSeen, savePosition }
 }
 export type Desk = ReturnType<typeof createDesk>
 

@@ -96,7 +96,7 @@ for (const engine of ['webkit','chromium']) {
     assert.equal(calls.length,2)
   })
 
-  test(engine+' · phone library and its chat menu offer native links',async t=>{
+  test(engine+' · phone library keeps native links and the chat menu can copy one',async t=>{
     const {page,a,open,touch}=await setup(t,engine,false,'block')
     await open('search')
     await page.locator('a.hit-row[href="#'+a.id+'"]').first().tap()
@@ -104,9 +104,9 @@ for (const engine of ['webkit','chromium']) {
     await page.locator('.chat-column').waitFor()
     assert.ok(page.url().endsWith('#'+a.id))
     await touch('Chat actions')
-    const link=page.getByRole('link',{name:'Open in new tab'})
-    assert.equal(await link.getAttribute('href'),'#'+a.id)
-    assert.equal(await link.getAttribute('target'),'_blank')
-    assert.equal(await link.getAttribute('rel'),'noopener')
+    assert.equal(await page.getByRole('link',{name:'Open in new tab'}).count(),0)
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}}))
+    await touch('Copy chat link')
+    assert.equal(await page.evaluate(()=>window.copied),new URL('/#'+a.id,page.url()).href)
   })
 }

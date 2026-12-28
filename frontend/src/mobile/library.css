@@ -16,7 +16,7 @@
   font-size:14px; min-height:44px; padding:0 8px; border-radius:calc(14px * var(--sq)); font-weight:540; color:var(--text-muted); isolation:isolate;
 }
 .phone .filters button[aria-pressed=true] { color:var(--accent); font-weight:650; }
-.phone .library-rows,.phone .tab-list,.phone .file-list,.phone .phone-inbox,.phone .more { padding:0 var(--inset) 20px; }
+.phone .library-rows,.phone .file-list,.phone .phone-inbox,.phone .more { padding:0 var(--inset) 20px; }
 .phone .library-rows > .section-label:first-child { margin-top:17px; }
 .library-rows .mobile-warning { margin:12px 0; }
 .phone .hit-row { display:flex; align-items:center; gap:12px; text-align:left; width:100%; min-width:0; padding:14px 0; }
@@ -37,26 +37,18 @@
 .phone .hit-body small i,.chat-info small i { flex:none; width:3px; height:3px; background:currentColor; border-radius:4px; margin:0 3px; opacity:.65; }
 .phone .age { flex:none; align-self:flex-start; font-size:12px; color:var(--text-muted); margin-top:2px; text-align:right; }
 .phone .age i,.inbox-row small i { display:block; width:8px; height:8px; border-radius:50%; background:var(--accent); margin:7px 0 0 auto; }
-.phone .recent-card,.phone .tab-group,.phone .inbox-row,.phone .install-card {
+.phone .recent-card,.phone .inbox-row,.phone .install-card {
   border-radius:calc(20px * var(--sq)); background:var(--bg-panel); border:1px solid var(--border); padding:0 13px;
 }
 .phone .recent-card { margin-top:10px; background:linear-gradient(112deg,#192825,var(--bg-panel) 75%); border-color:#2b423c; }
 .phone .recent-card .topic i { border-color:var(--bg-panel); }
 .phone .recent-card .hit-row { gap:10px; }
-.phone .recent-card .library-item:has(.continue-tab) > .hit-row { padding-bottom:2px; }
-.phone .continue-tab { display:flex; color:var(--text-secondary); font-size:13px; align-items:center; gap:6px; margin-left:50px; max-width:calc(100% - 50px); min-height:44px; padding-bottom:4px; }
-.phone .continue-tab .file-badge { width:auto; height:auto; background:transparent; }
-.phone .continue-tab .file-badge svg { width:15px; height:15px; }
-.phone .continue-tab span:last-child { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .phone .excerpt,.inbox-row .clipped { -webkit-line-clamp:3; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
 .phone .excerpt { font-size:13px; color:var(--text-muted); margin-top:6px; overflow-wrap:anywhere; }
 .phone mark { color:var(--accent); background:var(--accent-dim); font-weight:600; }
 .phone .load-more { width:100%; margin-top:14px; min-height:48px; color:var(--accent); background:var(--bg-panel); border:1px solid var(--border); border-radius:calc(14px * var(--sq)); }
-.phone .tab-group { margin:10px 0; padding:0 5px 0 12px; }
-.phone .tab-group.current { border-color:#35574f; }
-.phone .tab-parent,.phone .tab-child { display:flex; align-items:center; }
-.phone .tab-parent > .round,.phone .tab-child > .round { color:var(--text-muted); }
-.phone .tab-parent .hit-row { padding:15px 0; }
+.phone .tab-child { display:flex; align-items:center; }
+.phone .tab-child > .round { color:var(--text-muted); }
 .phone .tab-child {
   margin-left:calc(18px + var(--nest) * clamp(12px,4vw,25px)); padding-left:19px;
   position:relative; border-left:1.5px solid #385054;
@@ -69,7 +61,6 @@
 .phone .file-badge svg { width:18px; height:18px; }
 .phone .tab-child .hit-body strong,.phone .file-row .hit-body strong { font-size:14.5px; font-weight:550; }
 .phone .tab-child .hit-body small,.phone .file-row .hit-body small { margin-top:2px; display:block; white-space:nowrap; text-overflow:ellipsis; }
-.phone .go-files { display:flex; align-items:center; gap:4px; min-height:44px; padding:0 0 5px 53px; color:var(--accent); font-size:14px; }
 .phone .file-list .view-name { height:66px; }
 .phone .file-list h1 { font-size:23px; }
 .phone .file-row { border-bottom:1px solid var(--border-subtle); padding:11px 0; }
@@ -101,5 +92,4 @@
   .phone .hit-body strong { font-size:14px; }
   .phone .filters button { font-size:13px; padding:0 5px; }
   .phone .topic { width:36px; height:36px; }
-  .phone .continue-tab { margin-left:44px; }
 }

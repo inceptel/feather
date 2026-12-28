@@ -92,9 +92,11 @@ test('Refresh restores the tree and keeps signed links out of persistent storage
 })
 
 test('A route only discloses opaque IDs and the chat hash works on both layouts', () => {
-  for (const hash of ['#chats','#tabs','#inbox','#more','#'+id,'#'+id+'/tabs','#'+id+'/read/'+other,'#'+id+'/terminal','#'+id+'/files']) {
+  for (const hash of ['#chats','#inbox','#more','#usage','#'+id,'#'+id+'/read/'+other,'#'+id+'/terminal','#'+id+'/files']) {
     assert.equal(routeHash(readRoute(hash)),hash)
   }
+  assert.equal(readRoute('#tabs').home,'chats')
+  assert.deepEqual(readRoute('#'+id+'/tabs'),{sid:id,page:'chat'})
   assert.equal(readRoute('#bad/../../files').home,'chats')
   assert.equal(readRoute('#'+id+'/read/invalid').page,'chat')
 })

@@ -17,6 +17,7 @@ html:has(.phone), body:has(.phone) { background: #101619; }
   -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%;
 }
 .phone > * { min-width:0; }
+.home-page:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; }
 .phone h1,.phone h2,.phone h3 { margin:0; font-weight:650; letter-spacing:-.03em; line-height:1.22; }
 .phone h1 { font-size:29px; }
 .phone :where(button:not(.inbox-imsg *,.overflow-item)) { appearance:none; padding:0; margin:0; background:none; border:0; color:inherit; font:inherit; cursor:pointer; }
@@ -98,5 +99,3 @@ html:has(.phone), body:has(.phone) { background: #101619; }
 
 .keyboard .phone .sheet { bottom:calc(100% - var(--visual-top,0px) - var(--visual-height,100%)); max-height:var(--visual-height,100%); }
 .keyboard .phone .composer-fullscreen { top:var(--visual-top,0px); height:var(--visual-height,100%); }
-
-.phone .phone-report { display:grid; place-items:center; flex:0 0 44px; height:44px; color:var(--text-secondary); }

@@ -32,7 +32,6 @@
 }
 .viewer-full .viewer-bar > :not(.viewer-toggle), .viewer-full .reader-actions,
 .viewer-full .external-bar { display:none; }
-.phone:has(.reader.viewer-full) .phone-dock { visibility:hidden; }
 .keyboard .phone .reader.viewer-full {
   top:var(--visual-top,0px); bottom:auto; height:var(--visual-height,100dvh);
 }

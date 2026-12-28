@@ -53,7 +53,7 @@ for(const [engine,desktop] of [['webkit',false],['chromium',false],['chromium',t
     }
     primary.effort='xhigh'
     if (desktop) await page.getByRole('button',{name:'Links',exact:true}).last().click()
-    else await button('Files').tap()
+    else { await button('Chat actions').tap(); await button('Files').tap() }
     await button('Chat').click()
     await label.getByText('xhigh',{exact:true}).waitFor()
     assert.equal(await page.locator('.composer-input').inputValue(),'keep this draft')

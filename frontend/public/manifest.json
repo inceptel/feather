@@ -15,9 +15,7 @@
     { "src": "./mobile/feather-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Quick send", "short_name": "Send", "url": "./#quick" },
     { "name": "Find a chat", "short_name": "Search", "url": "./#search" },
-    { "name": "Open tabs", "short_name": "Tabs", "url": "./#tabs" },
     { "name": "New chat", "short_name": "New", "url": "./#new" }
   ]
 }

@@ -9,7 +9,7 @@ import { FeatherMark } from '../components/FeatherMark'
 import { Count } from '../components/Icon'
 import { glide } from '../lib/glide'
 import { ChatGlyph } from './ChatGlyph'
-import { Empty, FileGlyph, Round, Warning } from './controls'
+import { Empty, Round, Warning } from './controls'
 import { agentName, dayGroup, filterText, INITIAL_PAGE_SIZE, localMatch, relevant, shortTime, titleFor, type Filter } from './library'
 import type { Desk, Directory } from './state'
 
@@ -106,11 +106,10 @@ export function Library(props: {
     if (m.filter() === 'Live') return 'Open terminals'
     return m.filter() === 'Pinned' ? 'Pinned chats' : ''
   }
-  function row(s: SessionItem, shortcut = false) {
+  function row(s: SessionItem) {
     const name = titleFor(s)
     const draft = hasDraft(s.id)
     const tabs = () => groups().get(s.id)?.tabs || []
-    const lastTab = () => tabs().find(t => t.id === groups().get(s.id)?.lastTab) || tabs().at(-1)
     const project = s.cwd?.split('/').filter(Boolean).at(-1)
     const seen = () => desk.ws().seen[s.id]
     const open = () => s.match?.snippet?.length && q() ? props.find(s.id, q(), s.match.messageId || undefined) : desk.chat(s.id)
@@ -126,7 +125,7 @@ export function Library(props: {
             <small>
               <Show when={draft}><b class="sand">Draft</b><i /></Show>
               {agentName(s.agent)}
-              <Show when={tabs().length}><i /><PanelsTopLeft size={13} />{tabs().length} {tabs().length === 1 ? 'tab' : 'tabs'}</Show>
+              <Show when={tabs().length}><i /><PanelsTopLeft size={13} />{tabs().length} {tabs().length === 1 ? 'open file' : 'open files'}</Show>
               <Show when={!tabs().length && s.hasFrontPage}><i />Front page</Show>
               <Show when={!tabs().length && !s.hasFrontPage && project && !/^(?:new-chat-|user$)/.test(project!)}>
                 <i /><FolderOpen size={13} /><span>{project}</span>
@@ -144,11 +143,6 @@ export function Library(props: {
           <Show when={seen() && Date.parse(s.updatedAt) > seen()}><i aria-label="Updated" /></Show>
         </span>
       </ChatLink>
-      <Show when={shortcut && lastTab()}>{t => (
-        <button class="continue-tab" onClick={() => desk.selectTab(s.id, t().id)}>
-          <FileGlyph resource={t()} /><span>{t().title}</span>
-        </button>
-      )}</Show>
     </article>
   }
 
@@ -182,7 +176,7 @@ export function Library(props: {
       <Show when={searchError()}><p class="caption">Message search unavailable. Showing local matches.</p></Show>
       <Show when={resume().length}>
         <h2 class="section-label">Continue</h2>
-        <div class="recent-card"><For each={resume()}>{s => row(s, true)}</For></div>
+        <div class="recent-card"><For each={resume()}>{s => row(s)}</For></div>
       </Show>
       <Show when={title()}><h2 class="section-label" aria-live="polite">{title()}</h2></Show>
       <For each={list().slice(0,m.limit())}>{(s,i) =>
