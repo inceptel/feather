@@ -57,6 +57,7 @@ test('sending never waits for a check and a late correction cannot replace the n
 
 test('AI checks stay off without a server capability, and removing a like or quote sends nothing',async t=>{
   const {page,a,open,button,compose,helpers}=await setup(t,'webkit')
+  await page.addInitScript(()=>localStorage.setItem('feather.helpers.2..typing','on'))
   a.say('Take the shade trail.')
   await open(a.id)
   await button('Thumbs up').tap()
@@ -64,7 +65,7 @@ test('AI checks stay off without a server capability, and removing a like or quo
   await button('Reply').tap()
   await button('Cancel reply').tap()
   const close = await helpers()
-  await page.getByText('Live typing is unavailable on this server.').waitFor()
+  assert.equal(await page.getByText(/Live typing is unavailable/).count(),0)
   assert.equal(await page.getByRole('switch',{name:/Live AI/}).count(),0)
   await close()
   await compose.fill('We can test teh draft ')

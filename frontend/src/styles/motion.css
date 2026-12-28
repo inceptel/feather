@@ -42,7 +42,6 @@ button, a.btn, a.nav-btn, a.overflow-item, .pill, .phone a.menu-line, .imsg-row,
   /* Screens arrive. Chats and terminals only fade, because they measure their own position while loading. */
   .main-pane > .scroll-body, .main-pane > .usage, .sidebar-links { animation: rise-in .38s var(--glide); }
   .main-pane > :is(.msg-wrap, .terminal-wrap, .inbox-imsg), .imsg-main > .imsg-chat { animation: fade-in .3s ease; }
-  .main-pane > .pill-tabs { animation: fade-in .3s ease; }
   .topbar-title > * { animation: fade-in .3s ease; }
   details[open] > :is(.activity-body, .tool-body, .agent-notice-body) { animation: rise-in .32s var(--glide); }
 

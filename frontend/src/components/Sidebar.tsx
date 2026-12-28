@@ -8,17 +8,15 @@ import { Fold } from './Fold'
 import { Count, Icon } from './Icon'
 import { NewChatButton } from './NewChatButton'
 import { SidebarChatRow } from './SidebarChatRow'
-import { Bell } from 'lucide-solid'
-import { ChatHelpers } from '../replies/ChatHelpers'
-import { KeyboardBumpControl } from './KeyboardBumpControl'
 import { PhoneAlerts } from './PhoneAlerts'
-import { SettingsDialog } from './SettingsDialog'
+import { SettingsDialog, SettingsRows } from './SettingsDialog'
 import { SidebarNav } from './SidebarNav'
 
+export type ChatTab = 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal'
 export type RouteView =
   | { kind: 'inbox' }
   | { kind: 'brief' }
-  | { kind: 'chat'; id: string; tab?: 'chat' | 'page' | 'diff' | 'sidecar' | 'terminal' }
+  | { kind: 'chat'; id: string; tab?: ChatTab }
   | { kind: 'wiki'; page?: string }
   | { kind: 'files'; dir?: string }
   | { kind: 'scheduler' }
@@ -218,21 +216,18 @@ export function Sidebar(props: {
             )}</For>
           </div>
         </Show>
-        <div class="layout-access">
-          <button class="btn" onClick={() => setSettings('Phone alerts')}><Bell size={16}/>Phone alerts</button>
-          <button class="btn" onClick={() => setSettings('Settings')}><Icon name="settings"/>Settings</button>
-          <a class="btn phone-link" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}><Icon name="phone"/>Phone layout</a>
-          <button type="button" class="btn" onClick={props.onFonts}><Icon name="font"/>Font</button>
-        </div>
+        <button class="btn sidebar-settings" onClick={() => setSettings('Settings')}><Icon name="settings"/>Settings</button>
       </aside>
       <Show when={settings()}>{title =>
         <SettingsDialog title={title()} dismiss={() => setSettings(undefined)}>
           <Show when={title() === 'Phone alerts'} fallback={<>
-            <KeyboardBumpControl/>
-            <ChatHelpers/>
+            <SettingsRows alerts={() => setSettings('Phone alerts')} fonts={() => { setSettings(undefined); props.onFonts() }}/>
+            <a class="menu-line" href={'?layout=mobile' + (props.route.kind === 'chat' ? '#' + props.route.id : '')}>
+              <Icon name="phone"/><span>Phone layout</span><Icon name="open"/>
+            </a>
             <Show when={props.quickLinks?.length === 0}>
-              <button class="overflow-item" onClick={() => { setSettings(undefined); props.onAddQuickLink() }}>
-                <Icon name="plus"/>Add proxy or quick link
+              <button class="menu-line" onClick={() => { setSettings(undefined); props.onAddQuickLink() }}>
+                <Icon name="plus"/><span>Add proxy or quick link</span><Icon name="chevron-right"/>
               </button>
             </Show>
           </>}>

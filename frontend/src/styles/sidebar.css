@@ -105,10 +105,7 @@
 .sidebar-link { display: flex; align-items: center; gap: 6px; }
 .sidebar-link a { flex: 1; min-width: 0; justify-content: space-between; }
 .sidebar-link small { color: var(--text-muted); font-size: 11px; }
-.layout-access { display: grid; grid-template-columns: 1fr 1fr; flex: none; gap: 4px 8px; padding: 9px 12px calc(9px + env(safe-area-inset-bottom)); background: var(--bg-panel); border-top: 1px solid var(--border-subtle); }
-.layout-access .btn { min-width: 0; min-height: 44px; padding-inline: 5px; background: var(--bg-elevated); border-color: transparent; color: var(--text-secondary); font-size: 13px; }
-.layout-access .btn:hover { background: var(--bg-hover); color: var(--text); }
-.layout-access > a:not(.btn) { display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; font-size: 12px; color: var(--text-secondary); }
+.sidebar .sidebar-settings { min-width:0; flex:none; margin:9px 12px calc(9px + env(safe-area-inset-bottom)); }
 
 /* Chat menu */
 .overflow-wrap { position: relative; }

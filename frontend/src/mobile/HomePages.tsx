@@ -1,12 +1,10 @@
 import { createSignal, Show, onCleanup, onMount } from 'solid-js'
-import { Archive, ArrowUpRight, Bell, Bug, CalendarClock, ChartNoAxesColumn, ChevronRight, Download, FolderOpen,
-  LibraryBig, Monitor, Share, Type } from 'lucide-solid'
+import { Archive, ArrowUpRight, Bug, CalendarClock, ChartNoAxesColumn, ChevronRight, Download, FolderOpen,
+  LibraryBig, Monitor, Share } from 'lucide-solid'
 import { desktopUrl } from '../lib/navigation'
-import { KeyboardBumpControl } from '../components/KeyboardBumpControl'
+import { SettingsRows } from '../components/SettingsDialog'
 import { PhoneAlerts } from '../components/PhoneAlerts'
 import { FontPicker } from '../components/FontPicker'
-import { fontName } from '../lib/fonts'
-import { ChatHelpers } from '../replies/ChatHelpers'
 import { Sheet } from './controls'
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown>; userChoice: Promise<{ outcome: string }> }
@@ -44,11 +42,9 @@ export function More(props: {
   const [fonts, setFonts] = createSignal(false)
   return <section class="scroll more">
     <header class="view-name"><h1>More</h1></header>
-    <button class="menu-line" onClick={() => setAlerts(true)}><Bell/><span>Phone alerts</span><ChevronRight size={17}/></button>
-    <button class="menu-line" onClick={props.usage}><ChartNoAxesColumn/><span>Usage</span><ChevronRight size={17}/></button>
-    <button class="menu-line" onClick={() => setFonts(true)}><Type/><span>Font</span><small>{fontName()}</small><ChevronRight size={17}/></button>
-    <KeyboardBumpControl phone/>
-    <ChatHelpers/>
+    <SettingsRows alerts={() => setAlerts(true)} fonts={() => setFonts(true)}>
+      <button class="menu-line" onClick={props.usage}><ChartNoAxesColumn/><span>Usage</span><ChevronRight size={17}/></button>
+    </SettingsRows>
     <button class="menu-line" onClick={props.archive}><Archive/><span>Archived chats</span><ChevronRight size={17}/></button>
     <a class="menu-line" href={desktopUrl('wiki')}><LibraryBig/><span>Wiki</span><ArrowUpRight size={16}/></a>
     <a class="menu-line" href={desktopUrl('scheduler')}><CalendarClock/><span>Jobs</span><ArrowUpRight size={16}/></a>

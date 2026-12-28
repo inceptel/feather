@@ -299,7 +299,9 @@ export default function App() {
             if (next?.trim()) { await renameChat(id, next.trim()); await refreshSessions() }
           }}
           onInterrupt={async () => { chat.clearWorking(); await interruptChat(currentChatId()!) }}
-          working={chat.working()} onTab={setChatTab}
+          working={chat.working()} tab={currentTab()}
+          onTab={tab => { setChatTab(tab); if (tab === 'chat') chat.reload() }}
+          onFolder={() => navigate({ kind: 'files', dir: currentSession()?.cwd })}
           onArchive={async () => {
             const id = currentChatId()!
             if (!(await askConfirm('Archive this chat?', 'Stops its tmux pane (if created by v3) and hides it from the list. Transcript stays on disk.'))) return
@@ -355,7 +357,7 @@ export default function App() {
         </Show>
 
         <Show when={route().kind === 'chat' && currentChatId()}>{(id) => (
-          <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()} setChatTab={setChatTab}
+          <DesktopSession sessionId={id()} chat={chat} session={currentSession()} tab={currentTab()}
             navigate={navigate} frontTick={frontTick()} agents={agents} refreshSessions={refreshSessions} askConfirm={askConfirm}
             active={!preview() && !fontsOpen() && !modalSpec() && !bugReporter.draft() && !menuOpen()} setPreview={setPreview}
             promptsOnly={promptsOnly()} onExitPromptsOnly={() => setPromptsOnly(false)} onComposer={api => { composerApi = api }}/>

@@ -128,4 +128,6 @@ export function createKeyboardBumpController(env: KeyboardBumpEnv = defaultEnv()
   return { getSnapshot, subscribe, setEnabled, toggle, setPx, step, apply }
 }
 
-export const keyboardBumpController = createKeyboardBumpController()
+// Keep a saved bump on disk if this browser has switched to a mouse.
+export const keyboardBumpController = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+  ? createKeyboardBumpController() : null

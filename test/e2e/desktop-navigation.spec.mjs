@@ -35,6 +35,10 @@ test('Desktop checks only the open workspace and fetches a patch only on demand'
 for (const engine of ['webkit','chromium']) {
   test(engine+' · desktop keeps creation available when conditional tabs are absent',async t=>{
     const { page,a,b,open,button }=await setup(t,engine,true,'block')
+    await page.addInitScript(()=>{
+      localStorage.setItem('feather3-keyboard-bump','52')
+      localStorage.setItem('feather.helpers.2..typing','on')
+    })
     let links=[]
     await page.route('**/api/quick-links',route=>{
       if(route.request().method()==='POST') links=route.request().postDataJSON()
@@ -51,6 +55,14 @@ for (const engine of ['webkit','chromium']) {
     await page.locator('.composer-input:enabled').waitFor()
     const tabs=page.locator('.pill-tabs button')
     assert.deepEqual(await tabs.allTextContents(),['Chat','Terminal','Folder'])
+    for (const width of [1280,900]) {
+      await page.setViewportSize({width,height:850})
+      const [title,strip,actions]=await Promise.all(['.topbar-title','.topbar .pill-tabs','.topbar-actions'].map(s=>page.locator(s).boundingBox()))
+      assert.ok(title.width>0 && title.x+title.width<=strip.x && strip.x+strip.width<=actions.x)
+      assert.ok(Math.abs(strip.y-actions.y)<2)
+      const chat=await page.locator('.main-pane .scroll-body').boundingBox()
+      assert.ok(chat.height>700)
+    }
     const proxy=page.getByRole('button',{name:/Proxy Links/})
     assert.equal(await proxy.count(),0)
     assert.equal(await page.locator('.topbar-actions > button, .topbar-actions .overflow-wrap > button').count(),2)
@@ -67,7 +79,13 @@ for (const engine of ['webkit','chromium']) {
     await button('Start sidecar').click()
     await button('Spawn Sidecar').waitFor()
     await button('Chat').click()
+    assert.equal(await button('Phone alerts').count(),0)
     await button('Settings').click()
+    await button('Phone alerts').waitFor()
+    await button('Font').waitFor()
+    assert.match(await page.getByRole('link',{name:'Phone layout'}).getAttribute('href'),/layout=mobile#/)
+    assert.equal(await page.getByTestId('keyboard-bump-control').count(),0)
+    assert.equal(await page.getByRole('switch',{name:/Live AI/}).count(),0)
     await button('Add proxy or quick link').click()
     const modal=page.getByRole('dialog')
     await modal.getByRole('textbox').fill('Notebook')
@@ -83,6 +101,10 @@ for (const engine of ['webkit','chromium']) {
     await page.locator('.chat-row[href="#'+b.id+'"]').click()
     await button('Links').waitFor()
     await page.locator('.pill-tabs').getByText(/Sidecar/).waitFor()
+    const title=await page.locator('.topbar-title').boundingBox()
+    const strip=await page.locator('.pill-tabs').boundingBox()
+    assert.ok(strip.y>=title.y+title.height,'extra tabs wrap below the title')
+    assert.ok(strip.x+strip.width<=900)
     await button('Chat actions').click()
     assert.equal(await button('Add link').count(),0)
     assert.equal(await button('Start sidecar').count(),0)

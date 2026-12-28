@@ -1,6 +1,19 @@
 import { onCleanup, onMount, type JSX } from 'solid-js'
-import { X } from 'lucide-solid'
+import { Bell, ChevronRight, Type, X } from 'lucide-solid'
+import { ChatHelpers } from '../replies/ChatHelpers'
+import { fontName } from '../lib/fonts'
+import { KeyboardBumpControl } from './KeyboardBumpControl'
 import '../styles/settings-dialog.css'
+
+export function SettingsRows(props: { alerts: () => void; fonts: () => void; children?: JSX.Element }) {
+  return <>
+    <button class="menu-line" onClick={props.alerts}><Bell/><span>Phone alerts</span><ChevronRight size={17}/></button>
+    {props.children}
+    <button class="menu-line" aria-label="Font" onClick={props.fonts}><Type/><span>Font</span><small>{fontName()}</small><ChevronRight size={17}/></button>
+    <KeyboardBumpControl/>
+    <ChatHelpers/>
+  </>
+}
 
 export function SettingsDialog(props: { title: string; dismiss: () => void; children: JSX.Element }) {
   let dialog!: HTMLDialogElement

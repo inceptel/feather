@@ -92,12 +92,6 @@ html:has(.phone), body:has(.phone) { background: #101619; }
 .sheet-inner > p { line-height:1.5; color:var(--text-secondary); font-size:14px; }
 .sheet-inner form { display:flex; flex-direction:column; gap:10px; }
 .sheet-handle { width:34px; height:4px; background:var(--border); border-radius:calc(20px * var(--sq)); margin:auto; }
-.phone .menu-line { width:100%; display:flex; align-items:center; text-align:left; gap:13px; font-size:16px; font-weight:510;
-  border-bottom:1px solid var(--border); min-height:54px; padding:6px 2px; }
-.phone .menu-line:last-child { border-bottom:none; }
-.phone .menu-line > span:not(.ai-icon,.chat-symbol) { flex:1; }
-.phone .menu-line small { color:var(--text-muted); font-size:12px; }
-.phone .menu-line svg { width:20px; height:20px; color:var(--text-muted); }
 
 .keyboard .phone .sheet { bottom:calc(100% - var(--visual-top,0px) - var(--visual-height,100%)); max-height:var(--visual-height,100%); }
 .keyboard .phone .composer-fullscreen { top:var(--visual-top,0px); height:var(--visual-height,100%); }

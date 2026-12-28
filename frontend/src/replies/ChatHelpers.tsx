@@ -15,7 +15,7 @@ export function ChatHelpers() {
       <input type="checkbox" role="switch" checked={jobs.enabled()} disabled={jobs.unavailable()}
         onChange={e => jobs.change(e.currentTarget)}/>
     </label>
-    <Show when={capabilities()?.typing || typing.enabled()}>
+    <Show when={capabilities()?.typing}>
       <label class="menu-line">
         <SpellCheck/>
         <span>Live AI autocorrect<small>Send draft text, title, quotes and recent messages to Codex as you type, using model allowance.</small></span>
@@ -23,7 +23,6 @@ export function ChatHelpers() {
           onChange={e => typing.change(e.currentTarget)}/>
       </label>
     </Show>
-    <Show when={capabilities() && !capabilities()?.typing}><p>Live typing is unavailable on this server.</p></Show>
-    <Show when={jobs.unavailable() || typing.unavailable()}><p role="alert">Couldn’t save changes in this browser.</p></Show>
+    <Show when={jobs.unavailable() || (capabilities()?.typing && typing.unavailable())}><p role="alert">Couldn’t save changes in this browser.</p></Show>
   </section>
 }

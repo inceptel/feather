@@ -71,6 +71,7 @@ export async function setupAlerts(t) {
     const url = base + (desktop ? '/?layout=desktop#inbox' : '/?layout=mobile#more')
     if (page.url() === url) await page.reload({ waitUntil: 'domcontentloaded' })
     else await page.goto(url, { waitUntil: 'domcontentloaded' })
+    if (desktop) await button('Settings').click()
     await button('Phone alerts').click()
     await page.getByRole('dialog', { name: 'Phone alerts' }).waitFor()
   }

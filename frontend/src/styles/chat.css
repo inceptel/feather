@@ -2,7 +2,7 @@
 .scroll-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px; }
 .main-pane > .scroll-body { padding-bottom: calc(16px + env(safe-area-inset-bottom) + var(--keyboard-bump, 0px)); }
 .chat-column { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-.msg-user { align-self: flex-end; max-width: 86%; background: #193124; border: 1px solid rgba(74, 186, 106, 0.3); padding: 10px 14px; border-radius: calc(14px * var(--sq)) calc(14px * var(--sq)) 4px calc(14px * var(--sq)); }
+.msg-user { align-self: flex-end; max-width: 86%; background: #193124; border: 1px solid rgba(74, 186, 106, 0.3); padding: 10px 14px 0; border-radius: calc(14px * var(--sq)) calc(14px * var(--sq)) 4px calc(14px * var(--sq)); }
 .msg-assistant { align-self: stretch; display: flex; flex-direction: column; gap: 8px; }
 .msg-meta { font-size: 11px; color: var(--text-muted); display: flex; gap: 8px; align-items: center; }
 

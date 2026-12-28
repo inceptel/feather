@@ -1,10 +1,11 @@
 import { ModelLabel } from './ModelLabel'
 import { agentName } from '../mobile/library'
-import { Show } from 'solid-js'
-import type { ChatModel, PinMeta, SessionItem } from '../api'
-import type { RouteView } from './Sidebar'
+import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js'
+import { glide } from '../lib/glide'
+import { fetchDiffStatus, type ChatModel, type PinMeta, type SessionItem } from '../api'
+import type { ChatTab, RouteView } from './Sidebar'
 import { ChatOverflow } from './ChatOverflow'
-import { Icon } from './Icon'
+import { Count, Icon } from './Icon'
 
 export function ChatStatusBanners(props: {
   visible: boolean
@@ -45,7 +46,9 @@ export function ChatHeader(props: {
   onRename: () => Promise<void>
   onInterrupt: () => Promise<void>
   working: boolean
-  onTab: (tab: 'page' | 'sidecar') => void
+  tab: ChatTab
+  onTab: (tab: ChatTab) => void
+  onFolder: () => void
   onArchive: () => Promise<void>
 }) {
   return (
@@ -84,6 +87,9 @@ export function ChatHeader(props: {
           </span>
         </div>
       </Show>
+      <Show when={props.currentChatId}>{id =>
+        <ChatTabs sessionId={id()} session={props.currentSession} tab={props.tab} pick={props.onTab} folder={props.onFolder}/>
+      }</Show>
       <div class="topbar-actions">
         <button
           type="button"
@@ -104,5 +110,58 @@ export function ChatHeader(props: {
         }</Show>
       </div>
     </header>
+  )
+}
+
+function ChatTabs(props: {
+  sessionId: string
+  session: SessionItem | null
+  tab: ChatTab
+  pick: (tab: ChatTab) => void
+  folder: () => void
+}) {
+  let tabs!: HTMLDivElement
+  glide(() => tabs, '.pill.active')
+  const [changed, setChanged] = createSignal('')
+  const statusKey = createMemo(() => {
+    const s = props.session
+    return s?.cwd && props.tab === 'chat' ? s.id + s.updatedAt : ''
+  })
+  createEffect(() => {
+    if (!statusKey()) return
+    const id = props.sessionId
+    const controller = new AbortController()
+    const { signal } = controller
+    const timer = setTimeout(async () => {
+      try {
+        const status = await fetchDiffStatus(id, signal)
+        if (!signal.aborted) setChanged(status.changed ? id : '')
+      } catch (error) {
+        if (!signal.aborted) console.warn('[workspace] could not check for changes', error)
+      }
+    }, 250)
+    onCleanup(() => { clearTimeout(timer); controller.abort() })
+  })
+  const peers = () => (props.session?.sidecars || []).reduce((n, g) => n + (g.peers?.length || 0), 0)
+  return (
+    <div class="pill-tabs" ref={tabs}>
+      <button class={`pill ${props.tab === 'chat' ? 'active' : ''}`} onClick={() => props.pick('chat')}><Icon name="message" size={15}/>Chat</button>
+      <button class={`pill ${props.tab === 'terminal' ? 'active' : ''}`} onClick={() => props.pick('terminal')}><Icon name="terminal" size={15}/>Terminal</button>
+      <button class="pill" onClick={props.folder}><Icon name="folder" size={15}/>Folder</button>
+      <Show when={props.tab === 'sidecar' || props.session?.sidecars?.length || props.session?.isSidecarPeer}>
+        <button class={`pill ${props.tab === 'sidecar' ? 'active' : ''}`} onClick={() => props.pick('sidecar')}>
+          <Icon name="sidecar" size={15}/>Sidecar
+          <Show when={peers() > 0}><Count n={peers()}/></Show>
+        </button>
+      </Show>
+      <Show when={props.tab === 'diff' || changed() === props.sessionId}>
+        <button class={`pill ${props.tab === 'diff' ? 'active' : ''}`} onClick={() => props.pick('diff')}><Icon name="diff" size={15}/>Diff</button>
+      </Show>
+      <Show when={props.tab === 'page' || props.session?.hasFrontPage || props.session?.hasLinks}>
+        <button class={`pill ${props.tab === 'page' ? 'active' : ''}`} onClick={() => props.pick('page')}>
+          <Icon name={props.session?.hasFrontPage ? 'page' : 'open'} size={15}/>{props.session?.hasFrontPage ? 'Page' : 'Links'}
+        </button>
+      </Show>
+    </div>
   )
 }

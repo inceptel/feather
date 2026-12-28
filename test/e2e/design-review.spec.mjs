@@ -17,6 +17,7 @@ test('font listing needs a separate click, and a denied request leaves the local
     }})
   })
   await open(a.id)
+  await button('Settings').click()
   await button('Font').click()
   const search=page.getByRole('searchbox',{name:'Search fonts'})
   await search.fill('Inter')

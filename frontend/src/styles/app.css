@@ -101,7 +101,16 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 
 /* Pills & badges */
-.pill-tabs { display: flex; gap: 4px; padding: 6px 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
+.pill-tabs { display:flex; gap:4px; max-width:100%; overflow-x:auto; flex:none; }
+.pill-tabs .pill { padding-inline:9px; }
+.topbar:has(.pill-tabs) { flex-wrap:wrap; row-gap:2px; container:chat-header / inline-size; }
+.topbar-actions { display:flex; align-items:center; gap:8px; }
+@container chat-header (max-width:760px) {
+  .pill-tabs:has(button:nth-of-type(4)) { order:1; flex-basis:100%; }
+}
+@container chat-header (max-width:540px) {
+  .pill-tabs { order:1; flex-basis:100%; }
+}
 .pill {
   min-height: var(--touch); min-width: var(--touch); justify-content: center; padding: 4px 12px; border-radius: var(--pill); border: 1px solid transparent;
   background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600;
@@ -144,16 +153,11 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .chat-row:hover, a.overflow-item:hover, a.btn:hover { background:var(--bg-elevated); text-decoration:none; }
 .chat-choice { position:relative; }
 .chat-new-tab { position:absolute; inset:0 0 0 auto; display:grid; place-items:center; width:44px;
-  min-height:44px; opacity:0; color:var(--text-secondary); font-size:18px; }
-.chat-choice:is(:hover, :focus-within) .chat-new-tab { opacity:1; }
+  min-height:44px; opacity:0; pointer-events:none; color:var(--text-secondary); font-size:18px; }
+.chat-choice:is(:hover, :focus-within) .chat-new-tab { opacity:1; pointer-events:auto; }
 .chat-choice:is(:hover, :focus-within) .chat-row-time { visibility:hidden; }
 .chat-new-tab:is(:hover, :focus-visible) { color:var(--accent); text-decoration:none; }
 .chat-choice a:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-@media (hover:none) {
-  .chat-choice .chat-row { padding-right:44px; }
-  .chat-choice .chat-new-tab { opacity:1; }
-  .chat-choice:is(:hover, :focus-within) .chat-row-time { visibility:visible; }
-}
 .chat-row.active { background: var(--bg-elevated); border-left-color: var(--accent); }
 .chat-row-top { display: flex; align-items: center; gap: 7px; }
 .chat-row-snippet { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -2,15 +2,6 @@
 .phone-dock > .glide { background:var(--accent-dim); border-radius:var(--tile); }
 
 .phone .sheet .menu-line { min-height:58px; }
-.phone :is(.more,.sheet) .menu-line > svg:first-child,.phone .sheet .menu-line > .chat-symbol {
-  box-sizing:border-box; width:38px; height:38px; padding:9px; border-radius:var(--tile); background:var(--tint); color:var(--ink); stroke-width:1.9;
-}
-.phone .sheet .menu-line > .chat-symbol { padding:0; }
-.phone .menu-line:nth-of-type(5n+1) { --ink:#92eac3; --tint:#1d3731; }
-.phone .menu-line:nth-of-type(5n+2) { --ink:#9ccdec; --tint:#1d313e; }
-.phone .menu-line:nth-of-type(5n+3) { --ink:#c9befa; --tint:#302b44; }
-.phone .menu-line:nth-of-type(5n+4) { --ink:#efc38e; --tint:#382e24; }
-.phone .menu-line:nth-of-type(5n+5) { --ink:#f1b5b3; --tint:#3d292d; }
 .phone .menu-line.rose { --ink:#f1aba9; --tint:#3d292d; }
 .phone .sheet .overflow-item { min-height:58px; padding:0; gap:14px; border-radius:0; font:inherit; color:inherit; }
 .phone .sheet .overflow-item > svg { box-sizing:border-box; flex:none; width:38px; height:38px; margin:0 2px; padding:9px; border-radius:var(--tile); background:var(--bg-hover); color:var(--text-secondary); }
