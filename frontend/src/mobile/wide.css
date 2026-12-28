@@ -1,0 +1,29 @@
+/* The phone layout on a computer. Lists become columns of cards and conversations widen, so the whole window is used.
+   Phones, including ones held sideways, never match these sizes. */
+@media (min-width:760px) and (min-height:500px) {
+  .phone { --column:1640px; --talk:1240px; --edge:28px; --inset:max(var(--edge),calc((100vw - var(--column)) / 2)); --talk-inset:max(var(--edge),calc((100vw - var(--talk)) / 2)); }
+  .phone * { scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+
+  .phone :is(.library-rows,.more,.file-list,.tab-list) { display:grid; grid-template-columns:repeat(var(--across,2),minmax(0,1fr)); gap:10px 12px; align-content:start; align-items:start; padding-bottom:28px; }
+  .phone :is(.library-rows,.more,.file-list,.tab-list) > :not(.library-item,.menu-line,.file-row,.tab-group) { grid-column:1/-1; }
+  .phone :is(.library-rows,.more,.file-list,.tab-list) > .section-label { margin:14px 0 0; }
+  /* A card that is alone under its heading takes the whole row. */
+  .phone .section-label + :is(.library-item,.menu-line,.file-row,.tab-group):is(:last-child,:has(+ .section-label)) { grid-column:1/-1; }
+
+  .phone .library-rows > .library-item,.phone .more > .menu-line,.phone .file-list > .file-row {
+    padding:0 16px; border:1px solid var(--border-subtle); border-radius:calc(17px * var(--sq)); background:var(--bg-panel); transition:background-color .2s ease,border-color .2s ease,scale .5s var(--spring);
+  }
+  .phone .library-rows > .library-item,.phone .more > .menu-line,.phone .tab-group { align-self:stretch; }
+  .phone .file-list > .file-row { padding-block:11px; }
+  .phone .more > .menu-line { min-height:66px; }
+  .phone .tab-group { margin:0; }
+  .phone :is(.library-rows > .library-item,.more > .menu-line,.file-list > .file-row):hover { background:var(--bg-elevated); border-color:var(--border); }
+
+  .phone .conversation-head { padding-inline:var(--talk-inset); }
+  .phone .conversation-stack .scroll-body { padding-inline:var(--talk-inset); }
+  .phone .chat-column,.phone .composer-inner { max-width:none; }
+  .phone .composer:not(.composer-fullscreen) { padding-inline:var(--talk-inset); padding-bottom:calc(14px + var(--keyboard-bump,0px)); }
+  .phone .msg-user { max-width:72%; }
+  .phone-dock { padding-inline:var(--talk-inset); }
+}
+@media (min-width:1400px) and (min-height:500px) { .phone { --across:3; } }

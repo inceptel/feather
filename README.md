@@ -5,7 +5,7 @@ Clean, first-principles rewrite of Feather — a mobile-first web UI and local s
 ## Highlights
 
 - [**Live replies**](./docs/live-replies.md) let you run a local HTML page in a message, pin it while chatting, or attach a time-stamped frame from a video to your next draft.
-- **Compact, modular codebase:** ~7k LOC total across small files (≤ 400 LOC each), real ES module tests, zero `vm.runInContext` hacks.
+- **Compact, modular codebase:** small modules, real ES module tests, zero `vm.runInContext` hacks.
 - **4 equal harness adapters** (`server/harnesses/{claude,codex,omp,agy}.js`): unified transcript parsing, live SSE streaming, diffs, usage accounting, and structured turn-end detection.
 - **Unified Inbox + pluggable 1-shot LLM gateway** (`server/core/llm.js`, `server/core/inbox.js`): crisp cards for finished turns, blocked Autopilot runs, and Caretaker digests, with direct replies routed straight into the owning chat. Defaults to local OMP Auth Gateway (`http://127.0.0.1:4000`) → OpenRouter fallback, or any OpenAI-compatible gateway chain via `FEATHER_LLM_GATEWAYS`.
 - **Daily-driver workspace:** per-chat project folders, **Front Pages & Links** (auto-detects `FRONT.md` / `front.html`), **Proxy Quick Links**, **Sidecar** multi-peer rooms across all 4 harnesses, **Shared Wiki** (`~/wiki`), single-generation **Autopilot**, **Scheduler** (`command` + `chat` rules), **Costs**, **Files / Uploads / Deepgram Voice Memos**, and **Terminal** (`ghostty-web` + `node-pty`).
@@ -25,6 +25,17 @@ PORT=4875 FEATHER_STATE_DIR="$HOME/.feather/v3-state" node server/index.js
 ```
 
 Open `http://127.0.0.1:4875/`. `scripts/install.sh` (and `npm run install:cli`) symlinks `feather-cli`, `sidecar`, `feather-instance`, and `feather-search` into `~/.local/bin`; Feather also auto-verifies those symlinks on boot and prepends `~/.local/bin` to `PATH` inside every agent pane.
+
+## Using Feather on a phone
+
+Open Feather over HTTPS and choose **Add to Home Screen** in Safari or **Install** in Chrome. The phone layout also works in a browser. Use `?layout=mobile` or `?layout=desktop` to choose a layout explicitly.
+
+- **Chats** brings together recent, live and pinned conversations. Search can jump to an older message. A chat’s **Tabs** keep its files, links and previews together. Use **Full screen** in a video or PDF.
+- [Live replies](docs/live-replies.md) let you run a local page or review a video inside a message. Pin it while you type, share new files with it or attach a paused frame to your next message.
+- **Quick send** opens an existing conversation and sends it a short instruction. Try typing `Budget: Check the latest numbers`. A colon separates the title from the exact message. When speaking, end with “go” to send or pause to review. If several chats match, choose one. On desktop use **Cmd+K** or **Ctrl+K**.
+- The model appears beside the harness when available. **Last** means the most recent recorded model. **Selected** means the launch choice is still unconfirmed.
+- **Full layout** in the chat menu opens the desktop controls. **Triage** in the phone Inbox opens the full Inbox.
+- Chat snapshots, drafts and tab positions may persist in this browser profile. Sending and loading new content require a connection. The service worker provides a reconnect screen and does not cache API responses.
 
 ## Subpath Reverse Proxy (Caddy example)
 
@@ -58,3 +69,4 @@ handle_path /v3/* {
 | `FEATHER_LLM_GATEWAYS` | *(auto)* | JSON array of `{ name, url, tokenEnv/tokenFile, model }` gateways |
 | `FEATHER_TYPING_MODEL` | *(unset)* | Optional Codex model for [per-chat live autocorrect](./docs/chat-helpers.md#set-up-optional-live-autocorrect) |
 | `FEATHER_DEEPGRAM_API_KEY` | *(env or keyvault)* | Optional Deepgram key for voice memo transcription |
+| `FEATHER_OPENAI_API_KEY` | *(env or keyvault)* | Optional Whisper transcription for voice input when no Deepgram key is configured. Audio goes to OpenAI when this fallback is used. |

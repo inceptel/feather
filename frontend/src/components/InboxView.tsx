@@ -1,3 +1,7 @@
+import { plainLabel, topicIcon } from '../lib/plainLabel'
+import { glide } from '../lib/glide'
+import { Count, Icon } from './Icon'
+import { createInboxClock } from '../lib/inboxClock'
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import {
   addAutoSwipeRule, bulkMarkInbox, fetchInbox, fetchInboxCopilotStatus, fetchInboxTabs,
@@ -57,6 +61,7 @@ export function InboxView(props: {
   const getVisibleCardIds = () => collectVisibleCardIds(listScrollRef, visible())
 
   const isInboxBucket = () => filter() !== 'snoozed' && filter() !== 'done'
+  const rowTime = createInboxClock(() => visible().some(c => c.liveActivity?.working))
   const staleCount = createMemo(() => countStaleActive(cards(), 72))
   const activeCardSet = createMemo(() => new Set(filterInboxCards(cards(), 'all').map(c => c.id)))
   const liveAutoTabs = createMemo(() => {
@@ -287,7 +292,7 @@ export function InboxView(props: {
     try {
       const st = await runInboxCopilot({ force })
       setCopilot(st)
-      showToast({ label: st.started ? '✨ Gemini Co-Pilot prepping your cards…' : '✨ Gemini Co-Pilot already running…', ids: [], patch: {} })
+      showToast({ label: st.started ? 'Gemini Co-Pilot prepping your cards…' : 'Gemini Co-Pilot already running…', ids: [], patch: {} })
     } catch (err: any) {
       showToast({ label: err?.message || 'Co-Pilot failed to start', ids: [], patch: {} })
     }
@@ -336,7 +341,7 @@ export function InboxView(props: {
       }).catch(() => {})
     }
     if (res.count > 0) {
-      showToast({ label: `✨ Archived ${res.count} obvious items`, ids: res.ids, patch: { archived: false, unread: true } })
+      showToast({ label: `Archived ${res.count} obvious items`, ids: res.ids, patch: { archived: false, unread: true } })
     }
     await load()
   }
@@ -361,44 +366,47 @@ export function InboxView(props: {
     onCleanup(() => { window.removeEventListener('keydown', onKey); clearTimeout(undoTimer) })
   })
 
+  let mailboxes!: HTMLDivElement
+  glide(() => mailboxes, '.imsg-mb-seg.on')
+
   return (
     <div class={`inbox-imsg ${mobileInChat() ? 'in-chat' : ''}`}>
       <aside class="imsg-rail">
         <div class="imsg-rail-top">
-          <div class="imsg-mb-nav" role="tablist" aria-label="Mailbox view">
+          <div class="imsg-mb-nav" ref={mailboxes} role="tablist" aria-label="Mailbox view">
             <button type="button" role="tab" aria-selected={filter() === 'snoozed'} class={`imsg-mb-seg ${filter() === 'snoozed' ? 'on snooze' : ''}`} onClick={() => switchTopMode('snoozed')}>
-              ⏰ Snoozed <Show when={counts().snoozed > 0}><span class="imsg-mb-cnt">{counts().snoozed}</span></Show>
+              <Icon name="alarm" size={16}/>Snoozed<Show when={counts().snoozed > 0}><Count n={counts().snoozed}/></Show>
             </button>
             <button type="button" role="tab" aria-selected={isInboxBucket()} class={`imsg-mb-seg ${isInboxBucket() ? 'on inbox' : ''}`} onClick={() => switchTopMode('inbox')}>
-              📥 Inbox <Show when={counts().action + counts().updates > 0}><span class="imsg-mb-cnt">{counts().action + counts().updates}</span></Show>
+              <Icon name="inbox" size={16}/>Inbox<Show when={counts().action + counts().updates > 0}><Count n={counts().action + counts().updates}/></Show>
             </button>
             <button type="button" role="tab" aria-selected={filter() === 'done'} class={`imsg-mb-seg ${filter() === 'done' ? 'on arch' : ''}`} onClick={() => switchTopMode('done')}>
-              ✓ Archive
+              <Icon name="archive" size={16}/>Archive
             </button>
           </div>
 
           <div class="imsg-head-bar">
-            <button type="button" class="imsg-btn" title="Help me get to zero & Auto-Swipe rules" onClick={() => setZeroOpen(true)}>🧹 Zero</button>
+            <button type="button" class="imsg-btn" title="Help me get to zero & Auto-Swipe rules" onClick={() => setZeroOpen(true)}><Icon name="sweep" size={16}/>Zero</button>
             <button type="button" class="imsg-btn" title="Have Gemini prep suggested moves for open cards" disabled={Boolean(copilot()?.running)} onClick={() => void triggerCopilot(false)}>
-              {copilot()?.running ? '✨ Prepping…' : '✨ Prep'}
+              <Icon name="sparkles" size={16} class={copilot()?.running ? 'pulse' : ''}/>{copilot()?.running ? 'Prepping…' : 'Prep'}
             </button>
             <button type="button" class="imsg-btn warn" disabled={huhBusy()} onClick={() => void handleHuhAll()}>
-              {huhBusy() ? 'Pinging…' : '⚡ HUH All'}
+              <Icon name="zap" size={16}/>{huhBusy() ? 'Pinging…' : 'HUH All'}
             </button>
-            <button type="button" class="imsg-btn pri" style={{ 'margin-left': 'auto' }} onClick={() => { setRouterOpen(v => !v); setMobileInChat(true) }}>
-              ✎ New
+            <button type="button" class="imsg-btn pri imsg-new" onClick={() => { setRouterOpen(v => !v); setMobileInChat(true) }}>
+              <Icon name="compose" size={16}/>New
             </button>
           </div>
 
           <div class="imsg-search">
-            <span aria-hidden="true">⌕</span>
+            <Icon name="search" size={17}/>
             <input placeholder="Search threads…" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
           </div>
 
           <Show when={isInboxBucket()}>
             <div class="imsg-filters" role="tablist" aria-label="Auto-organized topic tabs">
               <button type="button" role="tab" aria-selected={activeTabId() === 'all'} class={`imsg-tab ${activeTabId() === 'all' ? 'on' : ''}`} onClick={() => setActiveTabId('all')}>
-                All <Show when={counts().action + counts().updates > 0}><span class="imsg-tab-num">{counts().action + counts().updates}</span></Show>
+                All<Show when={counts().action + counts().updates > 0}><Count n={counts().action + counts().updates}/></Show>
               </button>
               <For each={liveAutoTabs()}>{(t) => (
                 <button
@@ -408,12 +416,12 @@ export function InboxView(props: {
                   class={`imsg-tab ${activeTabId() === t.id ? 'on' : ''} ${t.isNoise ? 'noise' : ''}`}
                   onClick={() => setActiveTabId(t.id)}
                 >
-                  <span>{t.emoji} {t.label}</span>
-                  <span class="imsg-tab-num">{t.cardIds.length}</span>
+                  <Icon name={topicIcon(t.label)} size={15}/>{plainLabel(t.label)}
+                  <Count n={t.cardIds.length}/>
                 </button>
               )}</For>
-              <button type="button" class="imsg-tab" title="Re-group tabs with AI" disabled={tabsBusy()} onClick={() => void loadTabs(true)}>
-                {tabsBusy() ? '…' : '↻'}
+              <button type="button" class="imsg-tab" title="Re-group tabs with AI" aria-label="Re-group tabs with AI" disabled={tabsBusy()} onClick={() => void loadTabs(true)}>
+                <Icon name="refresh" size={15} class={tabsBusy() ? 'spin' : ''}/>
               </button>
             </div>
           </Show>
@@ -421,18 +429,18 @@ export function InboxView(props: {
 
         <Show when={isInboxBucket() && obviousArchives().length > 0}>
           <div class="imsg-copilot-banner" data-testid="copilot-bulk-bar">
-            <span>✨ <strong>{obviousArchives().length}</strong> look safe to archive</span>
+            <span><Icon name="sparkles" size={15}/><strong>{obviousArchives().length}</strong> look safe to archive</span>
             <button type="button" class="imsg-sweep-btn" onClick={() => void approveObviousArchives()}>
-              ✓ Archive {obviousArchives().length}
+              <Icon name="check" size={15}/>Archive {obviousArchives().length}
             </button>
           </div>
         </Show>
 
         <Show when={isInboxBucket() && activeAutoTab() && visible().length > 0}>
           <div class="imsg-tab-sweep">
-            <span>{activeAutoTab()!.emoji} <strong>{activeAutoTab()!.label}</strong> ({visible().length})</span>
+            <span><Icon name={topicIcon(activeAutoTab()!.label)} size={15}/><strong>{plainLabel(activeAutoTab()!.label)}</strong><Count n={visible().length}/></span>
             <button type="button" class="imsg-sweep-btn" onClick={() => void archiveActiveTab()}>
-              ✓ Archive all {visible().length}
+              <Icon name="check" size={15}/>Archive all {visible().length}
             </button>
           </div>
         </Show>
@@ -440,6 +448,7 @@ export function InboxView(props: {
         <div class="imsg-list" ref={listScrollRef}>
           <For each={visible()} fallback={<InboxZeroState filter={filter()} />}>{(card, idx) => (
             <InboxSwipeRow
+              now={rowTime()}
               card={card}
               index={idx()}
               selected={selectedCard()?.id === card.id}
@@ -468,11 +477,12 @@ export function InboxView(props: {
         <InboxRouterDrawer open={routerOpen()} onClose={() => setRouterOpen(false)} onRouted={() => void load()} onOpenChat={props.onOpenChat} />
         <Show when={selectedCard()?.id} keyed fallback={
           <div class="imsg-empty-stage">
-            <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}>‹</button>
-            <strong>Inbox Zero ✓</strong>
-            <span>Select a thread or tap 🎙 Talk to command your Inbox.</span>
+            <button type="button" class="imsg-back" aria-label="Back to list" onClick={() => setMobileInChat(false)}><Icon name="chevron-left" size={24}/></button>
+            <span class="empty-mark"><Icon name="inbox" size={30}/></span>
+            <strong>Nothing selected</strong>
+            <span>Pick a thread, or hold <Icon name="mic" size={15}/>Talk to command your inbox.</span>
           </div>
-        }>{() => {
+        }>{(_id) => {
           const current = () => selectedCard()
           return (
             <Show when={current()}>
@@ -520,7 +530,7 @@ export function InboxView(props: {
 
       <Show when={undo()} keyed>{(u) => (
         <div class="inbox-toast" role="status">
-          <span>{u.label}</span>
+          <span>{plainLabel(u.label)}</span>
           <Show when={u.learn}>
             <button type="button" class="imsg-btn warn" onClick={() => void learnFromToast()}>Always?</button>
           </Show>

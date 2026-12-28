@@ -17,7 +17,7 @@ export function toolIntentMessage(message: ChatMessage | null | undefined): stri
 }
 
 export function isFinalAssistantMessage(message: ChatMessage | null | undefined): boolean {
-  if (!message || message.role !== 'assistant' || !Array.isArray(message.content)) return false
+  if (!message || message.role !== 'assistant' || message.phase === 'commentary' || !Array.isArray(message.content)) return false
   const hasText = message.content.some(b => b?.type === 'text' && b.text?.trim())
   const hasTool = message.content.some(b => b?.type === 'tool_use' || b?.type === 'tool_result')
   return hasText && !hasTool
@@ -26,7 +26,7 @@ export function isFinalAssistantMessage(message: ChatMessage | null | undefined)
 export function toolIntentTransition(currentState: ToolIntentState | null | undefined, message: ChatMessage | null | undefined): ToolIntentState {
   const state = currentState || { status: '', working: false }
   if (message?.turnEnd) return { status: '', working: false }
-  if (message?.role === 'user') return { status: '', working: true }
+  if (message?.role === 'user' || message?.phase === 'commentary') return { status: '', working: true }
   const update = toolIntentMessage(message)
   if (update) return { status: update, working: true }
   if (isFinalAssistantMessage(message)) return { status: '', working: false }

@@ -240,7 +240,7 @@ test('enhanceMarkdownTables wraps tables in .md-table-frame > .md-table-scroll a
   const expandBtn = frame.children[1]
   assert.ok(expandBtn.classList.contains('md-table-expand'))
   assert.equal(expandBtn.getAttribute('aria-label'), 'Expand table')
-  assert.equal(expandBtn.children[0].textContent, '↗')
+  assert.equal(expandBtn.children[0].textContent, '', 'the button draws its icon in CSS and carries no symbol text')
 
   // Scroll overflow dynamically toggles scroll cue classes
   scroll.scrollWidth = 960

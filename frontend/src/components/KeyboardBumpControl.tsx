@@ -6,6 +6,7 @@ import {
   formatBumpLines,
   keyboardBumpController,
 } from '../lib/keyboardBump'
+import { Icon } from './Icon'
 
 export function KeyboardBumpControl() {
   const [snap, setSnap] = createSignal(keyboardBumpController.getSnapshot())
@@ -31,10 +32,10 @@ export function KeyboardBumpControl() {
         data-testid="keyboard-bump-toggle"
         onClick={handleHeaderClick}
       >
-        <span class="dot kb-bump-dot" aria-hidden="true" />
-        <span class="kb-bump-label">Bump keyboard (dumb icons)</span>
+        <Icon name="keyboard" size={17}/>
+        <span class="kb-bump-label">Bump keyboard</span>
         <span class="kb-bump-state">
-          {snap().enabled ? `+${snap().effectivePx}px ${expanded() ? '▴' : '▾'}` : 'Off'}
+          {snap().enabled ? <>+{snap().effectivePx}px<Icon name={expanded() ? 'minus' : 'chevron-down'} size={14}/></> : 'Off'}
         </span>
       </button>
 
@@ -47,7 +48,7 @@ export function KeyboardBumpControl() {
             title={`-${KEYBOARD_BUMP_STEP_PX}px`}
             onClick={() => keyboardBumpController.step(-KEYBOARD_BUMP_STEP_PX)}
           >
-            −
+            <Icon name="minus" size={18}/>
           </button>
           <input
             type="range"
@@ -68,7 +69,7 @@ export function KeyboardBumpControl() {
             disabled={snap().effectivePx >= MAX_KEYBOARD_BUMP_PX}
             onClick={() => keyboardBumpController.step(KEYBOARD_BUMP_STEP_PX)}
           >
-            +
+            <Icon name="plus" size={18}/>
           </button>
         </div>
         <div class="kb-bump-meta">

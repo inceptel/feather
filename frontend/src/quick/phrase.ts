@@ -1,4 +1,6 @@
-// Normalize a spoken project number for matching only. Preserve the request.
+// Voice transcribers can render a course as "42 70", "4,270", "forty-two
+// seventy" or "four two seven oh". Only normalize a leading address. The
+// message can contain dates, amounts and other numbers which must stay intact.
 const digits = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
 const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
 function digit(word: string) {
@@ -48,11 +50,54 @@ export function wordsOf(text: string) {
 }
 
 const leading = /^(?:(?:hey|okay|ok)[ ,]+)?(?:please\s+)?(?:(?:tell|ask|message|send (?:a message )?to|say to)\s+)?(?:(?:the |my )?(?:chat|class|course)(?: (?:for|about|called|named|on))?\s+)?/i
+const goEnding = /(?:[\s,;—]+|(?<=[.!?]))go[.!?,…]*$/i
+const literalGo = /\b(?:to|let|it|me|them|not|don['’]t|should|can|will|we|you|i|a|the|and|please|must|might|would|did|could|may|where|why|when|how|never|ready set)\s+go[.!?]*$/i
+
+export function withoutGo(value: string) {
+  const raw = value.trim()
+  if (literalGo.test(raw) && !/\b(?:messages?|e-?mails?) please go[.!?]*$/i.test(raw)) return raw
+  return raw.replace(goEnding,'').trim()
+}
 
 export function readPhrase(value: string) {
-  const text = value.trim()
+  const raw = value.trim()
+  const text = withoutGo(raw)
+  const go = text !== raw
+  // A colon marks an explicit destination. Do not interpret colons in URLs
+  // or times later in a command as addressing syntax.
   const colon = text.match(/^([^:!?]{1,70}):(?!(?:\/\/|\d{2}\b))\s*([\s\S]*)$/)
   const source = (colon?.[1] || text).trim()
-  const address = spokenNumber(source.replace(leading,'') || source)
-  return { address, literal: !!colon, body: colon?.[2].trim() }
+  const trimmed = source.replace(leading,'').replace(/^(?:check|open)\s+(?:my\s+|the\s+)?(?=(?:data\s*)?\d)/i,'')
+  const reversed = trimmed.match(/^((?:more |new )?(?:messages?|e-?mails?)) (?:for|in|on) (.+)$/i)
+  const address = spokenNumber(reversed?.[2] || trimmed || source)
+  const words = wordsOf(address)
+  return { raw, go, address, words, literal: !!colon, body: colon ? colon[2].trim() : reversed?.[1] }
+}
+
+export type Phrase = ReturnType<typeof readPhrase>
+const note = 'More messages came in. Please check what’s new and continue where we left off. Leave any email replies for me to send.'
+const mail = 'More emails came in. Please check what’s new and continue where we left off. Leave replies for me to send.'
+const keepGoing = 'Please continue where we left off.'
+const boundary = /^(?:and|please|message|now|more|new|again|check|make|look|can|could|review|continue|do|draft|finish|send|run|update|try|see|is|are|has|how|what|when|who|why|where|tell|find|add|fix|keep|any|read|work|start|go|to|that|the|i|we|you|there)$/
+
+export function messageFor(p: Phrase, titleWords: ReadonlySet<string>) {
+  if (p.literal) return p.body || ''
+  let body = p.body ?? p.address
+  if (p.body === undefined) {
+    // Drop a leading chat name or course number. Stop at a verb, punctuation
+    // or a word we don't recognize. Never rewrite a detailed instruction.
+    let end = 0
+    for (const word of p.words) {
+      if (end && (boundary.test(word.key) || /[,.:!?—]/.test(p.address.slice(end,word.start)))) break
+      if (!titleWords.has(word.key) && !(word.key === 'data' && /^\d/.test(p.words[1]?.key))) break
+      end = word.end
+    }
+    if (end) body = body.slice(end).replace(/^[\s,.!—:;-]+/,'').replace(/^(?:chat\b[,\s]*|(?:to|that)\s+)/i,'')
+  }
+  const short = body.trim().replace(/[.!,?]+$/,'').trim()
+  if (!short) return p.go ? keepGoing : ''
+  if (/^(?:(?:some|more|new|another|student|check|the|my|any)\s+)*(?:messages?|e-?mails?)(?:\s+(?:came in|arrived|please))?$/i.test(short)) {
+    return /mail/i.test(short) ? mail : note
+  }
+  return body.trim()
 }

@@ -1,14 +1,15 @@
 import { createEffect, createSignal, onCleanup, onMount, type Accessor } from 'solid-js'
 import { fetchSessions, sendMessage, type SessionItem } from '../api'
-import { needsPreference } from '../replies/liaison'
+import { routingPreference, preferenceSent } from '../replies/liaison'
 import { mountPrefix } from '../lib/path'
-import { withNote } from '../replies/format'
+import { withNote, type ContextNote } from '../replies/format'
 import { canRoute } from './match'
 
-type Dispatch = { id: string; title: string; key: string; text: string; at: number; body:string }
+type Mode = 'type' | 'voice' | 'ask'
+type Dispatch = { id: string; title: string; key: string; text: string; at: number; liaison?: ContextNote['liaison']; body?: string }
 type Status = { note: Dispatch; stage: 'sending'|'resuming'|'submitted'|'error'; error?: string }
 type Send = (id: string, text: string, key: string) => Promise<void>
-const storage = 'feather.ask.pending.1.'+mountPrefix()
+const storage = 'feather.quick.pending.1'+mountPrefix()
 
 // Only an unresolved send survives a reload in this window. A reload never
 // sends anything. Retry uses the same server receipt, even after losing Wi-Fi.
@@ -17,7 +18,7 @@ function pending(): Status | undefined {
     const value = sessionStorage.getItem(storage)
     if (!value) return
     const note: Dispatch = JSON.parse(value)
-    if (typeof note.id === 'string' && typeof note.body === 'string' && typeof note.text === 'string' && typeof note.title === 'string' &&
+    if (typeof note.id==='string' && (note.body===undefined || typeof note.body==='string') && typeof note.text === 'string' && typeof note.title === 'string' &&
         /^quick-[0-9a-f-]{36}$/.test(note.key) && Date.now()-note.at < 86_400_000) {
       return { note,stage:'error',error:'Check the chat before retrying. Delivery wasn’t confirmed.' }
     }
@@ -31,21 +32,23 @@ function remember(note?: Dispatch) {
   } catch (e) { console.warn('[quick] send status only available in this window') }
 }
 
-export function createQuickSend(openChat: (session: SessionItem) => void, refresh: () => void) {
-  const [mode,setMode] = createSignal(false)
+export function createQuickSend(openChat: (session: SessionItem) => void, refresh: () => void, smart = false) {
+  const [mode,setMode] = createSignal<Mode>()
   const [status,setStatus] = createSignal<Status | undefined>(pending())
   let visible: { id: string; send: Send; reload: () => void } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const busy = () => status()?.stage==='sending' || status()?.stage==='resuming'
   const blocked = () => busy() || status()?.stage==='error'
-  function close() { setMode(false) }
-  function launch() {
-    if (!blocked() && !mode()) setMode(true)
+  function close() { setMode(undefined) }
+  function launch(next: Mode = 'type') {
+    if (!blocked() && !mode()) setMode(next)
   }
   function open(s: SessionItem) {
     if (blocked() || !canRoute(s)) return
     close()
     openChat(s)
+    // Reconcile a search hit with the regular directory's complete metadata.
+    refresh()
   }
   function dismiss() {
     if (busy()) return
@@ -69,9 +72,10 @@ export function createQuickSend(openChat: (session: SessionItem) => void, refres
     try {
       // The first attempt may already be visible or even answered. On
       // retry, refresh from the receipt instead of adding a second bubble.
-      const text=note.body
+      const text=note.body ?? (note.liaison ? withNote(note.text,{liaison:note.liaison}) : note.text)
       if (!retry && visible?.id === note.id) await visible.send(note.id,text,note.key)
       else if (!(await sendMessage(note.id,text,note.key))?.ok) throw new Error('Send not confirmed.')
+      if (note.liaison===true) preferenceSent(note.id)
     } catch (e) {
       setStatus({ note,stage:'error',error: e instanceof Error ? e.message : 'Delivery wasn’t confirmed.' })
       return
@@ -85,10 +89,11 @@ export function createQuickSend(openChat: (session: SessionItem) => void, refres
 
   function send(s: SessionItem, text: string, previous?: Dispatch) {
     if (busy() || !text.trim() || !canRoute(s)) return
-    const note = previous || { id:s.id,title:s.title,key:'quick-'+crypto.randomUUID(),text:text.trim(),at:Date.now(),
-      body:needsPreference(s,s.id,text) ? withNote(text.trim(),{liaison:true}) : text.trim() }
+    const note = previous || { id:s.id,title:s.title,key:'quick-'+crypto.randomUUID(),text:text.trim(),at:Date.now(),liaison:routingPreference(s,s.id,text) }
     if (note.id !== s.id) return
     clearTimeout(timer)
+    // Preserve the same receipt and complete message if delivery is uncertain.
+    note.body ??= note.liaison ? withNote(note.text,{liaison:note.liaison}) : note.text
     remember(note)
     close()
     setStatus({ note,stage: s.hasTmux || s.isActive ? 'sending':'resuming' })
@@ -122,18 +127,26 @@ export function createQuickSend(openChat: (session: SessionItem) => void, refres
           (e.target instanceof Element && e.target.closest('.terminal-host'))) return
       e.preventDefault()
       e.stopPropagation()
-      launch()
+      launch(e.shiftKey ? 'ask' : 'type')
     }
+    const route = () => {
+      const ask = location.hash === '#ask'
+      if (location.hash === '#quick' || ask || (smart && location.hash === '#friend')) {
+        history.replaceState(null,'',location.pathname+location.search)
+        launch(ask ? 'ask' : 'type')
+      } else close()
+    }
+    route()
     window.addEventListener('keydown',shortcut,true)
-    window.addEventListener('hashchange',close)
+    window.addEventListener('hashchange',route)
     window.addEventListener('popstate',close)
     onCleanup(() => {
       clearTimeout(timer)
       window.removeEventListener('keydown',shortcut,true)
-      window.removeEventListener('hashchange',close)
+      window.removeEventListener('hashchange',route)
       window.removeEventListener('popstate',close)
     })
   })
-  return { mode, launch, close, open, send, status, busy, blocked, retry, dismiss, connect }
+  return { smart, mode, launch, close, open, send, status, busy, blocked, retry, dismiss, connect }
 }
 export type QuickSend = ReturnType<typeof createQuickSend>

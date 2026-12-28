@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal } from 'solid-js'
+import { Icon } from './Icon'
 import type { InboxAttachment, InboxCard } from '../api'
 import { fileUrl, pageUrl } from '../lib/path'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
@@ -41,7 +42,7 @@ export function InboxAttachmentCard(props: {
         <span class="imsg-rich-kind">{att().type}</span>
         <Show when={!props.fullscreen && props.onExpand}>
           <button type="button" class="imsg-expand-btn" onClick={() => props.onExpand?.()}>
-            ⤢ Fullscreen
+            <Icon name="expand" size={14}/>Fullscreen
           </button>
         </Show>
       </div>
@@ -106,8 +107,8 @@ export function InboxAttachmentCard(props: {
               )}</For>
             </div>
             <div class="imsg-car-arrows">
-              <button type="button" class="imsg-car-btn" aria-label="Previous slide" onClick={() => stepSlide(-1)}>‹</button>
-              <button type="button" class="imsg-car-btn" aria-label="Next slide" onClick={() => stepSlide(1)}>›</button>
+              <button type="button" class="imsg-car-btn" aria-label="Previous slide" onClick={() => stepSlide(-1)}><Icon name="chevron-left" size={19}/></button>
+              <button type="button" class="imsg-car-btn" aria-label="Next slide" onClick={() => stepSlide(1)}><Icon name="chevron-right" size={19}/></button>
             </div>
           </div>
         </div>
@@ -151,7 +152,7 @@ export function InboxFullscreenModal(props: {
             <strong>{props.card.headline || props.card.chatTitle}</strong>
             <span>{props.card.chatTitle}</span>
           </div>
-          <button type="button" class="imsg-fs-close" aria-label="Close fullscreen" onClick={props.onClose}>×</button>
+          <button type="button" class="imsg-fs-close" aria-label="Close fullscreen" onClick={props.onClose}><Icon name="close" size={18}/></button>
         </div>
         <div class="imsg-fs-body">
           <Show when={props.attachment}>{(att) => (

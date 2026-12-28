@@ -1,6 +1,9 @@
 // Pure helpers for terminal keys, paste, clipboard I/O, selection extraction, and OSC filtering.
 
+import type { IconName } from '../components/Icon'
+
 export type QuickKey = {
+  icon?: IconName
   label: string
   title: string
   raw: string | ((appCursor: boolean) => string)
@@ -14,23 +17,23 @@ const arrow = (c: string) => (app: boolean) => (app ? `\x1bO${c}` : `\x1b[${c}`)
 export const TOP_ROW: QuickKey[] = [
   { label: 'Esc', title: 'Escape', raw: '\x1b', key: 'Escape' },
   { label: 'Tab', title: 'Tab', raw: '\t', key: 'Tab' },
-  { label: '⇧Tab', title: 'Shift+Tab', raw: '\x1b[Z' },
+  { label: 'Shift Tab', title: 'Shift+Tab', raw: '\x1b[Z' },
   { label: '^C', title: 'Ctrl+C', raw: '\x03', key: 'C-c' },
 ]
 
 export const ARROW_ROW: QuickKey[] = [
-  { label: '←', title: 'Left', raw: arrow('D'), key: 'Left', repeat: true },
-  { label: '↑', title: 'Up', raw: arrow('A'), key: 'Up', repeat: true },
-  { label: '↓', title: 'Down', raw: arrow('B'), key: 'Down', repeat: true },
-  { label: '→', title: 'Right', raw: arrow('C'), key: 'Right', repeat: true },
-  { label: '⏎', title: 'Enter', raw: '\r', key: 'Enter', wide: true },
+  { label: '', icon: 'left', title: 'Left', raw: arrow('D'), key: 'Left', repeat: true },
+  { label: '', icon: 'up', title: 'Up', raw: arrow('A'), key: 'Up', repeat: true },
+  { label: '', icon: 'down', title: 'Down', raw: arrow('B'), key: 'Down', repeat: true },
+  { label: '', icon: 'right', title: 'Right', raw: arrow('C'), key: 'Right', repeat: true },
+  { label: '', icon: 'enter', title: 'Enter', raw: '\r', key: 'Enter', wide: true },
 ]
 
 // Shell view only: it runs inside tmux, so these send the tmux prefix (Ctrl+B) and a window command.
 export const TAB_ROW: QuickKey[] = [
-  { label: '‹ Tab', title: 'Previous tab', raw: '\x02p' },
-  { label: 'Tab ›', title: 'Next tab', raw: '\x02n' },
-  { label: '+ Tab', title: 'New tab', raw: '\x02c' },
+  { label: 'Prev', title: 'Previous tab', raw: '\x02p' },
+  { label: 'Next', title: 'Next tab', raw: '\x02n' },
+  { label: 'New tab', title: 'New tab', raw: '\x02c' },
   { label: 'Rename', title: 'Rename tab: type the name in the bottom line, then Enter', raw: '\x02,' },
 ]
 

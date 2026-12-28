@@ -86,7 +86,10 @@ export function createFeatherServer(env = process.env) {
       searchDirty = true
       if (msg.turnEnd) {
         scheduleSearchSync(2000)
-        scheduler?.onSessionTurnEnd(sessionId, finalText)
+        scheduler?.onSessionTurnEnd(sessionId, finalText, msg)
+        // An interruption closes the progress indicator. It has no answer
+        // to send to Inbox or pass to the next autopilot iteration.
+        if (msg.aborted) return
         autopilot.onTurnEnd(sessionId, finalText)
         const entry = chatsState.read()[sessionId]
         const skipInbox = entry?.isSidecarPeer || entry?.autopilot?.enabled || entry?.standby
@@ -171,7 +174,7 @@ export function createFeatherServer(env = process.env) {
     logsDir: path.join(config.stateDir, 'scheduler-logs'),
     runChatRule: async (rule, _run, { maySend } = {}) => {
       if (rule.sessionId) {
-        const res = await chats.sendToChat(rule.sessionId, rule.prompt, { maySend })
+        const res = await chats.sendToChat(rule.sessionId, rule.prompt, { maySend, scheduled: true })
         return { sessionId: rule.sessionId, cancelled: Boolean(res?.cancelled) }
       }
       if (maySend && !maySend()) return { sessionId: null, cancelled: true }
@@ -243,6 +246,10 @@ export function createFeatherServer(env = process.env) {
   }))
   app.get('/api/agents', wrap(() => listAgents().then(agents => ({ agents, defaultAgent: config.defaultAgent }))))
   app.get('/api/events', (req, res) => streamHub.handleGlobalSse(req, res))
+  app.get('/api/session-models', wrap(async (req,res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    return { models: await chats.sessionModels(req.query.ids) }
+  }))
 
   // Sessions & Chats (Voice-compatible + clean v3 surface)
   app.get('/api/sessions', wrap(async req => {
@@ -268,7 +275,12 @@ export function createFeatherServer(env = process.env) {
     if (!entry) throw Object.assign(new Error('chat not found'), { status: 404 })
     return { id: req.params.id, ...entry, status: 'ready' }
   }))
-  app.get('/api/sessions/:id/messages', wrap(req => chats.getMessages(req.params.id, parseInt(req.query.limit || '100', 10), parseInt(req.query.before || '0', 10))))
+  app.get('/api/sessions/:id/messages', wrap((req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    return chats.getMessages(req.params.id, parseInt(req.query.limit || '100', 10), parseInt(req.query.before || '0', 10), {
+      compact: req.query.view === 'chat', end: req.query.end === undefined ? undefined : Number(req.query.end),
+    })
+  }))
   app.get('/api/sessions/:id/stream', (req, res) => streamHub.handleSessionSse(req, res))
   app.post('/api/sessions/:id/send', wrap(async req => {
     const res = await chats.sendToChat(req.params.id, req.body?.text, { messageId: req.get('X-Feather-Message-ID') || null })
@@ -362,7 +374,7 @@ export function createFeatherServer(env = process.env) {
     const tSearchPeriodic = setInterval(() => { if (searchDirty) void runSearchSync() }, 2 * 60_000)
     tSearchPeriodic.unref?.(); timers.push(tSearchPeriodic)
     const tSched = setInterval(() => {
-      try { scheduler.tick(run => tmuxIsActive(run.sessionId) ? 'running' : 'done') }
+      try { scheduler.tick(chats.scheduledStatus) }
       catch (e) { console.warn('[scheduler] tick failed:', e.message) }
     }, 30_000)
     tSched.unref?.(); timers.push(tSched)
@@ -389,6 +401,7 @@ export function createFeatherServer(env = process.env) {
     chats.flushFactsCache()
     autopilot.closeAll()
     links.closeAll()
+    chats.closeWatches()
     streamHub.closeAll()
     searchIndex.close()
     try { wss.close() } catch {}

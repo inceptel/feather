@@ -1,19 +1,15 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { ActionIcon } from '../components/ActionIcon'
+import { ArrowRight, ArrowUp, ChevronDown, ChevronUp, LoaderCircle, Mic, Square, X, Zap } from 'lucide-solid'
 import { fetchSessions, type SessionItem } from '../api'
+import { agentName, shortTime, titleFor } from '../mobile/library'
 import { canRoute } from './match'
 import type { Choice } from './askMatch'
 import { askVoice } from './askVoice'
 import { lookAhead } from './lookAhead'
-import type { QuickSend } from './send'
+import type { QuickProps } from './QuickSheet'
 import './ask.css'
 
-function shortTime(stamp:string) {
-  const date=new Date(stamp)
-  return isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined,{month:'short',day:'numeric'})
-}
-
-export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
+export function AskSheet(props:QuickProps & {voice:boolean}) {
   const {quick}=props
   const [rows,setRows]=createSignal(props.sessions)
   const [value,setValue]=createSignal('')
@@ -138,7 +134,8 @@ export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
     resize()
     vp?.addEventListener('resize',resize)
     vp?.addEventListener('scroll',resize)
-    input.focus()
+    if (props.voice) dictate()
+    else input.focus()
     void refresh()
     const hide=()=>{
       if (!document.hidden) return
@@ -161,10 +158,11 @@ export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
     const s=c.session
     return <div class="ask-pick">
       <div class="quick-row">
+        {props.avatar?.(s)}
         <span class="quick-name">
           <small>{primary ? c.message ? 'Send to' : 'Open chat' :
-            (c.evidence ? c.evidence+(c.evidence===1?' message':' messages')+' · ' : '')+s.agent+' · '+shortTime(s.updatedAt)+' · '+s.id.slice(0,6)}</small>
-          <strong>{s.title}</strong>
+            (c.evidence ? c.evidence+(c.evidence===1?' message':' messages')+' · ' : '')+agentName(s.agent)+' · '+shortTime(s.updatedAt)+' · '+s.id.slice(0,6)}</small>
+          <strong>{titleFor(s)}</strong>
         </span>
       </div>
       <button type="button" class="ask-open" aria-label={'Open '+s.title+' without sending'}
@@ -182,9 +180,9 @@ export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
     }}
     onClick={e=>{ if (e.target===panel) quick.close() }}>
     <section class="quick-box ask-box">
-      <header><span><ActionIcon name="ask" size={18}/>Ask</span>
+      <header><span><Zap size={18}/>Ask</span>
         <Show when={voice.status()}><small class="ask-speaking" role="status">{voice.status()}</small></Show>
-        <button type="button" aria-label="Close Ask" onClick={quick.close}><ActionIcon name="close" size={21}/></button>
+        <button type="button" aria-label="Close Ask" onClick={quick.close}><X size={21}/></button>
       </header>
       <form class="quick-entry" onSubmit={e=>{ e.preventDefault(); submit() }}>
         <textarea ref={input} rows={1} aria-label="Your request" enterkeyhint="go" autocomplete="off"
@@ -198,12 +196,12 @@ export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
           }}/>
         <button type="button" aria-label={voice.status()?'Stop dictation':'Dictate request'}
           aria-pressed={!!voice.status()} onClick={dictate}>
-          <Show when={voice.status()} fallback={<ActionIcon name="mic" size={21}/>}><ActionIcon name="stop" size={18}/></Show>
+          <Show when={voice.status()} fallback={<Mic size={21}/>}><Square size={18}/></Show>
         </button>
         <button type="submit" class="quick-go" disabled={!hasText() || waiting() || failed() || !!voice.status()}
           aria-label={action()} title={action()}>
-          <Show when={!waiting()} fallback={<ActionIcon name="busy" class="quick-spin" size={18}/>}>
-            <Show when={best()?.message} fallback={<ActionIcon name="open" size={21}/>}><ActionIcon name="send" size={21}/></Show>
+          <Show when={!waiting()} fallback={<LoaderCircle class="quick-spin" size={18}/>}>
+            <Show when={best()?.message} fallback={<ArrowRight size={21}/>}><ArrowUp size={21}/></Show>
           </Show>
         </button>
       </form>
@@ -217,17 +215,17 @@ export function AskSheet(props:{quick:QuickSend; sessions:SessionItem[]}) {
               <>
                 {row(c,true)}
                 <Show when={c.message && c.message!==value().trim()}>
-                  <button type="button" class="quick-edit" aria-label="Edit outgoing message" onClick={()=>edit(c)}><span>{c.message}</span></button>
+                  <button type="button" class="quick-edit" aria-label="Edit outgoing message" disabled={!!voice.status()} onClick={()=>edit(c)}><span>{c.message}</span></button>
                 </Show>
                 <Show when={picked()}>
-                  <button type="button" class="ask-more" onClick={unpick}>Change destination</button>
+                  <button type="button" class="ask-more" disabled={!!voice.status()} onClick={unpick}>Change destination</button>
                 </Show>
               </>
             }</Show>
           </div>
           <Show when={best() && !picked() && alternatives().length}>
             <button type="button" class="ask-more" aria-expanded={expanded()} onClick={()=>expand(!expanded())}>
-              Other matches {expanded()?<ActionIcon name="up" size={16}/>:<ActionIcon name="down" size={16}/>}
+              Other matches {expanded()?<ChevronUp size={16}/>:<ChevronDown size={16}/>}
             </button>
           </Show>
           <Show when={!best() || expanded()}>

@@ -1,4 +1,6 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js'
+import { plainLabel } from '../lib/plainLabel'
+import { Icon } from './Icon'
 import { sendInboxVoiceCommand, transcribeAudio, type InboxVoiceResult } from '../api'
 import { resizeImage } from '../lib/attachments'
 import { captureScreenBlob } from '../lib/bugCapture'
@@ -209,11 +211,11 @@ export function InboxHotMicBar(props: {
         <div class="imsg-hotmic-receipt">
           <div class="imsg-hotmic-reply">
             <span>{res.spokenReply}</span>
-            <button type="button" class="imsg-hotmic-x" aria-label="Dismiss reply" onClick={() => setLastRes(null)}>×</button>
+            <button type="button" class="imsg-hotmic-x" aria-label="Dismiss reply" onClick={() => setLastRes(null)}><Icon name="close" size={16}/></button>
           </div>
           <div class="imsg-hotmic-pills">
             <For each={res.executed}>{(act) => (
-              <span class="imsg-hotmic-pill">✓ {act.label}</span>
+              <span class="imsg-hotmic-pill"><Icon name="check" size={13}/>{plainLabel(act.label)}</span>
             )}</For>
             <Show when={res.undoIds.length > 0}>
               <button
@@ -232,7 +234,7 @@ export function InboxHotMicBar(props: {
 
       <Show when={holding() || voice.recording()}>
         <div class={`imsg-walkie-hud ${cancelArmed() ? 'cancel' : ''}`} data-testid="walkie-hud">
-          <span class="imsg-walkie-tx">{cancelArmed() ? '✕ Release to cancel' : `● TX ${voice.recSec()}s · Slide ↑/← to cancel`}</span>
+          <span class="imsg-walkie-tx">{cancelArmed() ? <><Icon name="close" size={14}/>Release to cancel</> : <><i class="tx-dot"/>TX {voice.recSec()}s · Slide up or left to cancel</>}</span>
           <div class="imsg-meter" aria-hidden="true">
             <div class="imsg-meter-fill" style={{ width: `${Math.max(10, Math.round(voice.audioLevel() * 100))}%` }} />
           </div>
@@ -258,7 +260,7 @@ export function InboxHotMicBar(props: {
           title="Press and hold to talk (Walkie-Talkie). Release to send; slide left/up to cancel."
         >
           <span class="imsg-hotmic-dot" aria-hidden="true" />
-          {cancelArmed() ? '✕ Cancel' : holding() ? `TX · ${voice.recSec()}s` : '📻 Hold to Talk'}
+          {cancelArmed() ? <><Icon name="close" size={16}/>Cancel</> : holding() ? `TX · ${voice.recSec()}s` : <><Icon name="mic" size={17}/>Hold to Talk</>}
         </button>
 
         <input
@@ -275,7 +277,7 @@ export function InboxHotMicBar(props: {
           aria-label="Toggle screen vision"
           onClick={() => setVisionOn(v => !v)}
         >
-          👁
+          <Icon name={visionOn() ? 'eye' : 'eye-off'} size={18}/>
         </button>
 
         <button
@@ -285,11 +287,11 @@ export function InboxHotMicBar(props: {
           aria-label="Toggle audio feedback"
           onClick={() => setSpeakBack(v => !v)}
         >
-          {speakBack() ? '🔊' : '🔇'}
+          <Icon name={speakBack() ? 'sound' : 'muted'} size={18}/>
         </button>
 
         <Show when={text().trim().length > 0}>
-          <button type="submit" class="imsg-send" disabled={busy()} aria-label="Run command">↑</button>
+          <button type="submit" class="imsg-send" disabled={busy()} aria-label="Run command"><Icon name="up" size={19}/></button>
         </Show>
       </form>
     </div>

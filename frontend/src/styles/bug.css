@@ -44,6 +44,8 @@
 .bug-shot-tools .btn {
   flex: 1;
   min-width: 104px;
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 .bug-note {
   width: 100%;
@@ -72,7 +74,7 @@
 .bug-agent-select {
   min-height: var(--touch);
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--sq));
   border: 1px solid var(--border);
   background: var(--bg-base);
   color: var(--text);
@@ -93,7 +95,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px 6px 14px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--sq));
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text);
@@ -117,7 +119,7 @@
   z-index: 70;
   min-width: 210px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--sq));
   background: var(--bg-panel);
   border: 1px solid var(--border);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -130,7 +132,7 @@
   min-height: var(--touch);
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--sq));
   background: transparent;
   color: var(--text);
   font-size: 14px;

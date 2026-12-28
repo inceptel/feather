@@ -40,7 +40,7 @@ export function differences(draft,answer) {
     const t=a[i]
     end=j
     if(t.text===value)continue
-    // A phone can split a word after a period.
+    // A phone can split a word after a period ("we. An" -> "we can").
     // Only rejoin across the same unchanged leading word on both sides.
     if(i>0 && j>0 && a[i-1].text===b[j-1].text &&
        draft.slice(a[i-1].end,t.start)==='. ' && answer.slice(b[j-1].end,b[j].start)===' '){

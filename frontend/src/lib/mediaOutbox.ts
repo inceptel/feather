@@ -1,4 +1,4 @@
-import { appBasePath } from './path'
+import { appBasePath } from './path.ts'
 
 const ROOT_DB_NAME = 'feather-media-outbox'
 const STORE = 'items'
@@ -20,6 +20,7 @@ export interface MediaOutboxRecord {
   uploadedPath?: string
   transcript?: string
   draftText?: string
+  selection?: import('./outgoing.ts').VoiceSelection
   autoSend?: boolean
   error?: string
   attempts?: number
@@ -28,8 +29,11 @@ export interface MediaOutboxRecord {
   claimUntil?: number
 }
 
-export function mediaOutboxDatabaseName(pathname = globalThis.location?.pathname || '/'): string {
-  const base = appBasePath(pathname)
+export function mediaOutboxDatabaseName(
+  pathname = globalThis.location?.pathname || '/',
+  previous = globalThis.document?.querySelector<HTMLMetaElement>('meta[name="feather-previous-mount"]')?.content,
+): string {
+  const base = appBasePath(pathname) || (previous === '/v3' ? previous : '')
   return base ? `${ROOT_DB_NAME}:${encodeURIComponent(base)}` : ROOT_DB_NAME
 }
 

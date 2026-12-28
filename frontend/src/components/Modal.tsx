@@ -1,4 +1,5 @@
 import { Show, createSignal, createEffect, onCleanup } from 'solid-js'
+import { createPresence } from '../lib/presence'
 
 export interface ModalSpec {
   title: string
@@ -13,8 +14,12 @@ export interface ModalSpec {
 
 export function Modal(props: { spec: ModalSpec | null; onClose: () => void }) {
   const [val, setVal] = createSignal('')
+  // The last question stays readable while the box fades out.
+  const [shownSpec, setShownSpec] = createSignal<ModalSpec | null>(null)
+  const { shown, closing } = createPresence(() => !!props.spec, 160)
   createEffect(() => {
     if (!props.spec) return
+    setShownSpec(props.spec)
     setVal(props.spec.initialValue || '')
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); cancel() }
@@ -38,11 +43,11 @@ export function Modal(props: { spec: ModalSpec | null; onClose: () => void }) {
   }
 
   return (
-    <Show when={props.spec}>{(s) => (
-      <div class="modal-backdrop" onClick={cancel}>
+    <Show when={shown() && shownSpec()}>{(s) => (
+      <div class="modal-backdrop" classList={{ closing: closing() }} inert={closing()} onClick={cancel}>
         <div class="modal-box" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
           <strong>{s().title}</strong>
-          <Show when={s().message}><p style={{ margin: '0', color: 'var(--text-secondary)', 'font-size': '13px', 'white-space': 'pre-wrap' }}>{s().message}</p></Show>
+          <Show when={s().message}><p class="modal-text">{s().message}</p></Show>
           <Show when={s().kind === 'prompt'}>
             <input
               class="search-input"

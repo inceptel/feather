@@ -1,5 +1,6 @@
 import { Show, createSignal, onCleanup } from 'solid-js'
 import { motionController } from '../lib/motionPermission'
+import { Icon } from './Icon'
 
 export type SpinUiState = 'off' | 'needs-permission' | 'calibrating' | 'armed' | 'denied' | 'unsupported'
 
@@ -68,7 +69,7 @@ export function MocapMenuItem(props: { onDone: () => void }) {
           props.onDone()
         }}
       >
-        <span class="dot mocap-dot" aria-hidden="true" />
+        <Icon name="spin" size={17}/>
         <span style={{ flex: '1' }}>Mocap (spin)</span>
         <span class="mocap-state">{statusText()}</span>
       </button>

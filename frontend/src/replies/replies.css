@@ -5,7 +5,7 @@
 .msg-assistant .msg-actions .msg-reply { gap:5px; }
 .msg-assistant .msg-actions button:active { background:var(--bg-hover); }
 .reply-draft,.reply-preview { color:var(--text); background:var(--bg-panel); border:none;
-  border-left:3px solid var(--accent); border-radius:5px 11px 11px 5px; font-size:13px;
+  border-left:3px solid var(--accent); border-radius:calc(5px * var(--sq)) calc(11px * var(--sq)) calc(11px * var(--sq)) calc(5px * var(--sq)); font-size:13px;
   min-height:44px; padding:6px 11px; line-height:1.35; min-width:0; overflow-wrap:anywhere; text-align:left; }
 .reply-draft { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:1px 3px 1px 11px; }
 .reply-draft>div { min-width:0; flex:1; }
@@ -18,12 +18,13 @@
 .chat-preference p { font-size:13px; overflow-wrap:anywhere; margin:0 0 8px; }
 .sent-likes summary { cursor:pointer; min-height:44px; list-style:none; }
 .sent-likes summary::-webkit-details-marker { display:none; }
-.sent-likes summary::after { content:'▸'; }
-.sent-likes[open] summary::after { content:'▾'; }
+/* A drawn chevron, turned when open. */
+.sent-likes summary::after { content:''; width:6px; height:6px; margin:-3px 4px 0; border:solid currentColor; border-width:0 1.7px 1.7px 0; rotate:-45deg; transition:rotate .3s var(--glide); }
+.sent-likes[open] summary::after { rotate:45deg; }
 
 .chat-helpers {
   color:var(--text); background:var(--bg-panel); border:1px solid var(--border);
-  width:min(440px,94vw); max-height:90dvh; padding:0; border-radius:18px; margin:auto;
+  width:min(440px,94vw); max-height:90dvh; padding:0; border-radius:calc(18px * var(--sq)); margin:auto;
 }
 .chat-helpers::backdrop { background:rgba(0,0,0,.54); }
 .chat-helpers section { padding:22px; display:grid; gap:14px; }
@@ -33,3 +34,5 @@
 .chat-helpers input { flex:none; width:20px; height:20px; accent-color:var(--accent); margin:0; }
 .chat-helpers strong { display:block; margin-bottom:4px; color:var(--text); }
 .chat-helpers button { min-height:44px; }
+
+.phone .msg-assistant .msg-actions { margin-block:-4px; }

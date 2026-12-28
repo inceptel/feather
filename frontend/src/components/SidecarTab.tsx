@@ -1,3 +1,6 @@
+import { Count, Icon } from './Icon'
+import { agentTitle } from '../lib/agentLabel'
+import { ChatLink } from './ChatLink'
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
 import { addSidecarPeer, createSidecar, deleteSidecar, fetchSidecar, fetchSidecars, postSidecar, removeSidecarPeer, type AgentInfo, type NestedSidecar, type SidecarGroup, type SidecarMessage } from '../api'
 import { apiUrl } from '../lib/path'
@@ -134,13 +137,13 @@ export function SidecarTab(props: {
           <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
             <input class="search-input" style={{ flex: '1', 'min-width': '120px' }} placeholder="Role (e.g. reviewer, perf)" value={role()} onInput={e => setRole(e.currentTarget.value)} />
             <select class="search-input" style={{ width: '170px' }} value={agent()} onChange={e => setAgent(e.currentTarget.value)}>
-              <For each={props.agents.filter(a => a.available)}>{(a) => <option value={a.id}>{a.label}</option>}</For>
+              <For each={props.agents.filter(a => a.available)}>{(a) => <option value={a.id}>{agentTitle(a.label)}</option>}</For>
             </select>
           </div>
           <input class="search-input" placeholder="Initial task / brief (optional)" value={task()} onInput={e => setTask(e.currentTarget.value)} />
           <div>
             <button class="btn btn-primary" onClick={spawnOrAdd}>
-              {currentGroup()?.status === 'active' ? '+ Add Peer' : '+ Spawn Sidecar'}
+              <Icon name="plus" size={16}/>{currentGroup()?.status === 'active' ? 'Add Peer' : 'Spawn Sidecar'}
             </button>
           </div>
         </div>
@@ -172,15 +175,15 @@ export function SidecarTab(props: {
             <div class="chip-row">
               <For each={g().members}>{(m) => (
                 <span class="chip">
-                  <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', padding: '0' }} onClick={() => props.onOpenChat(m.sessionId)}>
+                  <ChatLink chatId={m.sessionId} class="btn-ghost" style={{ border: 'none', cursor: 'pointer', padding: '0' }} open={() => props.onOpenChat(m.sessionId)}>
                     {m.role} <Show when={m.agent}><span class={`badge badge-${m.agent}`}>{m.agent}</span></Show>
-                  </button>
+                  </ChatLink>
                   <Show when={m.spawned}>
                     <button class="btn-ghost" style={{ border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
                       onClick={async () => {
                         if (!(await props.confirm(`Stop peer "${m.role}"?`, 'Stops its tmux pane and archives the peer session.'))) return
                         await removeSidecarPeer(g().id, m.role); await loadGroups()
-                      }}>×</button>
+                      }} aria-label={`Stop ${m.role}`}><Icon name="close" size={14}/></button>
                   </Show>
                 </span>
               )}</For>
@@ -190,7 +193,7 @@ export function SidecarTab(props: {
               <For each={thread()} fallback={<div style={{ color: 'var(--text-muted)', 'font-size': '13px' }}>No sidecar messages yet.</div>}>{(m) => (
                 <div style={{ padding: '8px 12px', 'border-radius': '8px', background: 'var(--bg-base)', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ 'font-size': '11px', color: 'var(--text-muted)', 'margin-bottom': '4px' }}>
-                    <strong>{m.from}</strong> → {m.to} · #{m.seq}
+                    <strong>{m.from}</strong><Icon name="right" size={12}/>{m.to} · #{m.seq}
                   </div>
                   <div style={{ 'white-space': 'pre-wrap', 'font-size': '13px' }}>{m.text}</div>
                 </div>
@@ -214,7 +217,7 @@ export function SidecarTab(props: {
         <Show when={ephemeralPeers().length > 0}>
           <div class="card" data-testid="ephemeral-subcalls-card">
             <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
-              <strong style={{ flex: '1' }}>Ephemeral sub-calls ({ephemeralPeers().length})</strong>
+              <strong class="with-count" style={{ flex: '1' }}>Ephemeral sub-calls <Count n={ephemeralPeers().length}/></strong>
               <Show when={ephemeralPeers().length > 5}>
                 <input
                   class="search-input"

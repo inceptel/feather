@@ -23,7 +23,7 @@ function readingPosition(scroll: HTMLElement, column: HTMLElement): ReadingPosit
   if (row?.matches('button')) row = row.nextElementSibling
   if (!row) return
   // A single reply can span several screens, with attachments above its text.
-  const block = row.matches('[data-msg-uuid], .activity-wrap') && firstVisible(row, top)
+  const block = row.matches('[data-message-id], [data-msg-uuid], .activity-wrap') && firstVisible(row, top)
   let element = block || row
   // When the top of a picture is offscreen, its height can still change
   // while the reader is looking at the paragraph immediately below it.

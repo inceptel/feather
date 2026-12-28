@@ -1,22 +1,33 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { Icon } from './Icon'
 import type { ChatMessage, ContentBlock } from '../api'
-import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
 import { isOptimisticMessage } from '../lib/delivery'
+import { chatTimeline, type TimelineItem } from '../lib/chatTimeline'
 import { createReadingPosition } from '../lib/readingPosition'
-import { linkTarget } from '../lib/linkTarget'
+import { parseReplies, questionStates, type AnswerSender } from '../lib/questionReplies'
+import { QuestionCard, QuestionJump } from './QuestionCard'
+import type { HistoryStatus } from '../lib/useChatSession'
+import { decodedFileTarget } from '../lib/linkTarget'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
-import type { InlineImageItem } from '../lib/mediaExtract'
 import { fileKind, pageUrl } from '../lib/path'
+import type { InlineImageItem } from '../lib/mediaExtract'
 import { ActivityGroup } from './ActivityGroup'
-import { Lightbox } from './Lightbox'
 import { MessageBubble, imagesForMessage, isAgentNoticeMessage, plainMessageText } from './MessageBubble'
+import { Lightbox } from './Lightbox'
+import { AttachmentPdf } from './FilePreview'
 
 export function MessageView(props: {
   sessionId: string
+  agent?: string
+  inAppFiles?: boolean
+  onAnswer?: AnswerSender
   cwd?: string
   messages: ChatMessage[]
   hasMore: boolean
-  loading?: boolean
+  embeddedError?: boolean
+  historyStatus: HistoryStatus
+  onRetry: () => void
+  olderFailed: boolean
   loadingMore: boolean
   onLoadMore: () => void
   onOpenFile: (path: string, line?: number) => void
@@ -38,16 +49,23 @@ export function MessageView(props: {
   let columnRef: HTMLDivElement | undefined
   let tableCloseBtn: HTMLButtonElement | undefined
   let lastSession = ''
+  let lastSent = ''
   let lastCount = 0
-  let lastTailUuid = ''
+  let firstId: string | undefined
   const reading = createReadingPosition(following => {
     setNearBottom(following)
     if (following) setUnseen(0)
   })
+  let paging: { id: string; top: number; height: number; scroll: number } | undefined
 
-  function openLightbox(images: InlineImageItem[], index = 0) {
-    if (!images.length) return
-    setLightbox({ images, index: Math.max(0, Math.min(index, images.length - 1)) })
+  function loadEarlier() {
+    if (!scrollRef) return
+    const el = scrollRef.querySelector<HTMLElement>('[data-message-id]')
+    paging = {
+      id: el?.dataset.messageId || '', top: el?.getBoundingClientRect().top || 0,
+      height: scrollRef.scrollHeight, scroll: scrollRef.scrollTop,
+    }
+    props.onLoadMore()
   }
 
   const resultsById = createMemo(() => {
@@ -60,45 +78,53 @@ export function MessageView(props: {
     return map
   })
 
-  let lastTimelineSession = ''
+  // Session metadata may arrive after the transcript or be refreshed independently.
+  const agent = createMemo(() => props.agent)
+  let timelineSession = ''
   const timeline = createMemo<TimelineItem[]>(previous => {
-    const reuse = props.sessionId === lastTimelineSession
-    lastTimelineSession = props.sessionId
-    return chatTimeline(props.messages, reuse ? previous : [])
+    const same = props.sessionId === timelineSession
+    timelineSession = props.sessionId
+    return chatTimeline(props.messages, agent(), resultsById(), same ? previous : [])
   }, [])
-
-  const visibleTimeline = createMemo<TimelineItem[]>(() => {
-    if (!props.promptsOnly) return timeline()
-    return timeline().filter(
-      item => item.kind === 'message' && item.msg.role === 'user' && !isAgentNoticeMessage(item.msg),
-    )
-  })
-
-  // Keep the activity group mounted as its list of steps grows.
+  const states = createMemo(() => questionStates(timeline()))
+  const visibleTimeline = createMemo(() => props.promptsOnly
+    ? timeline().filter(item => item.kind === 'message' && item.msg.role === 'user' && !isAgentNoticeMessage(item.msg))
+    : timeline())
+  // The last activity keeps growing with each tool call. Update its steps in
+  // place so a gallery or an expanded step stays open throughout the turn.
   const activityId = (key: string) => props.sessionId + ':' + key
-  const rows = createMemo(() => visibleTimeline().map(row => row.kind === 'activity' ? activityId(row.key) : row))
+  const rowsToRender = createMemo(() => visibleTimeline().map(item => item.kind === 'activity' ? activityId(item.key) : item))
+  const answering = () => !!document.activeElement?.closest('.codex-questions')
+
+  function openLightbox(images: InlineImageItem[], index = 0) {
+    if (images.length) setLightbox({ images, index: Math.max(0, Math.min(index, images.length - 1)) })
+  }
 
   function scrollToBottom(smooth = false) {
     if (scrollRef) reading.bottom(scrollRef, smooth)
   }
 
   function jumpToMessage(uuid: string) {
+    if (!props.promptsOnly && !scrollRef?.querySelector('[data-message-id="' + CSS.escape(uuid) + '"]')) return false
     reading.pause()
     props.onExitPromptsOnly?.()
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const el = scrollRef?.querySelector(`[data-msg-uuid="${CSS.escape(uuid)}"]`) as HTMLElement | null
-        if (!el) return
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        el.classList.remove('msg-jump-hl')
-        void el.offsetWidth
-        el.classList.add('msg-jump-hl')
-      })
-    })
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = scrollRef?.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(uuid) + '"]')
+      if (!el) return
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      el.classList.remove('msg-jump-hl')
+      void el.offsetWidth
+      el.classList.add('msg-jump-hl')
+    }))
+    return true
   }
 
   function handleScroll() {
-    return scrollRef && columnRef && reading.update(scrollRef, columnRef)
+    return !paging && scrollRef && columnRef && reading.update(scrollRef, columnRef)
+  }
+
+  function stillFollowing() {
+    return handleScroll() && !props.promptsOnly && !answering()
   }
 
   function closeTableModal() {
@@ -116,18 +142,15 @@ export function MessageView(props: {
     }
     window.addEventListener('keydown', onKey)
     document.addEventListener('selectionchange', handleScroll)
-    let ro: ResizeObserver | undefined
-    if (typeof ResizeObserver !== 'undefined' && columnRef) {
-      ro = new ResizeObserver(() => {
-        if (handleScroll() && !props.promptsOnly) scrollToBottom(false)
-      })
-      ro.observe(columnRef)
-      if (scrollRef) ro.observe(scrollRef)
-    }
+    const grown = new ResizeObserver(() => {
+      if (stillFollowing()) scrollToBottom(false)
+    })
+    if (columnRef) grown.observe(columnRef)
+    if (scrollRef) grown.observe(scrollRef)
     onCleanup(() => {
       window.removeEventListener('keydown', onKey)
       document.removeEventListener('selectionchange', handleScroll)
-      ro?.disconnect()
+      grown.disconnect()
     })
   })
 
@@ -136,50 +159,52 @@ export function MessageView(props: {
   })
 
   createEffect(() => {
-    const sid = props.sessionId, list = timeline(), count = list.length
+    const sid = props.sessionId
+    const count = timeline().length
     const streamLen = (props.liveStreamText || '').length
-    const cwd = props.cwd, onlyPrompts = Boolean(props.promptsOnly)
+    const rows = props.messages
+    const cwd = props.cwd
+    const earlier = firstId && rows[0]?.uuid !== firstId && rows.some(m => m.uuid === firstId)
+    firstId = rows[0]?.uuid
+    if (props.olderFailed || props.historyStatus !== 'ready') paging = undefined
     queueMicrotask(() => {
-      if (scrollRef) {
-        enhanceMarkdownDom(
-          scrollRef,
-          (html, trigger) => setExpandedTable({ html, trigger }),
-          { inlineImages: false, cwd },
-        )
-      }
+      if (scrollRef) enhanceMarkdownDom(scrollRef, (html, trigger) => setExpandedTable({ html, trigger }), { inlineImages: false, cwd })
       if (sid !== lastSession) {
         lastSession = sid
+        paging = undefined
         lastCount = count
-        lastTailUuid = count > 0 ? list[count - 1].key : ''
         openActivity.clear()
         collapsedGalleries.clear()
         scrollToBottom(false)
         return
       }
-      const prevTailUuid = lastTailUuid
-      const nextTailUuid = count > 0 ? list[count - 1].key : ''
-      let appendedCount = 0
-      if (count > 0 && nextTailUuid !== prevTailUuid) {
-        if (!prevTailUuid) {
-          appendedCount = count
-        } else {
-          const prevIdx = list.findIndex(m => m.key === prevTailUuid)
-          appendedCount = prevIdx >= 0 ? (count - 1 - prevIdx) : Math.max(0, count - lastCount)
-        }
-      }
+      const delta = count - lastCount
       lastCount = count
-      lastTailUuid = nextTailUuid
-      const newest = appendedCount > 0 ? list[count - 1] : null
-      // Only a new local send should override reading. Tool output and
-      // messages arriving from other clients may also carry the user role.
-      const userSentNew = newest?.kind === 'message' && isOptimisticMessage(newest.msg)
-      if (userSentNew || (handleScroll() && !onlyPrompts)) scrollToBottom(false)
-      else if (appendedCount > 0) setUnseen(u => u + appendedCount)
+      // Show what was just sent, even from further up. An answer to a question
+      // card stays with its card.
+      const newest = rows.at(-1)
+      if (newest && isOptimisticMessage(newest) && newest.uuid !== lastSent && !parseReplies(newest.content[0]?.text || '')) {
+        lastSent = newest.uuid
+        paging = undefined
+        scrollToBottom(false)
+        return
+      }
+      if (earlier && paging && scrollRef) {
+        const anchor = paging.id && scrollRef.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(paging.id) + '"]')
+        scrollRef.scrollTop = anchor ? scrollRef.scrollTop + anchor.getBoundingClientRect().top - paging.top
+          : paging.scroll + scrollRef.scrollHeight - paging.height
+        paging = undefined
+        reading.pause()
+        handleScroll()
+        return
+      }
+      if (stillFollowing()) scrollToBottom(false)
+      else if (!earlier && (delta > 0 || streamLen > 0)) { if (delta > 0) setUnseen(u => u + delta) }
     })
   })
 
   function openResolvedPath(rawPath: string, line?: number) {
-    if (fileKind(rawPath) === 'html') {
+    if (!props.inAppFiles && fileKind(rawPath) === 'html') {
       window.open(pageUrl(rawPath), '_blank', 'noopener')
       return
     }
@@ -200,7 +225,7 @@ export function MessageView(props: {
     }
     if (target.tagName === 'IMG' && target.closest('.markdown')) {
       const img = target as HTMLImageElement
-      openLightbox([{ src: img.src, label: img.alt || 'image' }], 0)
+      openLightbox([{ src: img.src, label: img.alt || 'image' }])
       return
     }
     const link = target.closest('a') as HTMLAnchorElement | null
@@ -216,7 +241,7 @@ export function MessageView(props: {
     if (localPath) {
       e.preventDefault()
       const isRel = link.getAttribute('data-local-relative') === '1'
-      const resolved = isRel && props.cwd ? linkTarget(localPath, props.cwd) : null
+      const resolved = isRel && props.cwd ? decodedFileTarget(localPath, props.cwd) : null
       const finalPath = resolved?.kind === 'file' ? resolved.path : localPath
       const lineNum = Number(link.getAttribute('data-local-line') || '') || undefined
       openResolvedPath(finalPath, lineNum)
@@ -242,44 +267,51 @@ export function MessageView(props: {
 
   return (
     <div class="msg-wrap">
-      <Show when={props.promptsOnly}>
-        <div class="prompts-only-bar" data-testid="prompts-only-bar">
-          <span>💬 Prompts only · {visibleTimeline().length} {visibleTimeline().length === 1 ? 'prompt' : 'prompts'}</span>
-          <button type="button" class="btn prompts-only-exit" onClick={() => props.onExitPromptsOnly?.()}>
-            Show all
-          </button>
+      <Show when={props.historyStatus === 'error' && props.embeddedError !== false}>
+        <div class="history-retry" role="status">
+          <span>Couldn’t load chat history. Retrying…</span>
+          <button type="button" class="btn" onClick={props.onRetry}>Retry now</button>
         </div>
       </Show>
+      <Show when={props.promptsOnly}>
+        <div class="prompts-only-bar" data-testid="prompts-only-bar">
+          <span><Icon name="message" size={14}/>Prompts only · {visibleTimeline().length} {visibleTimeline().length === 1 ? 'prompt' : 'prompts'}</span>
+          <button type="button" class="btn prompts-only-exit" onClick={() => props.onExitPromptsOnly?.()}>Show all</button>
+        </div>
+      </Show>
+      <QuestionJump states={states()} enabled={!!props.onAnswer}/>
       <div class="scroll-body" ref={scrollRef} onScroll={handleScroll}>
         <div class="chat-column" ref={columnRef} onClick={handleClick}>
           <Show when={props.hasMore}>
-            <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore} onClick={props.onLoadMore}>
-              {props.loadingMore ? 'Loading…' : 'Load earlier messages'}
+            <button class="btn" style={{ 'align-self': 'center' }} disabled={props.loadingMore || props.historyStatus === 'refreshing'} onClick={loadEarlier}>
+              {props.loadingMore ? 'Loading…' : props.olderFailed ? 'Retry earlier messages' : 'Load earlier messages'}
             </button>
           </Show>
 
-          <For each={rows()} fallback={<div style={{ padding: '48px 16px', 'text-align': 'center', color: 'var(--text-muted)' }}>{props.loading ? 'Loading messages…' : props.promptsOnly ? 'No prompts in this conversation yet.' : 'Send a message to start the conversation.'}</div>}>{(item, idx) => {
+          <For each={rowsToRender()} fallback={<div class="history-empty" role="status">
+            {props.historyStatus === 'error' ? '' : props.historyStatus !== 'ready' || props.loadingMore
+              ? 'Loading messages…' : props.promptsOnly ? 'No prompts on this page.' : props.hasMore ? 'Earlier messages are available.' : 'Send a message to start the conversation.'}
+          </div>}>{(item, at) => {
             if (typeof item === 'string') {
               const steps = createMemo(() => {
-                const row = visibleTimeline()[idx()]
+                const row = visibleTimeline()[at()]
                 return row?.kind === 'activity' && activityId(row.key) === item ? row.messages : []
               })
-              const nextItem = () => visibleTimeline()[idx() + 1]
-              const exclude = createMemo(() => {
-                const n = nextItem()
-                return n && n.kind === 'message' && n.msg.role === 'assistant'
-                  ? imagesForMessage(n.msg, resultsById(), props.cwd)
-                  : []
+              // The reply below may show the same picture the agent just opened.
+              const shownNext = createMemo(() => {
+                const next = visibleTimeline()[at() + 1]
+                return next?.kind === 'message' && next.msg.role === 'assistant' ? imagesForMessage(next.msg, resultsById(), props.cwd) : []
               })
               return (
                 <ActivityGroup
+                  sessionId={props.sessionId}
                   groupKey={item}
                   messages={steps()}
                   resultsById={resultsById()}
-                  cwd={props.cwd}
                   open={openActivity.get(item) || false}
                   onToggle={o => openActivity.set(item, o)}
-                  excludeImages={exclude()}
+                  cwd={props.cwd}
+                  excludeImages={shownNext()}
                   galleryCollapsed={collapsedGalleries.get(item) || false}
                   onToggleGallery={c => collapsedGalleries.set(item, c)}
                   onOpenLightbox={openLightbox}
@@ -291,8 +323,11 @@ export function MessageView(props: {
             return (
               <MessageBubble
                 sessionId={props.sessionId}
-                last={idx() === visibleTimeline().length - 1}
-                msg={msg}
+                msg={msg} note={item.note} onJump={jumpToMessage} canReply={!!props.onAnswer}
+                last={at() === visibleTimeline().length - 1}
+                hasCard={!!item.questions}
+                card={<QuestionCard sessionId={props.sessionId} callId={item.key}
+                  questions={item.questions || []} states={states().get(item.key) || []} send={props.onAnswer}/>}
                 cwd={props.cwd}
                 resultsById={resultsById()}
                 galleryCollapsed={collapsedGalleries.get(msg.uuid) || false}
@@ -303,11 +338,6 @@ export function MessageView(props: {
                 onPdf={(src, name) => setPdfModal({ src, name })}
                 onOpenFile={openResolvedPath}
                 promptsOnly={props.promptsOnly}
-                onJump={id => {
-                  if (!scrollRef?.querySelector('[data-msg-uuid="' + CSS.escape(id) + '"]')) return false
-                  jumpToMessage(id)
-                  return true
-                }}
                 onViewReply={props.promptsOnly ? () => jumpToMessage(msg.uuid) : undefined}
               />
             )
@@ -329,36 +359,32 @@ export function MessageView(props: {
       </div>
 
       <Show when={!nearBottom()}>
-        <button class={`jump-bottom-btn ${unseen() > 0 ? 'has-unseen' : ''}`} aria-label="Jump to bottom" onClick={() => scrollToBottom(true)}>
-          ↓ {unseen() > 0 ? `${unseen()} new` : 'Bottom'}
+        <button class="jump-bottom-btn" aria-label="Jump to bottom" onClick={() => scrollToBottom(true)}>
+          <Icon name="down" size={18}/><Show when={unseen() > 0}>{unseen()} new</Show>
         </button>
       </Show>
 
-      <Show when={expandedTable()} keyed>{(modal) => (
+      <Show when={expandedTable()}>{(modal) => (
         <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
           <div class="md-table-modal-bar">
             <span>Table</span>
-            <button ref={tableCloseBtn} class="btn btn-ghost" aria-label="Close expanded table" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={closeTableModal}>×</button>
+            <button
+              ref={tableCloseBtn}
+              class="btn btn-ghost"
+              aria-label="Close expanded table"
+              onClick={closeTableModal}
+            ><Icon name="close" size={19}/></button>
           </div>
-          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal.html} />
+          <div class="md-table-modal-body" onClick={handleClick} innerHTML={modal().html} />
         </div>
       )}</Show>
 
-      <Show when={pdfModal()} keyed>{(pdf) => (
-        <div class="md-table-modal" role="dialog" aria-modal="true" aria-label={pdf.name}>
-          <div class="md-table-modal-bar">
-            <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{pdf.name}</span>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <a class="btn" href={pdf.src} target="_blank" rel="noopener">Open ↗</a>
-              <button class="btn btn-ghost" aria-label="Close PDF" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setPdfModal(null)}>×</button>
-            </div>
-          </div>
-          <iframe src={pdf.src} style={{ flex: '1', border: 'none', width: '100%' }} />
-        </div>
+      <Show when={pdfModal()}>{(pdf) => (
+        <AttachmentPdf src={pdf().src} name={pdf().name} close={() => setPdfModal(null)}/>
       )}</Show>
 
-      <Show when={lightbox()} keyed>{(lb) => (
-        <Lightbox images={lb.images} initialIndex={lb.index} onClose={() => setLightbox(null)} />
+      <Show when={lightbox()} keyed>{(shown) => (
+        <Lightbox images={shown.images} initialIndex={shown.index} onClose={() => setLightbox(null)} />
       )}</Show>
     </div>
   )

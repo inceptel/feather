@@ -1,39 +1,29 @@
-import { frameCaption, readyForMessage } from '../live/frames'
+import { ReplyDraft } from '../replies/ReplyActions'
+import { useReplies } from '../replies/desk'
+import { outgoing, selectedFiles, type VoiceSelection } from '../lib/outgoing'
+import { ComposerHistory } from './ComposerHistory'
+import { readyForMessage } from '../live/frames'
+import { acceptFrames, AttachmentStrip, clearPreviews, type PendingAttachment } from './AttachmentStrip'
 import { useLiveThread } from '../live/thread'
-import { acceptFrames, AttachmentStrip, clearPreviews, warnStorage, type PendingAttachment } from './AttachmentStrip'
+import { typing, type TypingScope } from '../writing/typing'
+import { TypingToggle, TypingNotice } from '../writing/Controls'
+import { ComposeActions } from './ComposeActions'
+import { History } from 'lucide-solid'
 import { Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from 'solid-js'
-import { transcribeAudio, uploadFile, type SessionItem, type ChatMessage } from '../api'
+import { type SessionItem, transcribeAudio } from '../api'
 import { resizeImage } from '../lib/attachments'
 import {
-  deleteMediaRecord,
-  listMediaRecords,
-  patchMediaRecord,
-  putMediaRecord,
-  withMediaRecordClaim,
-  type MediaOutboxRecord,
+  deleteMediaRecord, listMediaRecords, patchMediaRecord, putMediaRecord,
+  withMediaRecordClaim, type MediaOutboxRecord,
 } from '../lib/mediaOutbox'
 import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, isRetryableVoiceMemo } from '../lib/mediaRetry'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 import { downloadBlob, extractPastedFiles, getInputHistory, isImageFile, pushInputHistory } from '../lib/composerUtils'
-import { ComposerHistory } from './ComposerHistory'
-import { useReplies } from '../replies/desk'
-import { ReplyDraft } from '../replies/ReplyActions'
-import { withNote } from '../replies/format'
-import { typing } from '../writing/typing'
-import { TypingControls } from '../writing/Controls'
-import { readDraft, writeDraft, deliveryAttempt, clearSentDraft } from '../lib/drafts'
 import { isEditableFocused } from '../lib/typeAhead'
 import { AttachButton } from './AttachButton'
+import { clearSentDraft, readDraft, warnStorage, writeDraft } from '../lib/drafts'
+import { ComposerStatus } from './ComposerStatus'
 import { VoiceMotionBar } from './VoiceMotionBar'
-
-interface Props {
-  sessionId: string
-  session: SessionItem | null
-  messages: ChatMessage[]
-  disabled?: boolean
-  onSend: (targetSessionId: string, text: string, messageId: string) => Promise<void>
-  onMountRef?: (api: ComposerApi) => void
-}
 
 export interface ComposerApi {
   focus: () => void
@@ -43,9 +33,18 @@ export interface ComposerApi {
   collapse: () => void
 }
 
+interface Props {
+  context?: TypingScope & {session?:SessionItem|null}
+  sessionId: string
+  phone?: boolean
+  visible?: boolean
+  disabled?: boolean
+  onSend: (targetSessionId: string, text: string, messageId: string) => Promise<void>
+  onMountRef?: (api: ComposerApi) => void
+}
+
 export function Composer(props: Props) {
   const live = useLiveThread()
-  let disposed = false
   const [text, setText] = createSignal('')
   const [sending, setSending] = createSignal(false)
   const [expanded, setExpanded] = createSignal(false)
@@ -56,14 +55,32 @@ export function Composer(props: Props) {
   const [histIdx, setHistIdx] = createSignal(-1)
   const [dragActive, setDragActive] = createSignal(false)
 
+  const replies = useReplies()
+  replies?.bind(() => { setHistoryOpen(false); taRef?.focus({preventScroll:true}) })
   let savedDraft = ''
   let taRef: HTMLTextAreaElement | undefined
   let pendingSend: { sessionId: string; fingerprint: string; messageId: string } | null = null
 
+  let disposed = false
+  let capture: Promise<{draft:string; selection:VoiceSelection; ready:boolean}> | undefined
   const voice = createVoiceRecorder({
+    beforeSend: () => {
+      const sid = props.sessionId, draft = text()
+      const note = replies?.snapshot(sid, props.context?.session, draft.trim() || 'Voice memo') || {}
+      const initial = files()
+      capture = readyForMessage(sid).then(ready => {
+        // Only a video frame already being captured can join this send.
+        const frames = ready && !disposed && props.sessionId===sid ? files().filter(f=>f.frame && !initial.includes(f)) : []
+        const picked = [...frames, ...initial.filter(f=>!frames.some(g=>g.frame?.path===f.frame?.path))]
+        return {draft, selection:{note, fileIds:picked.map(f=>f.id)}, ready}
+      })
+    },
     getSessionId: () => props.sessionId,
     onError: (msg) => setStatus(msg),
     onCaptured: async (blob, originId, autoSend) => {
+      const take = capture
+      capture = undefined
+      const captured = autoSend ? await take : undefined
       const ext = blob.type.includes('mp4') ? 'm4a' : 'webm'
       const rec: MediaOutboxRecord = {
         id: crypto.randomUUID(),
@@ -73,11 +90,14 @@ export function Composer(props: Props) {
         kind: 'audio',
         status: 'transcribing',
         blob,
-        draftText: autoSend ? (props.sessionId === originId ? text() : '') : '',
+        draftText: captured?.draft || '', selection: captured?.selection,
         autoSend,
       }
+      const left = autoSend ? !captured?.ready : (disposed || props.sessionId !== originId)
+      if (left) { rec.status = 'failed'; rec.error = 'Saved voice memo. Retry to transcribe.' }
       await putMediaRecord(rec).catch(warnStorage)
-      await processAudioRecord(rec)
+      if (!left) await processAudioRecord(rec).catch(warnStorage)
+      else if (!disposed && props.sessionId===originId) { setFailedAudio(rec); setStatus(rec.error!) }
     },
   })
 
@@ -87,19 +107,18 @@ export function Composer(props: Props) {
     taRef.style.height = `${Math.min(180, taRef.scrollHeight)}px`
   }
 
-  const replies = useReplies()
-  replies?.bind(() => taRef?.focus({ preventScroll: true }))
-  const edit = typing(() => props.sessionId, () => taRef, writeText,
-    () => ({ title: props.session?.title || '', messages: props.messages, reply: replies?.reply()?.text }),
-    () => sending() || !!props.disabled || voice.recording())
-
+  const edit = typing(()=>props.sessionId,()=>taRef,writeText,
+    ()=>props.context && {...props.context,reply:replies?.reply()?.text},
+    ()=>sending() || props.visible===false || !!props.disabled || voice.recording())
+  function updateText(val:string, sid=props.sessionId) {
+    if (sid===props.sessionId) edit.reset(val)
+    return writeText(val,sid)
+  }
   function writeText(val: string, sid = props.sessionId) {
     if (sid === props.sessionId) { setText(val); resizeTextarea() }
-    writeDraft(sid, val)
-  }
-  function updateText(val: string, sid = props.sessionId) {
-    if (sid === props.sessionId) edit.reset(val)
-    writeText(val, sid)
+    const saved = writeDraft(sid,val)
+    if (!saved) setStatus('Couldn’t save a draft on this device.')
+    return saved
   }
 
   async function loadOutboxForSession(sid: string) {
@@ -110,31 +129,33 @@ export function Composer(props: Props) {
       let restoredAudio: MediaOutboxRecord | null = null
       for (const r of records) {
         if (r.kind === 'audio') {
-          if (r.status === 'failed' || r.status === 'transcribing') restoredAudio = { ...r, status: 'failed' }
+          if (r.status === 'failed' || r.status === 'transcribing') restoredAudio = { ...r, status:'failed' }
         } else {
           const isImg = r.kind === 'image'
           restoredFiles.push({
-            id: r.id, name: r.name, blob: r.blob, isImage: isImg, frame: r.frame,
+            id: r.id, name: r.name, blob: r.blob, isImage: isImg,
             previewUrl: isImg ? URL.createObjectURL(r.blob) : undefined,
-            uploadedPath: r.uploadedPath, failed: r.status === 'failed', error: r.error,
+            frame:r.frame, uploadedPath: r.uploadedPath, failed: r.status === 'failed', error: r.error,
           })
         }
       }
       if (restoredFiles.length) setFiles(current => {
-        const keep = restoredFiles.filter(r => !current.some(c => c.id === r.id || (r.frame && c.frame?.path === r.frame.path)))
+        const keep = restoredFiles.filter(r => !current.some(c => c.id===r.id || (r.frame && c.frame?.path===r.frame.path)))
         clearPreviews(restoredFiles.filter(f => !keep.includes(f)))
-        return [...current, ...keep]
+        return [...keep, ...current]
       })
       if (restoredAudio) {
         setFailedAudio(restoredAudio)
         setStatus(restoredAudio.error || 'Recovered unsent voice memo — tap Retry or Download')
       }
-    } catch (err) { warnStorage(err) }
+    } catch (e) { warnStorage(e) }
   }
 
   createEffect(on(() => props.sessionId, (sid) => {
-    setText(readDraft(sid))
-    edit.reset(text())
+    voice.leave()
+    const restored=readDraft(sid)
+    setText(restored)
+    edit.reset(restored)
     setHistIdx(-1)
     setHistoryOpen(false)
     clearPreviews(untrack(files))
@@ -145,6 +166,8 @@ export function Composer(props: Props) {
     queueMicrotask(resizeTextarea)
     void loadOutboxForSession(sid)
   }))
+
+  createEffect(() => { if (props.visible === false) voice.leave() })
 
   async function addFiles(list: FileList | File[] | null) {
     if (!list || !list.length) return
@@ -184,9 +207,10 @@ export function Composer(props: Props) {
     const originId = record.sessionId
     await withMediaRecordClaim(record.id, async () => {
       if (record.blob.size < MIN_AUDIO_BYTES || record.blob.size > MAX_AUDIO_BYTES) {
+        const transcript = record.transcript
         const msg = record.blob.size < MIN_AUDIO_BYTES ? 'Recording too short (< 1 KB)' : 'Recording exceeds 25 MB transcription limit — tap Download'
-        await patchMediaRecord(record.id, { status: 'failed', error: msg }).catch(warnStorage)
-        if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', error: msg }); setStatus(msg) }
+        await patchMediaRecord(record.id, { status: 'failed', transcript, error: msg }).catch(warnStorage)
+        if (props.sessionId === originId) { setFailedAudio({ ...record, transcript, status: 'failed', error: msg }); setStatus(msg) }
         return
       }
       if (props.sessionId === originId) { setStatus('Transcribing…'); setFailedAudio(null) }
@@ -196,72 +220,53 @@ export function Composer(props: Props) {
           if (props.sessionId === originId) setStatus(a > 1 ? `Transcribing · ${a}/3…` : 'Transcribing…')
         })
         if (!transcript) throw new Error('No speech detected')
+        await patchMediaRecord(record.id, { status: 'transcribing', transcript, error: undefined }).catch(warnStorage)
         if (record.autoSend) {
-          // A transcript alone is not a delivery receipt. Retain the memo on reload.
-          await patchMediaRecord(record.id, { status: 'transcribing', transcript, error: undefined }).catch(warnStorage)
-          const original = record.draftText || ''
-          const combined = [original.trim(), transcript].filter(Boolean).join(' ')
-          if (!await readyForMessage(originId) || !await sendPayload(originId, combined, props.sessionId === originId ? [...files()] : [], original))
-            throw new Error('Voice delivery unconfirmed. Check the chat before retrying.')
+          const combined = [(record.draftText || '').trim(), transcript].filter(Boolean).join(' ')
+          const pending = selectedFiles(props.sessionId===originId ? files() : [], record.selection)
+          if (!await sendPayload(originId, combined, pending, record))
+            throw new Error('Voice message not confirmed. Check the chat before retrying.')
         } else {
-          const curDraft = props.sessionId === originId ? text() : readDraft(originId)
-          updateText(curDraft ? `${curDraft} ${transcript}` : transcript, originId)
+          const curDraft = !disposed && props.sessionId === originId ? text() : readDraft(originId)
+          if (!updateText(curDraft ? `${curDraft} ${transcript}` : transcript, originId)) throw new Error('Can’t save the transcript. Download the memo.')
           if (props.sessionId === originId) setStatus('')
         }
-        await patchMediaRecord(record.id, { status: 'delivered', transcript, error: undefined }).catch(warnStorage)
+        await patchMediaRecord(record.id, { status: 'delivered' }).catch(warnStorage)
         await deleteMediaRecord(record.id).catch(warnStorage)
       } catch (err: any) {
         const msg = err?.message || 'Transcription failed'
         await patchMediaRecord(record.id, { status: 'failed', transcript, error: msg }).catch(warnStorage)
-        if (props.sessionId === originId) { setFailedAudio({ ...record, status: 'failed', transcript, error: msg }); setStatus(msg) }
+        if (props.sessionId === originId) { setFailedAudio({ ...record, transcript, status: 'failed', error: msg }); setStatus(msg) }
       }
     })
   }
 
-  async function sendPayload(targetId: string, val: string, pending: PendingAttachment[], capturedDraft?: string) {
+  async function sendPayload(targetId: string, val: string, pending: PendingAttachment[], memo?: MediaOutboxRecord) {
     if ((!val && !pending.length) || sending()) return false
-    edit.cancel()
-    const context = replies?.prepare(targetId, props.session, val)
+    if (props.sessionId===targetId) edit.cancel()
+    const context = replies?.prepare(targetId,props.context?.session,val,memo?.selection?.note)
     const fp = JSON.stringify(context?.note) + `${val}::${pending.map(p => p.id).join(',')}`
     if (!pendingSend || pendingSend.sessionId !== targetId || pendingSend.fingerprint !== fp) {
       pendingSend = { sessionId: targetId, fingerprint: fp, messageId: crypto.randomUUID() }
     }
     const msgId = pendingSend.messageId
-    const textBeforeSend = capturedDraft ?? (props.sessionId === targetId ? text() : val)
+    const textBeforeSend = memo?.draftText ?? (props.sessionId === targetId ? text() : val)
     setSending(true)
     if (props.sessionId === targetId) setStatus('')
     try {
-      const parts: string[] = val ? [val] : []
-      for (const item of pending) {
-        let uploadedPath = item.uploadedPath
-        if (!uploadedPath) {
-          const up = await uploadFile(item.blob, item.name, item.id, a => {
-            if (props.sessionId === targetId) setStatus(a > 1 ? `Uploading ${item.name} · ${a}/3…` : `Uploading ${item.name}…`)
-          })
-          uploadedPath = up.path
-          item.uploadedPath = uploadedPath
-          void patchMediaRecord(item.id, { status: 'uploaded', uploadedPath }).catch(warnStorage)
-        }
-        if (item.frame) parts.push(frameCaption(item.frame))
-        parts.push(item.isImage ? `[Attached image: ${uploadedPath}]` : `[Attached file: ${uploadedPath}] (${item.name})`)
-      }
-      const body = withNote(parts.join('\n'), context?.note || {})
-      const attempt = await deliveryAttempt(targetId, body, msgId)
-      await props.onSend(targetId, body, attempt.messageId)
-      attempt.confirmed()
+      const attempt = await outgoing(targetId, val, pending, context?.note || memo?.selection?.note || {}, msgId,
+        msg => { if (props.sessionId === targetId) setStatus(msg) }, memo)
+      await props.onSend(targetId, attempt.payload, attempt.messageId)
+      attempt.confirmed?.()
       context?.sent()
       pendingSend = null
       if (val) pushInputHistory(val)
       for (const item of pending) void deleteMediaRecord(item.id).catch(warnStorage)
       clearPreviews(pending)
       clearSentDraft(targetId, textBeforeSend)
-      if (props.sessionId === targetId) {
-        if (text() === textBeforeSend) {
-          edit.reset('')
-          setText('')
-        }
-        setFiles(prev => prev.filter(f => !pending.includes(f)))
-        setHistIdx(-1); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
+      if (!disposed && props.sessionId === targetId) {
+        if (text() === textBeforeSend) { setText(''); edit.reset('') }
+        setHistIdx(-1); setFiles(all => all.filter(f => !pending.includes(f))); setExpanded(false); setHistoryOpen(false); setStatus(''); resizeTextarea()
         if (!text()) taRef?.blur() // keep focus when the user is already typing the next message
       }
       return true
@@ -273,17 +278,18 @@ export function Composer(props: Props) {
   }
 
   async function submit() {
+    edit.cancel()
     if (voice.recording()) { voice.stopAndSend(); return }
     const id = props.sessionId, val = text()
-    edit.cancel()
-    if (await readyForMessage(id) && !disposed && props.sessionId === id && val === text())
+    if (await readyForMessage(id) && !disposed && props.sessionId===id && val===text())
       await sendPayload(id, val.trim(), [...files()])
   }
 
   function handleKeyDown(e: KeyboardEvent) {
     if (e.key === 'Escape' && historyOpen()) { e.preventDefault(); setHistoryOpen(false); return }
     if (e.key === 'Escape' && expanded()) { e.preventDefault(); setExpanded(false); return }
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); return }
+    if (e.key === 'Escape' && replies?.reply()) { e.preventDefault(); replies.select(); return }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void submit(); return }
     const el = taRef
     if (!el) return
     if (e.key === 'ArrowUp' && el.selectionStart === 0 && el.selectionEnd === 0) {
@@ -311,7 +317,7 @@ export function Composer(props: Props) {
     })
     const onOnline = () => { const m = failedAudio(); if (m && !m.autoSend && isRetryableVoiceMemo(m)) void processAudioRecord(m) }
     const onWindowPaste = (e: ClipboardEvent) => {
-      if (e.defaultPrevented || e.target === taRef || isEditableFocused() || document.querySelector('.modal-backdrop,dialog[open]')) return
+      if (props.visible===false || props.disabled || e.defaultPrevented || e.target === taRef || isEditableFocused() || document.querySelector('.modal-backdrop,dialog[open]')) return
       const pasted = extractPastedFiles(e.clipboardData)
       if (pasted.length) { e.preventDefault(); void addFiles(pasted); return }
       const txt = e.clipboardData?.getData('text/plain')
@@ -344,27 +350,17 @@ export function Composer(props: Props) {
           onToggleCal={voice.toggleCalibration}
         />
 
-        <Show when={status() || failedAudio()}>
-          <div class="composer-status-bar">
-            <span style={{ flex: '1' }}>{status()}</span>
-            <Show when={failedAudio()}>{(memo) => (
-              <>
-                <Show when={isRetryableVoiceMemo(memo())}>
-                  <button class="btn" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => void processAudioRecord(memo())}>Retry</button>
-                </Show>
-                <button class="btn" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => downloadBlob(memo().blob, memo().name)}>Download</button>
-                <button class="btn btn-ghost" style={{ 'min-height': '32px', padding: '4px 10px', 'font-size': '12px' }} onClick={() => { void deleteMediaRecord(memo().id).catch(warnStorage); setFailedAudio(null); setStatus('') }}>Dismiss</button>
-              </>
-            )}</Show>
-          </div>
-        </Show>
+        <ComposerStatus status={status()} memo={failedAudio()}
+          retry={m => void processAudioRecord(m).catch(warnStorage)}
+          dismiss={m => { void deleteMediaRecord(m.id).catch(warnStorage); setFailedAudio(null); setStatus('') }} />
 
-        <AttachmentStrip files={files()} remove={removeFile} />
+        <AttachmentStrip files={files()} remove={removeFile}/>
+
         <Show when={historyOpen()}>
-          <ComposerHistory close={() => setHistoryOpen(false)} choose={item => { updateText(item); taRef?.focus() }} />
+          <ComposerHistory close={() => setHistoryOpen(false)} choose={item=>{updateText(item);taRef?.focus()}}/>
         </Show>
-        <ReplyDraft />
-        <TypingControls edit={edit} />
+        <ReplyDraft/>
+        <TypingNotice edit={edit}/>
 
         <div class="composer-row">
           <AttachButton
@@ -374,7 +370,7 @@ export function Composer(props: Props) {
             onText={t => { updateText(text() ? `${text()}${t}` : t); taRef?.focus() }}
             onError={msg => setStatus(msg)}
           />
-          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}>↑</button>
+          <button type="button" class="icon-btn" title="Sent message history" aria-label="Sent message history" aria-expanded={historyOpen()} onClick={() => setHistoryOpen(v => !v)}><History size={20}/></button>
           <textarea
             ref={taRef}
             class="composer-input"
@@ -383,34 +379,17 @@ export function Composer(props: Props) {
             placeholder={voice.recording() ? `Recording ${fmtTimer(voice.recSec())} — tap Send` : 'Message…'}
             value={text()}
             disabled={props.disabled}
+            autocorrect={edit.enabled()?'off':undefined} spellcheck={edit.enabled()?false:undefined}
+            onCompositionStart={edit.compose} onCompositionEnd={edit.composed}
             onInput={edit.input}
-            onCompositionStart={edit.compose}
-            onCompositionEnd={edit.composed}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
           />
-          <button type="button" class="icon-btn" title={expanded() ? 'Collapse editor (Esc)' : 'Full-screen editor'} aria-label={expanded() ? 'Collapse editor' : 'Expand editor'} onClick={() => setExpanded(v => !v)}>
-            {expanded() ? '⤡' : '⤢'}
-          </button>
-          <button
-            type="button"
-            class={`icon-btn ${voice.recording() ? 'btn-danger' : ''}`}
-            style={voice.recording() ? { background: `rgba(248, 81, 73, ${0.22 + voice.audioLevel() * 0.55})` } : undefined}
-            title={voice.recording() ? 'Stop recording' : 'Voice memo'}
-            aria-label={voice.recording() ? 'Stop recording' : 'Record voice memo'}
-            onClick={() => void voice.toggleMic()}
-          >
-            {voice.recording() ? fmtTimer(voice.recSec()) : '🎙'}
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            style={{ 'min-height': '44px' }}
-            disabled={props.disabled || sending() || (!voice.recording() && !text().trim() && !files().length)}
-            onClick={() => void submit()}
-          >
-            {sending() ? '…' : 'Send'}
-          </button>
+          <TypingToggle edit={edit}/>
+          <ComposeActions phone={props.phone} expanded={expanded()} expand={()=>setExpanded(v=>!v)}
+            recording={voice.recording()} level={voice.audioLevel()} time={fmtTimer(voice.recSec())} sending={sending()}
+            disabled={!!props.disabled || sending() || (!voice.recording() && !text().trim() && !files().length)}
+            mic={()=>void voice.toggleMic()} submit={()=>void submit()}/>
         </div>
       </div>
     </div>

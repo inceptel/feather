@@ -4,31 +4,17 @@ import { randomUUID } from 'node:crypto'
 import { httpError } from '../config.js'
 import { activeTmuxSessions, deliverToTmux, interruptTmux, killTmux, tmuxIsActive, tmuxName, waitForPaneSettled } from '../tmux.js'
 import { detectAgentForSession, getAdapter, isSupportedAgent } from '../harnesses/index.js'
-import { releaseClaimedRollout } from '../harnesses/codex.js'
+import { createTranscriptWatches } from './transcript-watches.js'
+import { allocateChatFolder } from './chat-folders.js'
+export { allocateChatFolder, chatFolderSlug } from './chat-folders.js'
 import { buildSystemPrompt } from '../prompts.js'
-import { readLatestMessages } from './stream.js'
+import { readLatestMessages } from './transcript.js'
 import { createChatDiscovery } from './chat-discovery.js'
 import { createChatPool } from './chat-pool.js'
 import { createBridgeTokenStore } from './bridge-tokens.js'
 import { createChatSender } from './chat-send.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-export function chatFolderSlug(name) {
-  return String(name || 'new-chat').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'new-chat'
-}
-
-export function allocateChatFolder(root, name) {
-  fs.mkdirSync(root, { recursive: true })
-  const slug = chatFolderSlug(name)
-  for (let n = 1; n < 10_000; n++) {
-    const cwd = path.join(root, n === 1 ? slug : `${slug}-${n}`)
-    try { fs.mkdirSync(cwd); return cwd }
-    catch (e) { if (e.code !== 'EEXIST') throw e }
-  }
-  throw httpError(500, 'could not allocate a unique chat folder')
-}
 
 export function createChatService({
   config, chatsState, receiptsState, streamHub, searchIndex, linksService,
@@ -37,13 +23,15 @@ export function createChatService({
 }) {
   const bridgeTokens = createBridgeTokenStore({ tokensDir: path.join(config.stateDir, 'tokens'), port: config.port })
   const promptsDir = path.join(config.stateDir, 'prompts')
-  const discoveryTimers = new Map()
+  const { watchWhenReady, cancelWatch, bindIfAvailable, onAdopted, closeWatches } = createTranscriptWatches({
+    chatsState, config, resolveAdapter, resolveTranscriptPath, streamHub, isActive: tmuxIsActiveImpl,
+  })
   const readyPromises = new Map()
 
   fs.mkdirSync(promptsDir, { recursive: true, mode: 0o700 })
 
-  const { sendToChat, pruneReceipts } = createChatSender({
-    config, chatsState, receiptsState, readyPromises, resolveAdapter, resumeChatProcess, watchWhenReady,
+  const { sendToChat, pruneReceipts, isSending } = createChatSender({
+    config, chatsState, receiptsState, readyPromises, trackReadiness, resolveAdapter, resumeChatProcess, watchWhenReady,
     tmuxIsActiveImpl, deliverToTmuxImpl, waitForPaneSettledImpl,
   })
 
@@ -82,43 +70,6 @@ export function createChatService({
     return { text, file }
   }
 
-  function watchWhenReady(id, { fromEnd = false, maxAttempts = 30 } = {}) {
-    const prev = discoveryTimers.get(id)
-    if (prev) { clearTimeout(prev); discoveryTimers.delete(id) }
-    const fpath = resolveTranscriptPath(id)
-    if (fpath) {
-      streamHub.watchTranscript(fpath, id, { fromEnd })
-      return true
-    }
-    let attempts = 0
-    const poll = () => {
-      discoveryTimers.delete(id)
-      attempts++
-      const found = resolveTranscriptPath(id)
-      if (found) {
-        streamHub.watchTranscript(found, id, { fromEnd: false })
-        streamHub.processFile(found, id)
-        return
-      }
-      if (attempts < maxAttempts && tmuxIsActiveImpl(id)) {
-        const t = setTimeout(poll, 2000)
-        t.unref?.()
-        discoveryTimers.set(id, t)
-      }
-    }
-    const t = setTimeout(poll, 1500)
-    t.unref?.()
-    discoveryTimers.set(id, t)
-    return false
-  }
-
-  function onAdopted(id, externalId, fpath) {
-    chatsState.update(meta => meta[id] ? ({ ...meta, [id]: { ...meta[id], externalId } }) : meta)
-    streamHub.resetOffset(id, 0)
-    streamHub.watchTranscript(fpath, id, { fromEnd: false })
-    streamHub.processFile(fpath, id)
-  }
-
   function spawnChatProcess(id, { sidecar = null } = {}) {
     const entry = chatsState.read()[id]
     if (!entry) throw httpError(404, 'chat not found')
@@ -132,13 +83,23 @@ export function createChatService({
     }
     adapter.spawn({ id, entry, cwd: entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted, shouldContinue })
     watchWhenReady(id, { fromEnd: false })
+    return trackReadiness(id, entry, adapter)
+  }
+
+  function trackReadiness(id, entry, adapter) {
     const gate = Promise.resolve(
       adapter.waitUntilReady
         ? adapter.waitUntilReady({ id, entry, config })
         : waitForPaneSettledImpl(tmuxName(id)),
-    ).then(ok => ok !== false).catch(() => false)
+    ).then(ok => ok !== false).catch(() => false).then(ok => {
+      // A replacement process must satisfy its own check before receiving input.
+      if (readyPromises.get(id) !== gate) return false
+      // Recheck a timed-out prompt on retry, even if the terminal is still alive.
+      if (!ok && adapter.waitUntilReady) readyPromises.set(id, null)
+      else readyPromises.delete(id)
+      return ok
+    })
     readyPromises.set(id, gate)
-    gate.then(() => { if (readyPromises.get(id) === gate) readyPromises.delete(id) }) // a failed start must not block every later send
     return gate
   }
 
@@ -147,17 +108,24 @@ export function createChatService({
       watchWhenReady(id, { fromEnd: true })
       return { ok: true, alreadyActive: true }
     }
+    bindIfAvailable(id)
     const meta = chatsState.read()
     const agent = detectAgentForSession(id, meta, config)
     const adapter = getAdapter(agent)
     if (!adapter) throw httpError(400, `unsupported agent: ${agent}`)
     const entry = meta[id] || { agent, cwd: cwdOverride || config.home, title: id.slice(0, 8) }
+    if (entry.deferredStart && !entry.externalId) {
+      if (entry.archived) throw httpError(409, 'Unarchive the chat before starting it')
+      spawnChatProcess(id)
+      return { ok: true, alreadyActive: false }
+    }
     const fpath = adapter.transcriptPath(id, entry, config)
     if (fpath) streamHub.watchTranscript(fpath, id, { fromEnd: true })
     const bridgeEnv = issueBridgeEnv(id)
     const { text: systemPrompt, file: promptFile } = writePromptFile(id, entry)
     adapter.resume({ id, entry, cwd: cwdOverride || entry.cwd, model: entry.model || '', promptFile, systemPrompt, bridgeEnv, config, onAdopted })
     watchWhenReady(id, { fromEnd: true })
+    if (adapter.waitUntilReady) trackReadiness(id, entry, adapter)
     return { ok: true, alreadyActive: false }
   }
 
@@ -202,18 +170,21 @@ export function createChatService({
     void standbyPool.refill()
   }
 
-  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false } = {}) {
+  async function createChat({ id: requestedId = null, agent, model = '', name = '', title: rawTitle = '', cwd = '', prompt = '', requestId = null, sidecar = null, automated = false, openingPrompt = null, deferredStart = false } = {}) {
     const chosenAgent = agent || config.defaultAgent
     if (!isSupportedAgent(chosenAgent)) throw httpError(400, `unsupported agent: ${chosenAgent}`)
     if (requestedId != null && !UUID_RE.test(String(requestedId))) throw httpError(400, 'invalid chat id (UUID required)')
 
+    if (deferredStart && (deferredStart !== true || chosenAgent !== 'codex' || prompt || openingPrompt || sidecar)) {
+      throw httpError(400, 'Only an empty Codex chat can defer its first start')
+    }
     if (requestId) {
       const existing = Object.entries(chatsState.read()).find(([, e]) => e.requestId === requestId)
       if (existing) return { id: existing[0], ...existing[1], status: 'ready' }
     }
 
     const title = String(name || rawTitle || '').trim().slice(0, 120) || 'New chat'
-    const canClaimStandby = standbyPool && !requestedId && !cwd && !model && !sidecar && !automated && chosenAgent === config.defaultAgent
+    const canClaimStandby = standbyPool && !deferredStart && !requestedId && !cwd && !model && !sidecar && !automated && chosenAgent === config.defaultAgent
     const warm = canClaimStandby ? standbyPool.acquire() : null
     if (warm) {
       const now = new Date().toISOString()
@@ -248,12 +219,13 @@ export function createChatService({
       ownedByV3: true,
       ...(sidecar ? { isSidecarPeer: true } : {}),
       ...(automated ? { automated: true } : {}),
+      ...(deferredStart ? { deferredStart: true } : {}),
       createdAt: now,
       updatedAt: now,
       ...(requestId ? { requestId } : {}),
     }
     chatsState.update(meta => ({ ...meta, [id]: entry }))
-    spawnChatProcess(id, { sidecar })
+    if (!deferredStart) spawnChatProcess(id, { sidecar })
 
     const firstPrompt = prompt
     if (firstPrompt && firstPrompt.trim()) {
@@ -277,11 +249,23 @@ export function createChatService({
     return attached
   }
 
-  function getMessages(sessionId, limit = 100, before = 0) {
+  function scheduledStatus(run) {
+    const id = run.sessionId
+    const adapter = resolveAdapter(id)
+    if (adapter?.completedJob) {
+      if (adapter.completedJob(resolveTranscriptPath(id), run.startedAt)) return 'done'
+      return tmuxIsActiveImpl(id) ? 'running' : 'failed'
+    }
+    return tmuxIsActiveImpl(id) ? 'running' : 'done'
+  }
+
+  function getMessages(sessionId, limit = 100, before = 0, options) {
     const adapter = resolveAdapter(sessionId)
-    const fpath = resolveTranscriptPath(sessionId)
-    if (!adapter || !fpath) return { messages: [], hasMore: false, cursor: 0, nextBefore: 0, working: false, activeToolIntent: null }
-    return readLatestMessages(fpath, adapter, limit, before)
+    const page = readLatestMessages(adapter && resolveTranscriptPath(sessionId), adapter, limit, before, options)
+    // A prior send receipt distinguishes missing history from a new empty chat.
+    if (options?.compact && !before && options.end === undefined && !page.messages.length &&
+        Object.keys(receiptsState.read()[sessionId] || {}).length) throw httpError(503, 'Waiting for chat history')
+    return page
   }
 
   function rename(sessionId, title) {
@@ -293,12 +277,10 @@ export function createChatService({
   }
 
   function deleteChat(sessionId) {
-    const t = discoveryTimers.get(sessionId)
-    if (t) { clearTimeout(t); discoveryTimers.delete(sessionId) }
+    cancelWatch(sessionId)
     readyPromises.delete(sessionId)
     const entry = chatsState.read()[sessionId]
     revokeBridgeToken(sessionId)
-    if (entry?.externalId) releaseClaimedRollout(entry.externalId)
     if (entry?.ownedByV3 || !config.reapOwnedOnly) killTmux(sessionId)
     chatsState.update(all => ({
       ...all,
@@ -322,10 +304,11 @@ export function createChatService({
 
   const discovery = createChatDiscovery({
     config, chatsState, searchIndex, linksService, getMessages, resolveAdapter, resolveTranscriptPath, listSidecarGroups,
+    isSending,
   })
 
   return {
-    resolveAdapter, resolveTranscriptPath, validateBridgeToken,
+    resolveAdapter, resolveTranscriptPath, validateBridgeToken, closeWatches, scheduledStatus,
     createChat, spawnChatProcess, resumeChatProcess, sendToChat,
     interruptChat: (id) => interruptTmux(id),
     getMessages, rename, deleteChat, unarchiveChat, pruneReceipts, recoverActiveWatchers,

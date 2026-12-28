@@ -1,3 +1,4 @@
+import { serveArchivedVideo, isVideo, startPlaybackCleanup } from './archive-video.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -88,6 +89,7 @@ export async function deepgramTranscribe({ key, audio, contentType, fetchImpl = 
 }
 
 export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch }) {
+  startPlaybackCleanup(config.home)
   fs.mkdirSync(config.uploadsDir, { recursive: true, mode: 0o700 })
 
   // List directory entries
@@ -123,7 +125,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     const raw = typeof req.query.path === 'string' ? expandTilde(req.query.path.replace(/:\d+(?::\d+)?$/, ''), config.home) : null
     if (!raw || !raw.startsWith('/') || raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
     const fpath = path.resolve(raw)
-    if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
+    if (!fs.existsSync(fpath)) return serveArchivedVideo(req, res, fpath, config)
     try {
       const stat = fs.statSync(fpath)
       if (stat.isDirectory()) return res.status(400).json({ error: 'path is a directory' })
@@ -160,7 +162,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     const raw = '/' + parts.join('/')
     if (raw.includes('\0')) return res.status(400).json({ error: 'invalid path' })
     let fpath = path.resolve(raw)
-    if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'not found' })
+    if (!fs.existsSync(fpath)) return serveArchivedVideo(req, res, fpath, config)
     try {
       let stat = fs.statSync(fpath)
       if (stat.isDirectory()) {
@@ -173,7 +175,7 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
         fpath = idx
         stat = fs.statSync(fpath)
       }
-      if (stat.size > 100 * 1024 * 1024) return res.status(413).send('file too large')
+      if (!isVideo(fpath) && stat.size > 100 * 1024 * 1024) return res.status(413).send('file too large')
       res.setHeader('Cache-Control', 'no-store')
       res.sendFile(fpath, { dotfiles: 'allow' })
     } catch (err) { res.status(500).json({ error: err.message }) }
@@ -208,12 +210,30 @@ export function installFileRoutes(app, { config, fetchImpl = globalThis.fetch })
     }
   })
 
-  // Deepgram voice memo transcription
+  // Voice memo transcription: Deepgram if configured, else OpenAI Whisper
   app.post('/api/transcribe', async (req, res) => {
     try {
-      if (!config.deepgramKey) throw httpError(503, 'FEATHER_DEEPGRAM_API_KEY not configured')
+      if (!config.deepgramKey && !config.openaiKey) return res.status(503).json({ error: 'No transcription key configured (FEATHER_DEEPGRAM_API_KEY or FEATHER_OPENAI_API_KEY)' })
       const audio = await readBounded(req, MAX_AUDIO_BYTES, 'audio exceeds 25 MB limit')
-      const transcript = await deepgramTranscribe({ key: config.deepgramKey, audio, contentType: req.headers['content-type'], fetchImpl })
+      if (!audio.length) return res.status(400).json({ error: 'The recording is empty.' })
+      const contentType = String(req.headers['content-type'] || 'audio/webm').split(';')[0].trim()
+      if (config.deepgramKey) {
+        const transcript = await deepgramTranscribe({ key: config.deepgramKey, audio, contentType, fetchImpl })
+        return res.json({ text: transcript, transcript })
+      }
+      const ext = ({ 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/mp4': 'mp4', 'video/mp4': 'mp4', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'video/webm': 'webm' })[contentType] || 'webm'
+      const form = new FormData()
+      form.append('file', new Blob([audio], { type: contentType }), `voice.${ext}`)
+      form.append('model', 'whisper-1')
+      const oa = await fetchImpl('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${config.openaiKey}` },
+        body: form,
+        signal: AbortSignal.timeout(120_000),
+      })
+      if (!oa.ok) return res.status(oa.status >= 400 && oa.status < 600 ? oa.status : 502).json({ error: `Whisper HTTP ${oa.status}` })
+      const data = await oa.json()
+      const transcript = String(data?.text || '').trim()
       res.json({ text: transcript, transcript })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })

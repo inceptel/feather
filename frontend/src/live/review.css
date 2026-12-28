@@ -1,6 +1,6 @@
 .frame-review {background:var(--bg-base); display:flex; flex:1; flex-direction:column; min-height:0; width:100%; align-self:stretch; container-type:inline-size}
 .frame-review video {display:block; background:black; width:100%; min-height:0; flex:auto; object-fit:contain; max-height:72dvh}
-.frame-review.in-reply video,.frame-review:fullscreen video {flex:1; max-height:none}
+.frame-review.in-reply video,.reading-area .frame-review video,.frame-review:fullscreen video {flex:1; max-height:none}
 .frame-review .frame-actions {display:flex; align-items:center; justify-content:space-between; gap:4px; background:var(--bg-panel); border-top:1px solid var(--border); min-height:44px; padding:0 6px; flex:none}
 .frame-review .frame-actions > span {display:flex; align-items:center; justify-content:center; gap:3px; font-size:12px; color:var(--text-secondary); letter-spacing:-.01em; font-variant-numeric:tabular-nums; min-width:0; line-height:1.2}
 .frame-review .frame-actions > span svg {color:var(--accent); flex:none}
@@ -16,3 +16,7 @@
   .frame-review .frame-actions button {font-size:12px; padding:0 4px; gap:4px}
   .frame-review .frame-actions > span {font-size:11.5px}
 }
+.viewer-full .frame-review {height:100%; overflow:hidden}
+.viewer-full .frame-review > video {width:100%;height:100%;max-height:none;object-fit:contain}
+.viewer-full.viewer-fill .frame-review > video {object-fit:cover}
+.viewer-full .frame-review .frame-actions {display:none}

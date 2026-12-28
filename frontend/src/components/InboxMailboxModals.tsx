@@ -1,41 +1,38 @@
-import { For, Show, createEffect, createSignal } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import {
   addAutoSwipeRule, deleteAutoSwipeRule, fetchAutoSwipeRules,
   type AutoSwipeAction, type AutoSwipeRule, type InboxCard, type InboxCounts,
 } from '../api'
 import type { InboxFilter } from '../lib/inboxTriage'
+import { createPresence } from '../lib/presence'
+import { FeatherMark } from './FeatherMark'
+import { Count, Icon } from './Icon'
+
+const EMPTY = {
+  done: { icon: 'archive', title: 'No archived threads', text: 'Swipe right on any thread to archive it here.' },
+  snoozed: { icon: 'moon', title: 'Nothing snoozed', text: '' },
+  other: { icon: 'check', title: 'You’re at Inbox Zero', text: '' },
+} as const
 
 export function InboxZeroState(props: { filter: InboxFilter }) {
-  return (
-    <div class="imsg-zero" data-testid="inbox-zero">
-      <svg class="imsg-zero-art" viewBox="0 0 200 120" aria-hidden="true">
-        <defs>
-          <linearGradient id="zeroSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#bae6fd" />
-            <stop offset="100%" stop-color="#fef3c7" />
-          </linearGradient>
-        </defs>
-        <rect width="200" height="120" rx="18" fill="url(#zeroSky)" />
-        <circle cx="148" cy="36" r="14" fill="#fbbf24" />
-        <path d="M0 96 L58 54 L106 86 L150 48 L200 90 L200 120 L0 120 Z" fill="#0f766e" opacity="0.22" />
-        <path d="M0 104 L76 68 L138 96 L200 76 L200 120 L0 120 Z" fill="#0f766e" opacity="0.38" />
-        <circle cx="100" cy="64" r="18" fill="#ffffff" />
-        <path d="M92 64 L98 70 L109 58" stroke="#16a34a" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-      <strong>{props.filter === 'done' ? 'No archived threads' : props.filter === 'snoozed' ? 'Nothing snoozed' : 'You’re at Inbox Zero'}</strong>
-      <span>{props.filter === 'done' ? 'Swipe right on any thread to archive it here.' : 'Clear skies. Tap 🎙 Talk below anytime.'}</span>
+  const view = () => props.filter === 'done' ? EMPTY.done : props.filter === 'snoozed' ? EMPTY.snoozed : EMPTY.other
+  return <div class="imsg-zero" data-testid="inbox-zero">
+    <div class={'zero-art zero-' + view().icon} aria-hidden="true">
+      <i/><i/><span><Icon name={view().icon} size={42}/></span><FeatherMark size={34}/>
     </div>
-  )
+    <strong>{view().title}</strong>
+    <span>{view().text || <>All clear. Hold <Icon name="mic" size={14}/>Talk below any time.</>}</span>
+  </div>
 }
 
 const ACTION_LABELS: Record<AutoSwipeAction, string> = {
   archive: 'Always Archive',
-  snooze_tomorrow: 'Snooze → Tomorrow',
-  snooze_weekend: 'Snooze → Weekend',
-  snooze_someday: 'Snooze → Someday',
-  list_read: 'Move → To Read',
-  list_buy: 'Move → To Buy',
-  list_watch: 'Move → To Watch',
+  snooze_tomorrow: 'Snooze until Tomorrow',
+  snooze_weekend: 'Snooze until Weekend',
+  snooze_someday: 'Snooze until Someday',
+  list_read: 'Move To Read',
+  list_buy: 'Move To Buy',
+  list_watch: 'Move To Watch',
 }
 
 export function InboxListModal(props: {
@@ -45,11 +42,15 @@ export function InboxListModal(props: {
   onClose: () => void
 }) {
   const [always, setAlways] = createSignal(false)
+  const { shown, closing } = createPresence(() => !!props.card, 180)
+  const last = createMemo<InboxCard | null>(before => props.card || before, null)
 
   return (
-    <Show when={props.card}>{(card) => (
+    <Show when={shown() && last()}>{(card) => (
       <div
         class="imsg-fs-backdrop"
+        classList={{ closing: closing() }}
+        inert={closing()}
         role="dialog"
         aria-modal="true"
         aria-label="Move to List"
@@ -61,20 +62,20 @@ export function InboxListModal(props: {
               <strong>Move to List</strong>
               <span>{card().chatTitle || card().headline}</span>
             </div>
-            <button type="button" class="imsg-fs-close" aria-label="Close lists" onClick={() => { setAlways(false); props.onClose() }}>×</button>
+            <button type="button" class="imsg-fs-close" aria-label="Close lists" onClick={() => { setAlways(false); props.onClose() }}><Icon name="close" size={18}/></button>
           </div>
           <div class="imsg-list-grid">
             <button type="button" class="imsg-list-row" onClick={() => { const a = always(); setAlways(false); props.onMoveList(card(), 'read', a) }}>
-              <span>📖</span><div><strong>To Read</strong><small>Save to Brief → Read & archive</small></div>
+              <span><Icon name="read" size={20}/></span><div><strong>To Read</strong><small>Save to Read in Brief, then archive</small></div>
             </button>
             <button type="button" class="imsg-list-row" onClick={() => { const a = always(); setAlways(false); props.onMoveList(card(), 'buy', a) }}>
-              <span>🛒</span><div><strong>To Buy</strong><small>Save to Brief → Buy & archive</small></div>
+              <span><Icon name="cart" size={20}/></span><div><strong>To Buy</strong><small>Save to Buy in Brief, then archive</small></div>
             </button>
             <button type="button" class="imsg-list-row" onClick={() => { const a = always(); setAlways(false); props.onMoveList(card(), 'watch', a) }}>
-              <span>🎬</span><div><strong>To Watch</strong><small>Save to Brief → Watch & archive</small></div>
+              <span><Icon name="watch" size={20}/></span><div><strong>To Watch</strong><small>Save to Watch in Brief, then archive</small></div>
             </button>
             <button type="button" class="imsg-list-row huh" onClick={() => { setAlways(false); props.onSendHuh(card()) }}>
-              <span>⚡</span><div><strong>Send “huh” check-in</strong><small>Clarify state & ready to act</small></div>
+              <span><Icon name="zap" size={20}/></span><div><strong>Send “huh” check-in</strong><small>Clarify state & ready to act</small></div>
             </button>
           </div>
           <label class="imsg-autoswipe-check">
@@ -100,6 +101,7 @@ export function InboxZeroHelperModal(props: {
   const [matchInput, setMatchInput] = createSignal('')
   const [actionInput, setActionInput] = createSignal<AutoSwipeAction>('archive')
   const [busy, setBusy] = createSignal(false)
+  const { shown, closing } = createPresence(() => props.open, 180)
 
   async function loadRules() {
     try {
@@ -131,9 +133,11 @@ export function InboxZeroHelperModal(props: {
   }
 
   return (
-    <Show when={props.open}>
+    <Show when={shown()}>
       <div
         class="imsg-fs-backdrop"
+        classList={{ closing: closing() }}
+        inert={closing()}
         role="dialog"
         aria-modal="true"
         aria-label="Help me get to zero"
@@ -145,31 +149,31 @@ export function InboxZeroHelperModal(props: {
               <strong>Help Me Get to Zero</strong>
               <span>Batch sweep or teach Auto-Swipe rules</span>
             </div>
-            <button type="button" class="imsg-fs-close" aria-label="Close helper" onClick={props.onClose}>×</button>
+            <button type="button" class="imsg-fs-close" aria-label="Close helper" onClick={props.onClose}><Icon name="close" size={18}/></button>
           </div>
 
           <div class="imsg-zero-tabs">
-            <button type="button" class={tab() === 'zero' ? 'on' : ''} onClick={() => setTab('zero')}>🧹 Quick Sweep</button>
-            <button type="button" class={tab() === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}>⚡ Auto-Swipe ({rules().length})</button>
+            <button type="button" class={tab() === 'zero' ? 'on' : ''} onClick={() => setTab('zero')}><Icon name="sweep" size={16}/>Quick Sweep</button>
+            <button type="button" class={tab() === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}><Icon name="repeat" size={16}/>Auto-Swipe<Count n={rules().length}/></button>
           </div>
 
           <Show when={tab() === 'zero'}>
             <div class="imsg-list-grid">
               <button type="button" class="imsg-list-row" disabled={props.counts.updates === 0} onClick={() => void props.onSweep('updates', 'Archived routine updates')}>
-                <span>✓</span>
-                <div><strong>Archive routine Updates ({props.counts.updates})</strong><small>Keeps everything marked Needs you</small></div>
+                <span><Icon name="check-all" size={20}/></span>
+                <div><strong>Archive routine updates<Count n={props.counts.updates}/></strong><small>Keeps everything marked Needs you</small></div>
               </button>
               <button type="button" class="imsg-list-row" disabled={props.staleCount === 0} onClick={() => void props.onSweep('older_than', 'Archived items >3d old')}>
-                <span>🗓️</span>
-                <div><strong>Archive older than 3 days ({props.staleCount})</strong><small>Sweep stale threads with 1-tap Undo</small></div>
+                <span><Icon name="calendar" size={20}/></span>
+                <div><strong>Archive older than 3 days<Count n={props.staleCount}/></strong><small>Sweep stale threads with 1-tap Undo</small></div>
               </button>
               <button type="button" class="imsg-list-row" disabled={props.counts.email === 0} onClick={() => void props.onSweep('source', 'Archived all emails', 'email')}>
-                <span>✉️</span>
-                <div><strong>Archive all Emails ({props.counts.email})</strong><small>Keep agent chats only</small></div>
+                <span><Icon name="mail" size={20}/></span>
+                <div><strong>Archive all emails<Count n={props.counts.email}/></strong><small>Keep agent chats only</small></div>
               </button>
               <button type="button" class="imsg-list-row danger" disabled={props.counts.action + props.counts.updates === 0} onClick={() => void props.onSweep('all_active', 'Swept to Inbox Zero')}>
-                <span>🌅</span>
-                <div><strong>Archive everything → Inbox Zero</strong><small>Instant clean slate (Undo available)</small></div>
+                <span><Icon name="sunrise" size={20}/></span>
+                <div><strong>Archive everything</strong><small>Instant clean slate (Undo available)</small></div>
               </button>
             </div>
           </Show>
@@ -196,7 +200,7 @@ export function InboxZeroHelperModal(props: {
                       <strong>{r.match}</strong>
                       <span>{ACTION_LABELS[r.action] || r.action}{r.hits ? ` · ${r.hits} hit${r.hits === 1 ? '' : 's'}` : ''}</span>
                     </div>
-                    <button type="button" class="imsg-mini-act" aria-label="Delete rule" onClick={() => void removeRule(r.id)}>×</button>
+                    <button type="button" class="imsg-mini-act" aria-label="Delete rule" onClick={() => void removeRule(r.id)}><Icon name="close" size={18}/></button>
                   </div>
                 )}</For>
               </div>

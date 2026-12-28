@@ -1,6 +1,6 @@
 # Live replies
 
-A local HTML page or video can run in an assistant reply. Select **Open here** or **Review here** beside a file link. The file link still opens the page in a new tab or the video in the regular viewer. One preview runs at a time in each conversation.
+A local HTML page or video can run in an assistant reply. Select **Open here** or **Review here** beside a file link. The file link itself still opens the usual viewer. One preview runs at a time in each conversation.
 
 **Pin** keeps the page above the messages on a phone and beside them in a wide conversation. **Expand** fills the chat area. **Shrink** or Escape returns to the previous view. Pinning, expanding and receiving a new message keep the same running page. Closing, replacing it, leaving the conversation or reloading the browser can end that session. An unsent film frame is stored with the draft.
 
@@ -16,7 +16,7 @@ With this checkout as the chat’s working directory, ask for a reply containing
 [Mooncourt](./docs/examples/mooncourt.html#live)
 ```
 
-1. Turn on **Chat effects**. Select **Serve** and leave the lower paddle still. When Orbit scores, the **Sent message history** button moves. Try it, close the history and select **Undo**.
+1. Select **Open here** to start the game. Turn on **Chat effects**. Select **Serve** and leave the lower paddle still. When Orbit scores, the **Sent message history** button moves. Try it, close the history and select **Undo**.
 2. Turn on **Share new files**. Attach a plain text file in chat. Its first line becomes the title immediately, before you send anything. The score stays the same. An image changes the court background.
 3. Edit [mooncourt.live.json](./examples/mooncourt.live.json) while the game is open. Replace `move-history` with `pulse-attach`, wait a moment and miss another serve. Now the attachment button lights up.
 
@@ -30,7 +30,7 @@ Sending the draft includes the film path, playback time in hours, minutes, secon
 
 ## Starting a page from an assistant reply
 
-Put the self-contained page in the chat project. Use a Markdown file link in a completed assistant reply. Add `#live` when you intend it to start automatically.
+Put the self-contained page in the chat project. Use a Markdown file link in a completed assistant reply. Add `#live` for companion-file watching after opening the page.
 
 ```markdown
 [Try the counter](./counter.html#live)

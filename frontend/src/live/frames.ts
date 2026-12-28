@@ -25,8 +25,8 @@ export function frameCaption(note: FrameNote) {
   return 'Frame at ' + timecode(note.seconds) + ' from ' + note.path.replace(/[\u0000-\u001f\u007f]/g, ' ')
 }
 
-// A file drawer lives outside the transcript. Only its originating composer
-// can take a frame. Never fall back to the current chat.
+// The reader and the desktop drawer are outside the transcript. Only their
+// originating composer can take a frame. Never fall back to the current chat.
 const destinations = new Map<string, FrameTarget>()
 export function registerFrames(id: string, sink: FrameTarget) {
   destinations.set(id, sink)

@@ -1,0 +1,56 @@
+.usage h2 { margin:0; flex:1; }
+.usage-title { display:flex; align-items:center; gap:8px; }
+.usage-card-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px; }
+.usage-card-head small,.usage-note { color:var(--text-muted); font-size:12px; line-height:1.45; }
+.usage-warn { color:var(--warn); }
+.usage-allowance { display:flex; flex-direction:column; gap:5px; }
+.usage-allowance + .usage-allowance { border-top:1px solid var(--border-subtle); padding-top:10px; }
+.usage-left { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; }
+.usage-left strong { font-size:22px; }
+.usage-left span { color:var(--text-secondary); text-transform:capitalize; }
+.usage-bar { display:grid; grid-template-columns:44px 1fr 44px; gap:8px; align-items:center; font-size:12.5px; }
+.usage-bar > span:first-child { color:var(--text-secondary); }
+.usage-bar > span:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+.usage-bar > div { height:8px; background:var(--bg-base); border-radius:4px; overflow:hidden; }
+.usage-bar > div > div { height:100%; }
+.usage-credits { display:flex; flex-direction:column; gap:2px; }
+.usage-credits strong { font-size:18px; }
+.usage-allowance ~ .usage-credits { border-top:1px solid var(--border-subtle); padding-top:10px; }
+
+.usage-table { display:flex; flex-direction:column; font-variant-numeric:tabular-nums; }
+.usage-row { display:grid; grid-template-columns:minmax(104px,1.5fr) repeat(4,minmax(0,1fr)); gap:6px; align-items:center;
+  min-height:44px; padding:6px 8px; border:0; border-top:1px solid var(--border-subtle); background:none; color:inherit;
+  font:inherit; font-size:13.5px; text-align:right; cursor:pointer; border-radius:0; }
+.usage-row > :first-child { text-align:left; display:flex; flex-direction:column; }
+.usage-row small { color:var(--text-muted); font-size:11px; white-space:nowrap; }
+.usage-row.active { background:var(--bg-elevated); border-radius:calc(8px * var(--sq)); }
+.usage-head { min-height:30px; border-top:0; cursor:default; color:var(--text-muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; }
+
+.usage-days { display:flex; align-items:flex-end; gap:2px; height:120px; }
+.usage-days > div { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; min-width:0; }
+.usage-days i { display:block; min-height:0; }
+.usage-days i:first-child { border-radius:2px 2px 0 0; }
+.usage-claude { background:var(--accent); }
+.usage-openai { background:var(--purple); }
+.usage-gemini { background:var(--warn); }
+.usage-axis { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--text-muted); font-size:11.5px; }
+.usage-legend { display:flex; align-items:center; gap:5px; flex-wrap:wrap; justify-content:center; }
+.usage-legend i { width:9px; height:9px; border-radius:2px; display:inline-block; margin-left:6px; }
+
+.usage-pills { display:flex; gap:6px; flex-wrap:wrap; }
+.usage-pills .pill { min-height:44px; padding-inline:14px; border:1px solid var(--border); border-radius: var(--pill); background:none; color:var(--text-secondary); font:inherit; font-size:13px; cursor:pointer; }
+.usage-pills .pill.active { background:var(--bg-elevated); color:var(--text); border-color:var(--accent); }
+.usage-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+.usage-tiles .card { gap:4px; padding:12px 14px; }
+.usage-tiles span { color:var(--text-muted); font-size:11px; }
+.usage-tiles strong { font-size:21px; }
+.usage-model { display:grid; grid-template-columns:auto 1fr auto; gap:2px 8px; align-items:center; font-size:13px;
+  border-top:1px solid var(--border-subtle); padding-top:7px; }
+.usage-model > span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.usage-model small { grid-column:1 / -1; color:var(--text-muted); font-size:11.5px; }
+
+.phone .usage .page-wrap { gap:12px; padding-bottom:16px; }
+.phone .usage-title .btn,.phone .usage-title .round { min-height:44px; }
+.phone .usage-row { grid-template-columns:106px repeat(4,minmax(0,1fr)); font-size:12px; padding-inline:4px; gap:3px; }
+.phone .usage-tiles { grid-template-columns:1fr 1fr; }
+.phone .usage-head { font-size:10px; letter-spacing:0; }

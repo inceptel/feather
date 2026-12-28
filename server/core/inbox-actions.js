@@ -3,7 +3,7 @@ import path from 'node:path'
 import { httpError } from '../config.js'
 
 const OMP_HUH_PROMPT =
-  'huh — quick low-effort check-in from Allan (distracted). Clarify the current status in 1 crisp line (<=80 chars) and get everything ready to rock and roll. If this thread is already resolved and needs no further action, reply explicitly: "Nothing to see here — okay to archive."'
+  'huh — quick low-effort check-in from the user. Clarify the current status in 1 crisp line (<=80 chars) and get everything ready to rock and roll. If this thread is already resolved and needs no further action, reply explicitly: "Nothing to see here — okay to archive."'
 
 const SIMPLE_HUH_PROMPT = 'huh'
 

@@ -14,6 +14,9 @@ for (const [engine, desktop] of [['webkit', false], ['chromium', true]]) {
     }
     a.say('[Mooncourt](./docs/examples/mooncourt.html#live)')
     await open(a.id)
+    await button('Open here · Mooncourt').waitFor()
+    assert.equal(await page.locator('.live-card iframe').count(),0)
+    await button('Open here · Mooncourt').click()
     const game = page.frameLocator('.live-card iframe')
     const title = game.locator('h1')
     const history = button('Sent message history')

@@ -2,6 +2,7 @@
 import { createBugService } from './core/bugs.js'
 import { activeTmuxSessions } from './tmux.js'
 
+import { recentCodexQuota } from './core/codex-quota.js'
 export function installWorkspaceRoutes(app, {
   wrap,
   config,
@@ -113,7 +114,9 @@ export function installWorkspaceRoutes(app, {
   app.delete('/api/scheduler/rules/:id', wrap(req => { scheduler.deleteRule(decodeURIComponent(req.params.id)); return { ok: true } }))
 
   // Costs, Quick Links, Pins
-  app.get('/api/usage', wrap(req => usage.snapshot(req.query.refresh === '1')))
+  app.get('/api/usage/codex', wrap(() => recentCodexQuota(config)))
+  app.get('/api/usage/claude', wrap(() => usage.anthropicLimits()))
+  app.get('/api/usage', wrap(req => usage.snapshot(req.query.refresh === '1', typeof req.query.tz === 'string' ? req.query.tz : null)))
   app.get('/api/quick-links', (_req, res) => res.json(quickLinksState.read()))
   app.post('/api/quick-links', wrap(req => {
     if (!Array.isArray(req.body)) throw Object.assign(new Error('expected array'), { status: 400 })

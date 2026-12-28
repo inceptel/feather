@@ -280,7 +280,7 @@ export async function runFeatherCli(argv, { env = process.env, fetchImpl = globa
             : await post('/api/sidecar', { driverSessionId, cwd, agent, task, peers: [peer] })
           if (group ? !res?.ok : !res?.group?.id) throw new Error('Worker queue unconfirmed. Check sidecar list before retrying.')
           out(`Queued peer "${role}" (${agent}${model ? ' / ' + model : ''}) in sidecar group ${group || res.group?.id}`)
-          if (sourceId) out(`Source message ${sourceId}`)
+          if (sourceId) out(`Source message ${sourceId}. Stay available. The worker will post back to this chat.`)
           return 0
         }
         if (sub === 'post') {

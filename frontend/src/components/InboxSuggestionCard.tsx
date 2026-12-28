@@ -1,4 +1,6 @@
 import { Show } from 'solid-js'
+import { plainLabel } from '../lib/plainLabel'
+import { Icon } from './Icon'
 import type { InboxCard } from '../api'
 
 export function InboxSuggestionCard(props: {
@@ -13,7 +15,7 @@ export function InboxSuggestionCard(props: {
     <Show when={!props.card.archived && props.card.suggestion ? props.card.suggestion : null} keyed>{(sug) => (
       <div class={`imsg-copilot-card act-${sug.action}`} data-testid="thread-suggestion-card">
         <div class="imsg-copilot-head">
-          <strong>✨ Suggested: {sug.label}</strong>
+          <strong><Icon name="sparkles" size={16}/>Suggested: {plainLabel(sug.label)}</strong>
           <Show when={props.onDismiss}>
             <button
               type="button"
@@ -21,7 +23,7 @@ export function InboxSuggestionCard(props: {
               title="Dismiss suggestion"
               aria-label="Dismiss suggestion"
               onClick={() => void props.onDismiss?.(props.card)}
-            >×</button>
+            ><Icon name="close" size={16}/></button>
           </Show>
         </div>
         <Show when={sug.reason}>
@@ -40,7 +42,8 @@ export function InboxSuggestionCard(props: {
                 disabled={props.busy}
                 onClick={() => void props.onApply?.(props.card)}
               >
-                {sug.action === 'archive' ? '✓ Archive' : sug.action === 'snooze' ? `⏰ Snooze (${sug.snoozePreset || 'weekend'})` : sug.action === 'list' ? `☰ Save to ${(sug.listBucket || 'read').toUpperCase()}` : '⚡ Send “huh”'}
+                <Icon name={sug.action === 'archive' ? 'check' : sug.action === 'snooze' ? 'alarm' : sug.action === 'list' ? 'list' : 'zap'} size={15}/>
+                {sug.action === 'archive' ? 'Archive' : sug.action === 'snooze' ? `Snooze (${sug.snoozePreset || 'weekend'})` : sug.action === 'list' ? `Save to ${(sug.listBucket || 'read').toUpperCase()}` : 'Send “huh”'}
               </button>
             }
           >
@@ -49,7 +52,7 @@ export function InboxSuggestionCard(props: {
               class="imsg-copilot-go"
               disabled={props.busy}
               onClick={() => void props.onSendDraft(sug.draft!)}
-            >Send draft ↑</button>
+            ><Icon name="up" size={15}/>Send draft</button>
             <button
               type="button"
               class="imsg-chip-btn"

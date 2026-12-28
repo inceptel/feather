@@ -63,7 +63,7 @@
 .img-gal-mini-thumb {
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--sq));
   object-fit: cover;
   border: 1px solid var(--border);
   flex-shrink: 0;
@@ -88,7 +88,7 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-muted);
@@ -146,7 +146,7 @@
   flex-direction: column;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--sq));
   background: var(--bg-base);
   overflow: hidden;
   cursor: zoom-in;
@@ -200,7 +200,7 @@
   transform: translateY(-50%);
   min-width: var(--touch);
   min-height: var(--touch);
-  border-radius: 999px;
+  border-radius: var(--pill);
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(11, 15, 20, 0.72);
   color: var(--text);
@@ -249,7 +249,7 @@
   width: 56px;
   height: 44px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--sq));
   border: 2px solid transparent;
   background: var(--bg-base);
   overflow: hidden;
@@ -275,7 +275,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--sq));
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--info);
@@ -340,7 +340,7 @@
   min-width: var(--touch);
   min-height: var(--touch);
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--sq));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(11, 15, 20, 0.72);
   color: var(--text);
@@ -365,7 +365,7 @@
   z-index: 20;
   min-width: 48px;
   min-height: 48px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(11, 15, 20, 0.72);
   color: var(--text);
@@ -386,7 +386,7 @@
 .lb-img {
   max-width: 94vw;
   max-height: 78vh;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--sq));
   user-select: none;
   object-fit: contain;
 }
@@ -401,7 +401,7 @@
   display: flex;
   gap: 6px;
   padding: 6px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--sq));
   background: rgba(11, 15, 20, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
   overflow-x: auto;
@@ -412,7 +412,7 @@
   width: 52px;
   height: 44px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--sq));
   border: 2px solid transparent;
   background: var(--bg-base);
   overflow: hidden;

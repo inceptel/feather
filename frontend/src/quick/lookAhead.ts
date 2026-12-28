@@ -28,9 +28,9 @@ export function lookAhead(text:Accessor<string>, rows:Accessor<SessionItem[]>) {
     const timer=setTimeout(async()=>{
       if (document.hidden || !navigator.onLine) return
       try {
-        const page=await fetchMessages(id,16,0,{signal:ac.signal})
+        const page=await fetchMessages(id,ac.signal,{limit:16})
         if (!ac.signal.aborted && id===target()) preview={id,snap:{...page,cachedAt:Date.now()}}
-      } catch (e) {
+      } catch {
         if (!ac.signal.aborted) console.warn('[ask] preview unavailable, opening normally')
       }
     },140)
@@ -65,7 +65,7 @@ export function lookAhead(text:Accessor<string>, rows:Accessor<SessionItem[]>) {
         if (!ac.signal.aborted && !found.length && term.includes(' ')) found=await lookup(term.split(' ')[0])
         if (!ac.signal.aborted && !found.length && term.includes('-')) found=await lookup(term.split('-').at(-1)!)
         if (!ac.signal.aborted) setHits(found)
-      } catch (e) {
+      } catch {
         if (!ac.signal.aborted) { console.warn('[ask] message lookup failed'); setMissed(true) }
       } finally {
         clearTimeout(limit)

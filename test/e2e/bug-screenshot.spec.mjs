@@ -95,7 +95,7 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
       page.waitForResponse(r => r.url().includes('/api/bugs') && r.request().method() === 'POST'),
       page.locator('.bug-modal button', { hasText: 'File Bug' }).click(),
     ])
-    assert.equal(bugResp.status(), 200)
+    assert.equal(bugResp.status(), 200, bugResp.ok() ? undefined : (await bugResp.json()).error)
     const filed = await bugResp.json()
     assert.equal(filed.ok, true)
     assert.ok(filed.session?.id && filed.session.id !== sid, 'must create a new separate bug chat')
@@ -145,7 +145,7 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
       })
     }, pngB64)
     await page.locator('.imsg-bar-input').fill('')
-    await page.locator('.imsg-bar button[aria-label="Attach files or paste image"]').click()
+    await page.locator('.imsg-bar button[aria-label="Attach or paste files"]').click()
     await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
     await page.waitForFunction(() => document.querySelector('.imsg-bar-input')?.value?.includes('[Attached image:'), { timeout: 5000 })
 
@@ -163,7 +163,7 @@ test('Playwright E2E: screenshot bug button works anywhere on phone viewport and
         },
       })
     }, pngB64)
-    await page.locator('.composer button[aria-label="Attach files or paste image"]').click()
+    await page.locator('.composer button[aria-label="Attach or paste files"]').click()
     await page.locator('.attach-menu button', { hasText: 'Paste from clipboard' }).click()
     await page.waitForSelector('.attach-chip', { timeout: 5000 })
 

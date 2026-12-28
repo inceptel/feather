@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { completedCodexJob } from './codex-job.js'
 import { launchInTmux, shellQuote } from '../tmux.js'
 import { isBootstrapPrompt, sanitizeModel } from './common.js'
+import { prepareCodexMessage, prepareScheduledCodex } from './codex-input.js'
 
 const CODEX_HEAD_BYTES = 256 * 1024
 const CODEX_META_PREFIXES = [
@@ -122,12 +124,6 @@ function findCodexPath(sessionId, entry, config) {
   return hit ? hit.fpath : null
 }
 
-const claimedRollouts = new Set()
-
-export function releaseClaimedRollout(uuid) {
-  if (uuid) claimedRollouts.delete(uuid)
-}
-
 export function extractCodexDeveloperIdentity(buf) {
   const str = Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || '')
   for (const line of str.split('\n')) {
@@ -154,37 +150,42 @@ function readHeadBytes(fpath) {
   }
 }
 
-export function matchCodexRolloutByIdentity(freshFiles, id, readHead = readHeadBytes) {
-  const matches = []
-  for (const f of freshFiles) {
-    try {
-      const ownerId = extractCodexDeveloperIdentity(readHead(f.fpath))
-      if (ownerId && ownerId.toLowerCase() === String(id).toLowerCase()) matches.push(f)
-    } catch {}
+// A terminal may predate the first prompt by days. Only its exact developer
+// identity can link a transcript. Never guess by folder or modification time.
+export function matchCodexRolloutByIdentity(files, id, readHead = readHeadBytes, cache = null) {
+  let hit = null
+  for (const f of files) {
+    if (f.size === 0) continue
+    let row = cache?.get(f.fpath)
+    if (!row || row.size !== f.size || row.mtimeMs !== f.mtimeMs) {
+      try {
+        row = { size: f.size, mtimeMs: f.mtimeMs, id: extractCodexDeveloperIdentity(readHead(f.fpath)) }
+        cache?.set(f.fpath, row)
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('[codex] identity read failed:', error.message)
+        return null
+      }
+    }
+    if (!row.id || row.id.toLowerCase() !== String(id).toLowerCase()) continue
+    if (hit) return null
+    hit = f
   }
-  // Strict: never fall back to cwd matching or pick arbitrarily among ambiguous matches.
-  return matches.length === 1 ? matches[0] : null
+  return hit
 }
 
-function adoptCodexRollout({ id, before, config, onAdopted, shouldContinue = () => true }) {
-  let attempts = 0
-  const tick = () => {
-    if (!shouldContinue()) return
-    attempts++
-    const fresh = listCodexFiles(config).filter(f => !before.has(f.uuid) && !claimedRollouts.has(f.uuid))
-    const chosen = matchCodexRolloutByIdentity(fresh, id)
-    if (chosen) {
-      claimedRollouts.add(chosen.uuid)
-      onAdopted?.(id, chosen.uuid, chosen.fpath)
-      return
-    }
-    if (attempts < 300 && shouldContinue()) {
-      const t = setTimeout(tick, attempts < 20 ? 500 : 2000)
-      t.unref?.()
-    }
-  }
-  const t = setTimeout(tick, 500)
-  t.unref?.()
+// Only cache identities between scans. File heads may contain private messages.
+const identities = new Map()
+function recoverTranscript(id, meta, config) {
+  const entry = meta[id]
+  if (!entry?.ownedByV3 || entry.archived || entry.externalId || entry.codexUuid) return null
+  const files = listCodexFiles(config)
+  const paths = new Set(files.map(f => f.fpath))
+  for (const key of identities.keys()) if (!paths.has(key)) identities.delete(key)
+  const hit = matchCodexRolloutByIdentity(files, id, readHeadBytes, identities)
+  if (!hit || Object.entries(meta).some(([key, other]) => key !== id && (
+    key === hit.uuid || (other.agent === 'codex' && (other.externalId || other.codexUuid) === hit.uuid)
+  ))) return null
+  return { externalId: hit.uuid, fpath: hit.fpath }
 }
 
 export default {
@@ -194,14 +195,17 @@ export default {
   color: '#c084fc',
   capabilities: { tmux: true, streaming: false, modelFlag: true },
   headBytes: CODEX_HEAD_BYTES,
+  prepareMessage: prepareCodexMessage,
+  prepareScheduled: prepareScheduledCodex,
+  completedJob: completedCodexJob,
+  recoverTranscript,
 
   transcriptPath(sessionId, entry, config) {
     return findCodexPath(sessionId, entry, config)
   },
 
-  spawn({ id, cwd, model, systemPrompt, bridgeEnv, config, onAdopted, shouldContinue }) {
+  spawn({ id, cwd, model, systemPrompt, bridgeEnv, config }) {
     ensureCodexTrust(cwd, config.home)
-    const before = new Set(listCodexFiles(config).map(f => f.uuid))
     const m = sanitizeModel(model)
     const devFlag = systemPrompt ? `-c ${shellQuote(`developer_instructions=${JSON.stringify(systemPrompt)}`)}` : ''
     const args = [
@@ -212,7 +216,6 @@ export default {
       '--dangerously-bypass-approvals-and-sandbox',
     ].filter(Boolean).join(' ')
     launchInTmux(id, `${bridgeEnv} ${args}`.trim(), cwd || config.home, { home: config.home })
-    adoptCodexRollout({ id, before, config, onAdopted, shouldContinue })
   },
 
   resume({ id, entry, cwd, model, systemPrompt, bridgeEnv, config }) {
@@ -238,12 +241,20 @@ export default {
     launchInTmux(id, `${bridgeEnv} ${args}`.trim(), sessionCwd, { home: config.home })
   },
 
+  // A context snapshot can reproduce the entire conversation, including
+  // embedded images. It is never a message. Match only a top-level record
+  // tag in a known envelope. Unknown formats still go through parseLine.
+  ignoreRecord(prefix) {
+    return /^\{(?:"timestamp":"[\d.TZ:+-]+",)?(?:"ordinal":\d+,)?"type":"compacted",/.test(prefix)
+  },
+
   parseLine(line) {
     try {
       const d = JSON.parse(line)
       const ts = d.timestamp
-      // Emit structured turnEnd on task_complete so Voice (~1s) and Autopilot don't guess!
-      if (d.type === 'event_msg' && d.payload?.type === 'task_complete') {
+      // Progress remains visible until an actual completion or interruption.
+      const aborted = ['turn_aborted','task_aborted'].includes(d.payload?.type)
+      if (d.type === 'event_msg' && (aborted || d.payload?.type === 'task_complete')) {
         const text = typeof d.payload.last_agent_message === 'string' ? d.payload.last_agent_message.trim() : ''
         return {
           uuid: d.payload.turn_id ? `${d.payload.turn_id}:done` : `${ts}:done`,
@@ -251,6 +262,8 @@ export default {
           timestamp: ts,
           content: [],
           turnEnd: true,
+          ...(aborted ? { aborted: true } : {}),
+          startedAtSeconds: d.payload.started_at,
           lastText: text,
           internal: true,
         }
@@ -265,7 +278,9 @@ export default {
         if (p.role !== 'user' && p.role !== 'assistant') return null
         const text = codexExtractText(p.content)
         if (!text || CODEX_META_PREFIXES.some(pre => text.startsWith(pre))) return null
-        return { uuid: p.id || `${ts}:msg`, role: p.role, timestamp: ts, content: [{ type: 'text', text }] }
+        const progress = p.role === 'assistant' && p.phase === 'commentary'
+        return { uuid: p.id || `${ts}:msg`, role: p.role, timestamp: ts,
+          ...(progress ? { phase: 'commentary' } : {}), content: [{ type: 'text', text }] }
       }
       if (p.type === 'reasoning') {
         const text = codexExtractText(p.summary)
@@ -292,6 +307,40 @@ export default {
       }
       return null
     } catch { return null }
+  },
+
+  // Only trust explicit lifecycle events, never strings embedded in a tool result.
+  // Read once, capped. A large record with an invisible start is inconclusive.
+  turnState(fpath, size, cutoff) {
+    const bytes = Math.min(size, 512 * 1024)
+    const fd = fs.openSync(fpath, 'r')
+    try {
+      const buf = Buffer.allocUnsafe(bytes)
+      if (fs.readSync(fd, buf, 0, bytes, size - bytes) !== bytes) return 'unknown'
+      if (buf[bytes - 1] !== 10) return 'unknown'
+      const rows = buf.toString('utf8').split('\n')
+      for (let i = rows.length - 1; i >= (bytes < size ? 1 : 0); i--) {
+        if (!rows[i].trim()) continue
+        let record
+        try { record = JSON.parse(rows[i]) } catch { return 'unknown' }
+        const time = Date.parse(record?.timestamp)
+        if (!Number.isFinite(time)) return 'unknown'
+        if (time >= cutoff) return 'recent'
+        // Look past only known bookkeeping. A new input or tool call after
+        // an old completion is never evidence that this turn also finished.
+        if (record.type === 'token_usage_record') continue
+        if (record.type === 'response_item') return 'working'
+        if (record.type !== 'event_msg') return 'unknown'
+        switch (record.payload?.type) {
+          case 'task_started': case 'turn_started': return 'working'
+          case 'task_complete': case 'turn_complete': case 'turn_aborted':
+          case 'turn_completed': case 'task_aborted': return 'ended'
+          case 'token_count': case 'thread_settings_applied': continue
+          default: return 'unknown'
+        }
+      }
+      return 'unknown'
+    } finally { fs.closeSync(fd) }
   },
 
   // Text that was typed into this chat, for delivery receipts.
@@ -344,7 +393,8 @@ export default {
   parseUsage(text, featherId) {
     const events = []
     let cwd = null, model = null, prev = null, rateLimits = null
-    for (const line of text.split('\n')) {
+    const credits = new Map() // last account credit balance seen in each hour
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line) continue
       let d
       try { d = JSON.parse(line) } catch { continue }
@@ -369,7 +419,9 @@ export default {
         } else u = last || total
         prev = total
       } else if (last) u = last
-      if (p.rate_limits && typeof p.rate_limits === 'object') rateLimits = { at, ...p.rate_limits }
+      if (p.rate_limits && (!p.rate_limits.limit_id || p.rate_limits.limit_id === 'codex') && typeof p.rate_limits === 'object' && (!rateLimits || at >= rateLimits.at)) rateLimits = { at, ...p.rate_limits }
+      const balance = p.rate_limits?.credits?.unlimited ? NaN : Number.parseFloat(p.rate_limits?.credits?.balance)
+      if (Number.isFinite(balance)) credits.set(Math.floor(at / 3_600_000), [at, balance])
       if (!u) continue
       const input = Math.max(0, Number(u.input_tokens) || 0)
       const cacheRead = Math.max(0, Number(u.cached_input_tokens) || 0)
@@ -382,7 +434,7 @@ export default {
         cacheWrite: Math.max(0, Number(u.cache_write_input_tokens) || 0), cost: null,
       })
     }
-    return { events, rateLimits }
+    return { events, rateLimits, credits: [...credits.values()] }
   },
 
   cleanup(sessionId, entry, config) {

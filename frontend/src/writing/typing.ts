@@ -2,21 +2,35 @@ import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } fro
 import type { ChatMessage } from '../api'
 import { apiUrl } from '../lib/path'
 import { helperPreference } from '../replies/liaison'
+import { hasToday } from '../lib/navigation'
 import { checkedEdits, type Change } from './edits'
 import { completed, sample, validSample } from './window'
 
 export type TypingScope = { title:string; messages:ChatMessage[]; reply?:string }
 type Span = { start:number; end:number }
 type Record = { before:string; after:string; label:string; changes:Change[] }
+const preference='feather.typing.enabled.1'
+const root='/feather-typing/'
+const headers={'X-Feather-Typing':'1'}
+// A mounted composer that has verified the personal service owns the
+// autocorrect switch. The chat helper panel must not offer a second switch.
+const [personalComposers,setPersonalComposers]=createSignal(0)
+export const personalTypingActive=()=>personalComposers()>0
+function enabledHere() {
+  try {return localStorage.getItem(preference)!=='off'} catch {return false}
+}
+
 export function typing(
   sid:Accessor<string>, el:()=>HTMLTextAreaElement|undefined, update:(s:string)=>unknown,
   scope:Accessor<TypingScope|undefined>, blocked:Accessor<boolean>,
 ) {
-  const pref=helperPreference('typing',sid)
-  const enabled=pref.enabled
+  const [available,setAvailable]=createSignal(false)
+  const [opted,setOpted]=createSignal(enabledHere())
   const [working,setWorking]=createSignal(false)
   const [paused,setPaused]=createSignal(false)
   const [history,setHistory]=createSignal<Record[]>([])
+  const chat=helperPreference('typing',sid)
+  const enabled=()=>available() ? opted() : chat.enabled()
   const last=()=>history().at(-1)
   let timer:ReturnType<typeof setTimeout>|undefined
   let request:AbortController|undefined
@@ -41,6 +55,11 @@ export function typing(
     protectedSpans=[]
     setHistory([])
   }
+  createEffect(()=>{
+    if (!available()) return
+    setPersonalComposers(n=>n+1)
+    onCleanup(()=>setPersonalComposers(n=>n-1))
+  })
   function usable(){
     const field=el()
     return !disposed && enabled() && !blocked() && !composing && !document.hidden &&
@@ -94,7 +113,7 @@ export function typing(
     after=Date.now()+1400
     setWorking(true)
     try{
-      const res=await fetch(apiUrl('/api/typing/check'),{method:'POST',headers:{'X-Feather-Typing':'1','Content-Type':'application/json'},
+      const res=await fetch(available() ? root+'check' : apiUrl('/api/typing/check'),{method:'POST',headers:{...headers,'Content-Type':'application/json'},
         body:JSON.stringify(part),signal:ac.signal,cache:'no-store',redirect:'error'})
       if(version!==revision || ac.signal.aborted) return
       if(!res.ok) {
@@ -106,7 +125,7 @@ export function typing(
       if (version!==revision || ac.signal.aborted || session!==sid() || !usable() || el()!==field ||
           !field.value.startsWith(prefix) || scope()?.reply!==context.reply) return
       setPaused(false)
-      const changes=checkedEdits(part,result.edits).map(c=>({...c,start:start+c.start})).filter(c=>
+      const changes=checkedEdits(part,result.edits,available()).map(c=>({...c,start:start+c.start})).filter(c=>
         c.start>=floor && !protectedSpans.some(r=>r.start<c.start+c.from.length && c.start<r.end))
       if(!changes.length) return
       // An accepted edit protects only the words it touched. More context
@@ -116,7 +135,7 @@ export function typing(
         value=value.slice(0,c.start)+c.to+value.slice(c.start+c.from.length)
         protect(c.start,c.from,c.to)
       }
-      const label=changes.length===1 ? changes[0].from+' → '+changes[0].to :
+      const label=changes.length===1 ? changes[0].from+' to '+changes[0].to :
         changes.length+' fixes · '+changes.map(c=>c.to).join(' · ')
       replace(field,value,0,prefix.length)
       setHistory(h=>[...h.slice(-7),{before:prefix,after:value,label,changes}])
@@ -163,20 +182,42 @@ export function typing(
     previous=value
     if(!paste && !composing && !e.isComposing) schedule()
   }
-  function disable() { pref.change(false) }
-  createEffect(on(() => [sid(), enabled()], () => {
+  function toggle() {
+    if (!available()) { chat.change(!chat.enabled()); return }
+    const next=!opted()
+    setOpted(next)
+    try {localStorage.setItem(preference,next?'on':'off')}
+    catch {console.warn('[typing] preference available in this tab only')}
+  }
+  createEffect(on(()=>[sid(),enabled(),available()],()=>{
     reset()
     after=retryAt=0
     setPaused(false)
   }))
-  createEffect(()=>{ if(blocked()) cancel() })
+  createEffect(()=>{
+    if(!enabled() || blocked()) cancel()
+  })
   onMount(()=>{
     const hide=()=>{if(document.hidden)cancel()}
     document.addEventListener('visibilitychange',hide)
     onCleanup(()=>document.removeEventListener('visibilitychange',hide))
+    if(!hasToday()) return
+    const ac=new AbortController()
+    const timeout=setTimeout(()=>ac.abort(),4000)
+    void fetch(root+'available',{headers,cache:'no-store',signal:ac.signal,redirect:'error'})
+      .then(async r=>r.ok && r.headers.get('content-type')?.includes('application/json') && (await r.json()).enabled===true)
+      .then(yes=>{if(!disposed && yes) setAvailable(true)})
+      .catch(()=>{/* Optional personal feature. Text remains fully editable. */})
+      .finally(()=>clearTimeout(timeout))
+    const storage=(e:StorageEvent)=>{if(e.key===preference)setOpted(enabledHere())}
+    window.addEventListener('storage',storage)
+    onCleanup(()=>{
+      ac.abort()
+      window.removeEventListener('storage',storage)
+    })
   })
   onCleanup(()=>{disposed=true;cancel()})
-  return {enabled,working,paused,input,undo,last,disable,cancel,reset,
+  return {available,enabled,working,paused,input,undo,last,toggle,cancel,reset,
     compose(){composing=true;cancel()},
     composed(){composing=false; previous=el()?.value||''},
   }

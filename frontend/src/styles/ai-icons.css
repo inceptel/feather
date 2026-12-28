@@ -1,0 +1,35 @@
+/* Put class "ai-row" on each menu row and "ai-icon" on the span that holds the inline SVG. */
+.ai-icon{display:inline-block;flex-shrink:0;width:18px;height:18px;line-height:0;overflow:visible}
+.ai-icon svg{display:block;width:18px;height:18px}
+.ai-icon svg{overflow:visible}
+.ai-icon svg *{transform-box:view-box;transform-origin:50% 50%}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-cloud{transform-origin:12px 21px;animation:ai-puff .5s ease-out}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-blink{animation:ai-blink .7s .3s steps(1) infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-pi{transform-origin:32px 56px;animation:ai-sway .6s ease-in-out infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-leg1{transform-origin:23px 20px;animation:ai-kick1 .6s ease-in-out infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-leg2{transform-origin:41px 20px;animation:ai-kick2 .6s ease-in-out infinite}
+@keyframes ai-puff{0%{transform:none}25%{transform:scale(1.12,.84)}55%{transform:translateY(-1.5px) scale(.94,1.09)}80%{transform:scale(1.04,.96)}100%{transform:none}}
+@keyframes ai-blink{0%{opacity:1}50%,100%{opacity:0}}
+@keyframes ai-sway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+@keyframes ai-kick1{0%,100%{transform:rotate(16deg)}50%{transform:rotate(-6deg)}}
+@keyframes ai-kick2{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-16deg)}}
+.ai-icon .ai-critter{transform-origin:12px 20px}
+.ai-icon .ai-lids,.ai-icon .ai-streak,.ai-icon .ai-glint{opacity:0}
+.ai-icon .ai-glint{transform-origin:0 0}
+.ai-icon .ai-blink{opacity:0}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-critter{animation:ai-hop .6s ease-out infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-armL{animation:ai-wave .3s ease-in-out infinite alternate}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-armR{animation:ai-wave .3s ease-in-out infinite alternate-reverse}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-lids{animation:ai-lids 1.2s steps(1) infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-star{animation:ai-shine 1.8s ease-in-out infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-streak{animation:ai-streak 1.8s ease-in-out infinite}
+.ai-row:is(:hover, :focus-visible) .ai-icon .ai-glint{animation:ai-glint 1.8s ease-out infinite}
+@keyframes ai-hop{0%,100%{transform:scale(1.12,.8)}22%{transform:translateY(-3px) scale(.94,1.1)}45%{transform:translateY(-6px)}75%{transform:translateY(-1px) scale(.97,1.05)}}
+@keyframes ai-wave{from{transform:translateY(-4.5px)}to{transform:translateY(3px)}}
+@keyframes ai-lids{0%{opacity:0}55%{opacity:1}68%,100%{opacity:0}}
+@keyframes ai-streak{0%{opacity:1;transform:translateX(-17px)}38%{opacity:1;transform:translateX(17px)}39%,100%{opacity:0;transform:translateX(17px)}}
+@keyframes ai-glint{0%,24%{opacity:0;transform:scale(0) rotate(-30deg)}36%{opacity:1;transform:scale(1.15) rotate(0deg)}62%,100%{opacity:0;transform:scale(0) rotate(45deg)}}
+@keyframes ai-shine{0%,100%{transform:none}7%{transform:translateY(1.5px) scale(1.14,.84)}20%{transform:translateY(-6px) rotate(-16deg) scale(.96,1.06)}32%{transform:translateY(-3px) rotate(14deg)}41%{transform:translateY(1.5px) scale(1.14,.86)}51%{transform:translateY(-1px) scale(.97,1.05)}60%{transform:none}72%{transform:translateY(-2px) rotate(-9deg)}86%{transform:translateY(-1px) rotate(9deg)}}
+@media (prefers-reduced-motion: reduce) {
+  .ai-row .ai-icon * { animation: none !important; }
+}

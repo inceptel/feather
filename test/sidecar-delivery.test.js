@@ -220,4 +220,3 @@ test('retries are idempotent, stop when the text shows up, and fail once with on
   await r.deliveries.tick()
   assert.deepEqual(statusOf(r, gid, 1), [{ to: 'p1', status: 'failed' }])
 })
-

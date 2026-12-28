@@ -294,20 +294,21 @@ export default {
 
   parseUsage(text, sessionId) {
     const events = []
-    for (const line of text.split('\n')) {
+    for (const line of typeof text === 'string' ? text.split('\n') : text) {
       if (!line || !line.includes('PLANNER_RESPONSE')) continue
       let d
       try { d = JSON.parse(line) } catch { continue }
       if (d.type !== 'PLANNER_RESPONSE') continue
       const at = Date.parse(d.created_at)
       if (!Number.isFinite(at)) continue
-      const u = d.usage || d.token_usage || {}
+      // Antigravity writes the counts on the record itself; older builds nested them.
+      const u = d.usage || d.token_usage || d
       events.push({
         at, harness: 'agy', provider: 'google', model: d.model || 'antigravity',
         sessionId, cwd: null,
         input: Number(u.input_tokens || u.prompt_tokens) || 0,
         output: Number(u.output_tokens || u.completion_tokens) || 0,
-        cacheRead: Number(u.cached_tokens) || 0,
+        cacheRead: Number(u.cache_read_tokens || u.cached_tokens) || 0,
         cacheWrite: 0, cost: null,
       })
     }

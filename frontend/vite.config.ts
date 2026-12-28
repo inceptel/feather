@@ -12,7 +12,18 @@ const buildTime = new Date().toISOString().slice(5, 16).replace('T', ' ')
 
 export default defineConfig({
   base: './',
-  plugins: [solidPlugin()],
+  plugins: [solidPlugin(), {
+    name: 'font-notices',
+    generateBundle() {
+      const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'))
+      const names = Object.keys(pkg.dependencies).filter(name => name.startsWith('@fontsource-variable/')).sort()
+      const notices = names.map(name => {
+        const license = fs.readFileSync(path.resolve(__dirname, 'node_modules', name, 'LICENSE'), 'utf8')
+        return name + ' ' + pkg.dependencies[name] + '\n\n' + license.trim()
+      })
+      this.emitFile({ type:'asset', fileName:'font-licenses.txt', source:notices.join('\n\n') + '\n' })
+    },
+  }],
   define: {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
     __BUILD_TIME__: JSON.stringify(buildTime),

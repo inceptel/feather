@@ -1,0 +1,58 @@
+/* Pressing gives, letting go springs back. The scale property leaves each control's own transform alone. */
+button, a.btn, a.nav-btn, a.overflow-item, .pill, .phone a.menu-line, .imsg-row, .msg-act-btn {
+  transition: scale .5s var(--spring), background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .25s ease, opacity .2s ease, filter .2s ease;
+}
+.imsg-row { transition: scale .5s var(--spring), transform .34s var(--glide), background-color .2s ease; }
+.imsg-row.swiping { transition: none; }
+:is(button, a.btn, a.nav-btn):active:not(:disabled) { scale: .93; transition-duration: .09s, .1s, .1s, .1s, .1s, .1s, .1s; }
+:is(.ai-row, .overflow-item, .font-row, .history-item, .menu-line, .section-toggle, .usage-row, .subcall-row, .imsg-list-row, .chat-info, .code-expand-btn, .imsg-row, .load-more, .phone .folder-line):active:not(:disabled) { scale: .985; }
+.imsg-hotmic-btn.walkie:active { scale: 1.03; }
+.term-key { transition: scale .3s var(--spring); }
+
+.spin { animation: spin .9s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pop-in { from { opacity: 0; scale: .86; translate: 0 -6px; } }
+  @keyframes pop-out { to { opacity: 0; scale: .94; translate: 0 -4px; } }
+  @keyframes rise-in { from { opacity: 0; translate: 0 10px; } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes fade-out { to { opacity: 0; } }
+  @keyframes box-in { from { opacity: 0; scale: .92; translate: 0 14px; } }
+  @keyframes box-out { to { opacity: 0; scale: .96; translate: 0 6px; } }
+  @keyframes pulse { 50% { opacity: .4; scale: .85; } }
+  @keyframes float { 50% { translate: 0 -5px; } }
+
+  .pulse { animation: pulse 1.2s ease-in-out infinite; }
+  .new-menu, .overflow-menu, .attach-menu { animation: pop-in .38s var(--spring); }
+  :is(.new-menu, .overflow-menu).closing { animation: pop-out .15s ease-in forwards; }
+  .attach-menu { transform-origin: 0 100%; }
+  .new-menu .ai-row { animation: rise-in .36s var(--glide) backwards; }
+  .new-menu .ai-row:nth-child(2) { animation-delay: .03s; }
+  .new-menu .ai-row:nth-child(3) { animation-delay: .06s; }
+  .new-menu .ai-row:nth-child(4) { animation-delay: .09s; }
+  .new-menu .ai-row:nth-child(n+5) { animation-delay: .12s; }
+
+  .modal-backdrop, .imsg-fs-backdrop { animation: fade-in .22s ease; }
+  .modal-backdrop > *, .imsg-fs-backdrop > * { animation: box-in .42s var(--spring); }
+  :is(.modal-backdrop, .imsg-fs-backdrop).closing { animation: fade-out .18s ease forwards; }
+  :is(.modal-backdrop, .imsg-fs-backdrop).closing > * { animation: box-out .18s ease-in forwards; }
+  .inbox-toast, .phone-toast, .history-popover, .imsg-hotmic-receipt, .imsg-walkie-hud, .imsg-router-drawer, .imsg-copilot-card, .imsg-copilot-banner, .imsg-tab-sweep, .imsg-custom-date { animation: rise-in .4s var(--glide); }
+  .jump-bottom-btn { animation: box-in .4s var(--spring); }
+
+  /* Screens arrive. Chats and terminals only fade, because they measure their own position while loading. */
+  .main-pane > .scroll-body, .main-pane > .usage, .sidebar-links { animation: rise-in .38s var(--glide); }
+  .main-pane > :is(.msg-wrap, .terminal-wrap, .inbox-imsg), .imsg-main > .imsg-chat { animation: fade-in .3s ease; }
+  .main-pane > .pill-tabs { animation: fade-in .3s ease; }
+  .topbar-title > * { animation: fade-in .3s ease; }
+  details[open] > :is(.activity-body, .tool-body, .agent-notice-body) { animation: rise-in .32s var(--glide); }
+
+  .zero-art > span { animation: float 5s ease-in-out infinite; }
+  .zero-art > i { animation: float 5s ease-in-out -1.2s infinite; }
+  .zero-art > i + i { animation-delay: -2.4s; }
+  .imsg-mb-seg.on svg, .nav-btn[aria-current] .nav-icon svg { animation: settle .5s var(--spring); }
+  @keyframes settle { from { scale: .7; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold, .turn, .glide, .sidebar, .feather-mark, button, a.btn { transition-duration: .01ms !important; }
+}

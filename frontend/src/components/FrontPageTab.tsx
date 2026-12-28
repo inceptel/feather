@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
+import { Count, Icon } from './Icon'
 import { addChatLink, fetchChatLinks, removeChatLink, reorderChatLinks, type ChatLink } from '../api'
 import { fileKind, fileUrl, pageUrl } from '../lib/path'
 import { enhanceMarkdownDom, renderMarkdown } from '../lib/markdown'
@@ -113,7 +114,7 @@ export function FrontPageTab(props: {
                 </strong>
                 <Show when={kind() === 'html'}>
                   <button class="btn" onClick={() => setStrictHtml(!strictHtml())}>{strictHtml() ? 'Strict' : 'Live HTML'}</button>
-                  <a class="btn" href={pageUrl(f().target, f().mtimeMs)} target="_blank" rel="noopener">Full tab ↗</a>
+                  <a class="btn" href={pageUrl(f().target, f().mtimeMs)} target="_blank" rel="noopener">Full tab<Icon name="open" size={15}/></a>
                 </Show>
                 <button class="btn" onClick={() => props.onOpenFile(f().target)}>Open file</button>
               </div>
@@ -140,8 +141,8 @@ export function FrontPageTab(props: {
 
         <div class="card">
           <div style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'space-between' }}>
-            <strong>Links ({links().length})</strong>
-            <button class="btn" onClick={() => setAdding(!adding())}>{adding() ? 'Cancel' : '+ Add link'}</button>
+            <strong class="with-count">Links <Count n={links().length}/></strong>
+            <button class="btn" onClick={() => setAdding(!adding())}>{adding() ? 'Cancel' : <><Icon name="plus" size={16}/>Add link</>}</button>
           </div>
           <Show when={adding()}>
             <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
@@ -162,9 +163,9 @@ export function FrontPageTab(props: {
                   {link.label} <Show when={link.front}><span class="badge badge-claude">front</span></Show>
                 </span>
               </button>
-              <button class="btn btn-icon" disabled={i() === 0} onClick={() => move(i(), -1)}>↑</button>
-              <button class="btn btn-icon" disabled={i() === links().length - 1} onClick={() => move(i(), 1)}>↓</button>
-              <button class="btn btn-danger btn-icon" onClick={() => remove(link)}>×</button>
+              <button class="btn btn-icon" disabled={i() === 0} onClick={() => move(i(), -1)} aria-label={`Move ${link.label} up`}><Icon name="up"/></button>
+              <button class="btn btn-icon" disabled={i() === links().length - 1} onClick={() => move(i(), 1)} aria-label={`Move ${link.label} down`}><Icon name="down"/></button>
+              <button class="btn btn-danger btn-icon" aria-label={`Remove ${link.label}`} onClick={() => remove(link)}><Icon name="close"/></button>
             </div>
           )}</For>
         </div>
@@ -173,7 +174,7 @@ export function FrontPageTab(props: {
         <div class="md-table-modal" role="dialog" aria-modal="true" aria-label="Expanded table">
           <div class="md-table-modal-bar">
             <span>Table</span>
-            <button class="btn btn-ghost" aria-label="Close expanded table" style={{ 'font-size': '20px', padding: '2px 10px' }} onClick={() => setExpandedTable(null)}>×</button>
+            <button class="btn btn-ghost" aria-label="Close expanded table" onClick={() => setExpandedTable(null)}><Icon name="close" size={19}/></button>
           </div>
           <div class="md-table-modal-body" innerHTML={html()} />
         </div>

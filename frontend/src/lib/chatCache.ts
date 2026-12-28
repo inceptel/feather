@@ -33,7 +33,6 @@ function trimForStorage(snap: CachedChatSnapshot): CachedChatSnapshot {
 
 export function createChatSnapshotCache(storage?: StorageLike | null) {
   const mem = new Map<string, CachedChatSnapshot>()
-
   let preview: { id:string; snap:CachedChatSnapshot } | undefined
 
   function hydrate() {
@@ -80,7 +79,8 @@ export function createChatSnapshotCache(storage?: StorageLike | null) {
   hydrate()
 
   return {
-    // Use once on navigation, without persisting an unchosen chat.
+    // One opening can show a prefetched page while the regular history
+    // and stream connect. A speculative page never writes browser storage.
     prime(id:string, snap:CachedChatSnapshot) {
       const offer=preview={id,snap}
       queueMicrotask(()=>{ if (preview===offer) preview=undefined })

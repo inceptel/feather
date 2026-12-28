@@ -3,6 +3,7 @@ import {
   rerouteInboxTurn, routeInboxMessage, transcribeAudio,
   type InboxRouteResult,
 } from '../api'
+import { Icon } from './Icon'
 import { createVoiceRecorder } from '../lib/useVoiceRecorder'
 
 export function InboxRouterDrawer(props: {
@@ -104,7 +105,7 @@ export function InboxRouterDrawer(props: {
       <div class="imsg-router-drawer">
         <div class="imsg-router-top">
           <strong>New Message · Instant Router</strong>
-          <button type="button" class="imsg-icon-sm" aria-label="Close router" onClick={props.onClose}>×</button>
+          <button type="button" class="imsg-icon-sm" aria-label="Close router" onClick={props.onClose}><Icon name="close" size={16}/></button>
         </div>
 
         <form class="imsg-router-form" onSubmit={handleSubmit}>
@@ -115,7 +116,7 @@ export function InboxRouterDrawer(props: {
             aria-label={voice.recording() ? 'Stop recording' : 'Voice dictate'}
             onClick={() => void voice.toggleMic()}
           >
-            {voice.recording() ? `${voice.recSec()}s` : '🎙'}
+            {voice.recording() ? `${voice.recSec()}s` : <Icon name="mic" size={19}/>}
           </button>
           <input
             ref={inputRef}
@@ -125,7 +126,7 @@ export function InboxRouterDrawer(props: {
             onInput={e => setText(e.currentTarget.value)}
           />
           <button type="submit" class="imsg-btn pri" disabled={busy() || transcribing()}>
-            {voice.recording() ? 'Send ↑' : busy() ? 'Routing…' : 'Route ↑'}
+            <Icon name="up" size={15}/>{voice.recording() ? 'Send' : busy() ? 'Routing…' : 'Route'}
           </button>
         </form>
 
@@ -150,10 +151,10 @@ export function InboxRouterDrawer(props: {
                 type="button"
                 class="imsg-chip-btn"
                 onClick={() => props.onOpenChat(res().targetSessionId)}
-              >Open ↗</button>
+              >Open<Icon name="open" size={14}/></button>
             </div>
             <Show when={rerouteMsg()}>
-              <div class="imsg-router-ok">✓ {rerouteMsg()}</div>
+              <div class="imsg-router-ok"><Icon name="check" size={14}/>{rerouteMsg()}</div>
             </Show>
             <Show when={res().rerouteSupported} fallback={
               <div class="imsg-router-note">
@@ -169,7 +170,7 @@ export function InboxRouterDrawer(props: {
                     disabled={busy()}
                     onClick={() => void handleReroute(cand.sessionId, false)}
                   >
-                    ⇄ {cand.title.slice(0, 24)}
+                    <Icon name="swap" size={14}/>{cand.title.slice(0, 24)}
                   </button>
                 )}</For>
                 <Show when={res().mode === 'existing'}>
@@ -178,7 +179,7 @@ export function InboxRouterDrawer(props: {
                     class="imsg-chip-btn"
                     disabled={busy()}
                     onClick={() => void handleReroute(null, true)}
-                  >＋ New OMP chat</button>
+                  ><Icon name="plus" size={14}/>New OMP chat</button>
                 </Show>
               </div>
             </Show>
