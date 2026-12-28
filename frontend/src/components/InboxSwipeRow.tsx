@@ -1,5 +1,5 @@
 import { Show, createSignal, type JSX } from 'solid-js'
-import { Archive, ArchiveRestore, Clock, Paperclip } from 'lucide-solid'
+import { Icon } from './Icon'
 import type { InboxCard } from '../api'
 import { resolveSwipeAction } from '../lib/inboxTriage'
 import { InboxRichCard } from './InboxRichCard'
@@ -46,6 +46,7 @@ export function InboxSwipeRow(props: {
     <div class="inbox-swipe">
       <Show when={dx()}>
         <span class="swipe-hint" aria-hidden="true" classList={{ left: dx() < 0, ready: action() !== 'none' }}>
+          <Icon name={dx() < 0 ? 'alarm' : props.card.archived ? 'undo' : 'check'} size={18}/>
           {dx() > 0 ? archiveLabel() : 'Snooze'}
         </span>
       </Show>
@@ -57,15 +58,15 @@ export function InboxSwipeRow(props: {
         {props.children}
         <Show when={props.card.sessionId && props.card.attachments?.length}>
           <button aria-label="View attachments" title="View attachments" aria-expanded={props.expanded} onClick={props.expand}>
-            <Paperclip size={18}/>
+            <Icon name="attach" size={18}/>
           </button>
         </Show>
         <div class="inbox-actions">
           <Show when={!props.card.archived}>
-            <button aria-label="Snooze" title="Snooze" onClick={props.snooze}><Clock size={18}/></button>
+            <button aria-label="Snooze" title="Snooze (s)" onClick={props.snooze}><Icon name="alarm"/></button>
           </Show>
-          <button aria-label={archiveLabel()} title={archiveLabel()} onClick={props.archive}>
-            <Show when={props.card.archived} fallback={<Archive size={18}/>}><ArchiveRestore size={18}/></Show>
+          <button aria-label={archiveLabel()} title={archiveLabel() + ' (e)'} onClick={props.archive}>
+            <Icon name={props.card.archived ? 'undo' : 'check'}/>
           </button>
         </div>
       </div>

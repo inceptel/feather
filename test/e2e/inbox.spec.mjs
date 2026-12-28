@@ -127,7 +127,7 @@ for (const engine of ['chromium', 'webkit']) {
     await swipe('first', 104, true)
     assert.equal(await button('Undo').count(), 0)
     await swipe('first', -90)
-    await page.getByRole('dialog',{ name: 'Snooze until' }).getByText('In four hours').tap()
+    await page.getByRole('dialog',{ name: 'Snooze until' }).getByText('Later Today').tap()
     await hit('first').waitFor({state:'detached'})
     await badge.waitFor({state:'detached'})
     await tab('Snoozed').tap()

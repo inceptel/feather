@@ -29,11 +29,14 @@
 .phone .folder-line { display:flex; align-items:center; gap:10px; padding:10px 12px; margin-top:13px; width:100%;
   min-height:51px; color:var(--accent); background:var(--accent-dim); border-radius:calc(13px * var(--sq)); font-size:14px; text-align:left; }
 .phone .folder-line span { flex:1; overflow-wrap:anywhere; }
-.phone .install-card { margin-top:16px; padding:16px; border:1px solid var(--border); border-radius:calc(20px * var(--sq)); background:linear-gradient(145deg,#1d3530 0%,var(--bg-panel) 85%); }
-.phone .install-card p { margin:0; font-size:14px; line-height:1.6; color:var(--text-secondary); }
+.phone .install-card { margin-top:16px; padding:18px; border:1px solid var(--border); border-radius:calc(20px * var(--sq)); background:linear-gradient(145deg,#1d3530 0%,var(--bg-panel) 85%); }
+.phone .install-card header { display:flex; align-items:center; gap:12px; }
+.phone .install-card strong { display:block; font-size:18px; }
+.phone .install-card small { display:flex; align-items:center; gap:6px; color:var(--text-muted); }
+.phone .install-card p { margin:16px 0 0; font-size:14px; line-height:1.6; color:var(--text-secondary); }
 .phone .install-card p svg { vertical-align:middle; }
 .phone .install-card p b { color:var(--text); }
-.phone .install-card .primary { width:100%; }
+.phone .install-card .primary { margin-top:18px; width:100%; }
 @media (max-width:350px) {
   .phone .hit-row { gap:9px; }
   .phone .hit-body strong { font-size:14px; }

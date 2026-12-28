@@ -1,17 +1,17 @@
 import { createEffect, on, type Component } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
 import {
-  Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bot, Brain, CalendarClock, CalendarDays, CalendarRange, Camera,
+  AlarmClock, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Bot, Brain, CalendarClock, CalendarDays, CalendarRange, Camera,
   ChartNoAxesColumn, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleDot, CircleStop, CircleX, Clock, Cloud,
   CodeXml, Coffee, CornerDownLeft, Download, Ellipsis, FileDiff, FileText, Files, FoldVertical, Folder, GalleryHorizontal, Globe, Image, Inbox,
   Keyboard, LayoutGrid, LibraryBig, ListChecks, LoaderCircle, Maximize2, MessageSquareText, Minus, Moon, PanelTop, Paperclip, PencilLine, Pin,
-  PinOff, Plus, RefreshCw, Repeat, Satellite, Search, Settings, Smartphone, SquareTerminal, Sun, TextSearch, Trash2, TreePalm, Type, Wrench, X,
+  PinOff, Plus, RefreshCw, Repeat, Satellite, Search, Settings, Smartphone, SquareTerminal, Sun, TextSearch, Trash2, TreePalm, Type, Undo2, Wrench, X,
   type LucideProps,
 } from 'lucide-solid'
 
 // One line-drawn set for the whole interface. Named, so plain modules can refer to an icon.
 const icons = {
-  'archive': Archive, 'down': ArrowDown, 'left': ArrowLeft, 'right': ArrowRight, 'up': ArrowUp, 'open': ArrowUpRight, 'agent': Bot, 'brain': Brain,
+  'alarm': AlarmClock, 'archive': Archive, 'down': ArrowDown, 'left': ArrowLeft, 'right': ArrowRight, 'up': ArrowUp, 'open': ArrowUpRight, 'agent': Bot, 'brain': Brain,
   'jobs': CalendarClock, 'calendar': CalendarDays, 'month': CalendarRange, 'camera': Camera, 'usage': ChartNoAxesColumn, 'check': Check,
   'check-all': CheckCheck, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight, 'circle': Circle,
   'done': CircleCheck, 'progress': CircleDot, 'failed': CircleX, 'clock': Clock, 'cloud': Cloud, 'code': CodeXml, 'coffee': Coffee,
@@ -20,7 +20,7 @@ const icons = {
   'steps': ListChecks, 'loading': LoaderCircle, 'expand': Maximize2, 'message': MessageSquareText, 'minus': Minus, 'moon': Moon,
   'attach': Paperclip, 'page': PanelTop, 'pencil': PencilLine, 'pin': Pin, 'unpin': PinOff, 'plus': Plus, 'refresh': RefreshCw, 'repeat': Repeat,
   'search': Search, 'settings': Settings, 'phone': Smartphone, 'stop': CircleStop, 'terminal': SquareTerminal, 'sun': Sun, 'grep': TextSearch,
-  'trash': Trash2, 'beach': TreePalm, 'font': Type, 'tool': Wrench, 'close': X, 'sidecar': Satellite, 'keyboard': Keyboard,
+  'trash': Trash2, 'beach': TreePalm, 'font': Type, 'tool': Wrench, 'undo': Undo2, 'close': X, 'sidecar': Satellite, 'keyboard': Keyboard,
 } satisfies Record<string, Component<LucideProps>>
 
 export type IconName = keyof typeof icons

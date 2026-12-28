@@ -9,7 +9,7 @@
 }
 /* Safari and Firefox: cut the same curve out of solid shapes until they support corner-shape. Anything with a border keeps plain corners. */
 @supports not (corner-shape: squircle) { @supports (clip-path: shape(from 0% 0%, line to 0% 0%)) {
-  .new-btn, .nav-icon::before, .font-sample, .phone .round.fill, .phone .composer-row .btn-primary, :is(.phone,.settings-dialog) .menu-line > svg:first-child {
+  .new-btn, .nav-icon::before, .font-sample, .snooze-icon, .zero-art > span, .phone .round.fill, .phone .composer-row .btn-primary, :is(.phone,.settings-dialog) .menu-line > svg:first-child {
     clip-path: shape(from 0% 50%, curve to 50% 0% with 0% 4.5% / 4.5% 0%, curve to 100% 50% with 95.5% 0% / 100% 4.5%, curve to 50% 100% with 100% 95.5% / 95.5% 100%, curve to 0% 50% with 4.5% 100% / 0% 95.5%, close);
   }
   .btn-primary, .phone-dock > .glide, .count {
@@ -40,6 +40,15 @@
 /* Centered layout. Conversations share one middle column; titles and tabs sit over it. */
 .empty-line { padding: 14px; text-align: center; font-size: 13.5px; }
 .pill-tabs { justify-content: safe center; }
+.mailbox-tabs > .glide { border-radius: calc(9px * var(--sq)); box-shadow: 0 0 0 1px var(--border); }
+@media (min-width: 1000px) {
+  .topbar:not(:has(.pill-tabs)) { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
+  .topbar .menu-btn { justify-self: start; }
+  .topbar:not(:has(.pill-tabs)) .topbar-title { grid-column: 2; align-items: center; text-align: center; }
+  .topbar-title > * { max-width: 100%; }
+  .topbar-actions { justify-self: end; }
+}
+
 /* A tall activity can push its own collapse control out of the chat.
    Keep the heading at the viewport edge, accounting for the 16px scroll padding. */
 .main-pane .activity-group[open] > .activity-summary { position: sticky; top: -16px; z-index: 1; background: var(--bg-base); }

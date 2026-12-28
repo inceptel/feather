@@ -58,7 +58,9 @@ export function ChatActions(props: Actions & { phone?: Phone; desktop?: Desktop 
       {props.phone?.glyph || <Icon name="pencil"/>}{props.phone ? 'Name and icon' : 'Rename chat'}
     </button>
     <button class={line} data-testid="toggle-prompts-only" aria-pressed={!!props.promptsOnly} onClick={run(props.onTogglePromptsOnly)}>
-      <Icon name="message"/>{props.promptsOnly ? 'Show all messages' : 'Prompts only'}
+      <Icon name="message"/>
+      <span class="overflow-label">{props.phone && props.promptsOnly ? 'Show all messages' : 'Prompts only'}</span>
+      <Show when={props.desktop}><span class="overflow-state">{props.promptsOnly ? 'On' : 'Off'}</span></Show>
     </button>
     <Show when={props.phone}>{phone =>
       <button class={line} onClick={phone().onCopy}><Copy/>Copy chat link</button>

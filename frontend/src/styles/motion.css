@@ -18,6 +18,7 @@ button, a.btn, a.nav-btn, a.overflow-item, .pill, .phone a.menu-line, .hit-row, 
   @keyframes box-in { from { opacity: 0; scale: .92; translate: 0 14px; } }
   @keyframes box-out { to { opacity: 0; scale: .96; translate: 0 6px; } }
 
+  @keyframes float { 50% { translate: 0 -5px; } }
   .new-menu, .overflow-menu { animation: pop-in .38s var(--spring); }
   :is(.new-menu, .overflow-menu).closing { animation: pop-out .15s ease-in forwards; }
   .new-menu .ai-row { animation: rise-in .36s var(--glide) backwards; }
@@ -26,22 +27,25 @@ button, a.btn, a.nav-btn, a.overflow-item, .pill, .phone a.menu-line, .hit-row, 
   .new-menu .ai-row:nth-child(4) { animation-delay: .09s; }
   .new-menu .ai-row:nth-child(n+5) { animation-delay: .12s; }
 
-  .modal-backdrop { animation: fade-in .22s ease; }
-  .modal-backdrop > * { animation: box-in .42s var(--spring); }
-  .modal-backdrop.closing { animation: fade-out .18s ease forwards; }
-  .modal-backdrop.closing > * { animation: box-out .18s ease-in forwards; }
-  .inbox-toast, .phone-toast, .history-popover { animation: rise-in .4s var(--glide); }
+  .modal-backdrop, .settings-dialog[open]::backdrop { animation: fade-in .22s ease; }
+  .modal-backdrop > *, .settings-dialog[open] { animation: box-in .42s var(--spring); }
+  .modal-backdrop.closing, .settings-dialog.closing::backdrop { animation: fade-out .18s ease forwards; }
+  .modal-backdrop.closing > *, .settings-dialog.closing { animation: box-out .18s ease-in forwards; }
+  .inbox-toast, .phone-toast, .history-popover, .snooze-custom { animation: rise-in .4s var(--glide); }
   .jump-bottom-btn { animation: box-in .4s var(--spring); }
 
   /* Screens arrive. Chats and terminals only fade, because they measure their own position while loading. */
   .main-pane > .scroll-body, .main-pane > .usage, .sidebar-links { animation: rise-in .38s var(--glide); }
   .main-pane > :is(.msg-wrap, .terminal-wrap, .mailbox) { animation: fade-in .3s ease; }
-  .topbar-title > * { animation: fade-in .3s ease; }
+  .topbar > .pill-tabs, .topbar-title > * { animation: fade-in .3s ease; }
   details[open] > :is(.activity-body, .tool-body, .agent-notice-body) { animation: rise-in .32s var(--glide); }
 
-  .nav-btn[aria-current] .nav-icon svg { animation: settle .5s var(--spring); }
+  .zero-art > span { animation: float 5s ease-in-out infinite; }
+  .zero-art > i { animation: float 5s ease-in-out -1.2s infinite; }
+  .zero-art > i + i { animation-delay: -2.4s; }
+  .mailbox-tabs [aria-selected=true] svg, .nav-btn[aria-current] .nav-icon svg { animation: settle .5s var(--spring); }
   @keyframes settle { from { scale: .7; } }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fold, .turn, .glide, .sidebar, .feather-mark, button, a.btn { transition-duration: .01ms !important; }
+  .fold, .turn, .glide, .sidebar, .feather-mark, .inbox-line, .hit-row, button, a.btn { transition-duration: .01ms !important; }
 }

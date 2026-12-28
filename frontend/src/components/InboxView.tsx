@@ -1,5 +1,8 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
-import { Search, Undo2, X } from 'lucide-solid'
+import { Search, X } from 'lucide-solid'
+import { Count, Icon } from './Icon'
+import { FeatherMark } from './FeatherMark'
+import { createPresence } from '../lib/presence'
 import { bulkMarkInbox, markInbox, type InboxCard, type InboxPatch, type SessionItem } from '../api'
 import { glide } from '../lib/glide'
 import { createInboxClock } from '../lib/inboxClock'
@@ -14,7 +17,12 @@ import { InboxSnoozeModal } from './InboxSnoozeModal'
 import { InboxSwipeRow } from './InboxSwipeRow'
 
 const folders = { inbox: 'Inbox', snoozed: 'Snoozed', archive: 'Archive' }
-const empty = { inbox: 'You’re all caught up.', snoozed: 'Nothing snoozed.', archive: 'Nothing archived.' }
+const symbols = { inbox: 'inbox', snoozed: 'alarm', archive: 'archive' } as const
+const empty = {
+  inbox: { icon: 'check', title: 'You’re at Inbox Zero' },
+  snoozed: { icon: 'moon', title: 'Nothing snoozed' },
+  archive: { icon: 'archive', title: 'No archived items' },
+} as const
 
 export function InboxView(props: {
   model: Mailbox
@@ -26,6 +34,8 @@ export function InboxView(props: {
   const box = props.model
   const [expanded, setExpanded] = createSignal('')
   const [snooze, setSnooze] = createSignal<InboxCard>()
+  const sheet = createPresence(() => !!snooze())
+  const last = createMemo<InboxCard | undefined>(previous => snooze() || previous)
   const [notice, setNotice] = createSignal<{ text: string; undo?: () => Promise<unknown> }>()
   const sessions = createMemo(() => new Map(props.sessions.map(s => [s.id, s])))
   const session = (card: InboxCard) => card.sessionId ? sessions().get(card.sessionId) : undefined
@@ -36,6 +46,7 @@ export function InboxView(props: {
     return query ? list.filter(c => [title(c), c.headline, c.summary, c.question, c.rawText]
       .some(text => text?.toLowerCase().includes(query))) : list
   })
+  const snoozed = createMemo(() => filterInboxCards(box.cards, 'snoozed').length)
   const active = () => box.filter() === 'inbox'
   const questions = createMemo(() => active() ? visible().filter(c => c.kind === 'needs_you') : [])
   const updates = createMemo(() => active() ? visible().filter(c => c.kind !== 'needs_you') : visible())
@@ -162,8 +173,9 @@ export function InboxView(props: {
       </label>
       <div class="mailbox-tabs" role="tablist" aria-label="Mailboxes" ref={tabs}>
         <For each={Object.keys(folders) as InboxFilter[]}>{key =>
-          <button role="tab" aria-selected={box.filter() === key} onClick={() => { box.select(key); reset() }}>
-            {folders[key]}
+          <button role="tab" aria-label={folders[key]} aria-selected={box.filter() === key} onClick={() => { box.select(key); reset() }}>
+            <Icon name={symbols[key]}/>{folders[key]}
+            <Show when={key === 'inbox' ? box.count() : key === 'snoozed' ? snoozed() : 0}>{n => <Count n={n()}/>}</Show>
           </button>
         }</For>
       </div>
@@ -183,19 +195,26 @@ export function InboxView(props: {
         </Show>
         <For each={updates()}>{row}</For>
         <Show when={!visible().length && !box.error()}>
-          <p class="empty-line">{box.query() ? 'No matching items.' : empty[box.filter()]}</p>
+          <Show when={!box.query()} fallback={<p class="empty-line">No matching items.</p>}>
+            <div class="mailbox-empty">
+              <div class={'zero-art zero-' + empty[box.filter()].icon} aria-hidden="true">
+                <i/><i/><span><Icon name={empty[box.filter()].icon} size={42}/></span><FeatherMark size={34}/>
+              </div>
+              <strong>{empty[box.filter()].title}</strong>
+            </div>
+          </Show>
         </Show>
       </Show>
     </div>
-    <Show when={snooze()} keyed>{card =>
-      <InboxSnoozeModal title={title(card)} onClose={() => setSnooze()} onPick={until => {
+    <Show when={sheet.shown() && last()} keyed>{card =>
+      <InboxSnoozeModal closing={sheet.closing()} title={title(card)} onClose={() => setSnooze()} onPick={until => {
         setSnooze()
         update(card, { snoozedUntil: until }, 'Snoozed')
       }}/>
     }</Show>
     <Show when={notice()}>{message =>
       <div class="inbox-toast" role="status">{message().text}
-        <Show when={message().undo}><button onClick={undo}><Undo2 size={16}/> Undo</button></Show>
+        <Show when={message().undo}><button onClick={undo}><Icon name="undo"/> Undo</button></Show>
       </div>
     }</Show>
   </section>

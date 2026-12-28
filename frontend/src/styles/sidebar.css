@@ -126,6 +126,9 @@ a.overflow-item { text-decoration: none; }
 .overflow-item:hover > svg { color: inherit; }
 .overflow-item.danger, .overflow-item.danger > svg { color: var(--danger); }
 .overflow-item > .dot { margin: 0 4px; }
+.overflow-label { flex: 1; }
+.overflow-state { color: var(--text-muted); font-size: 12px; }
+[aria-pressed=true] .overflow-state { color: var(--accent); }
 .overflow-sep { height: 1px; margin: 5px 9px; background: var(--border); }
 .kb-bump-state { display: inline-flex; align-items: center; gap: 4px; }
 

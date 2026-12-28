@@ -1,9 +1,10 @@
 import { createSignal, Show, onCleanup, onMount } from 'solid-js'
-import { Archive, ArrowUpRight, Bug, CalendarClock, ChartNoAxesColumn, ChevronRight, Download, FolderOpen,
+import { Archive, ArrowUpRight, Bug, CalendarClock, ChartNoAxesColumn, ChevronRight, CircleCheck, Download, FolderOpen,
   LibraryBig, Monitor, Share } from 'lucide-solid'
 import { desktopUrl, installedApp } from '../lib/navigation'
 import { SettingsRows } from '../components/SettingsDialog'
 import { PhoneAlerts } from '../components/PhoneAlerts'
+import { FeatherMark } from '../components/FeatherMark'
 import { FontPicker } from '../components/FontPicker'
 import { Sheet } from './controls'
 
@@ -50,16 +51,20 @@ export function More(props: {
     <a class="menu-line" href={desktopUrl('files')}><FolderOpen/><span>Files</span><ArrowUpRight size={16}/></a>
     <button class="menu-line" onClick={props.capture}><Bug/><span>Report a bug</span></button>
     <a class="menu-line" href={desktopUrl()}><Monitor/><span>Full layout</span><ArrowUpRight size={16}/></a>
-    <Show when={!i.installed()}>
-      <article class="install-card">
+    <article class="install-card">
+      <header><FeatherMark size={46}/><div>
+        <strong>Feather</strong>
+        <small>{i.installed() ? <><CircleCheck size={15}/> On your Home Screen</> : 'One place for your chats and files'}</small>
+      </div></header>
+      <Show when={!i.installed()}>
         <Show when={i.event()} fallback={apple ?
           <p>In Safari, tap <Share size={16}/> <b>Share</b>, then <b>Add to Home Screen</b>. Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</p> :
           <p>Choose <b>Install app</b> or <b>Add to Home screen</b> in your browser’s menu.</p>}>
           <button class="primary" onClick={() => void i.install()}><Download size={18}/>Install Feather</button>
         </Show>
         <Show when={i.err()}><p>{i.err()}</p></Show>
-      </article>
-    </Show>
+      </Show>
+    </article>
     <Show when={alerts()}><Sheet title="Phone alerts" dismiss={() => setAlerts(false)}><PhoneAlerts/></Sheet></Show>
     <Show when={fonts()}><Sheet title="Font" class="font-sheet" dismiss={() => setFonts(false)}><FontPicker/></Sheet></Show>
   </section>

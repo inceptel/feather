@@ -15,13 +15,13 @@ export function SettingsRows(props: { alerts: () => void; fonts: () => void; chi
   </>
 }
 
-export function SettingsDialog(props: { title: string; closeLabel?: string; dismiss: () => void; children: JSX.Element }) {
+export function SettingsDialog(props: { title: string; closeLabel?: string; closing?: boolean; dismiss: () => void; children: JSX.Element }) {
   let dialog!: HTMLDialogElement
   onMount(() => {
     dialog.showModal()
     onCleanup(() => dialog.close())
   })
-  return <dialog ref={dialog} class="settings-dialog modal-box" aria-label={props.title}
+  return <dialog ref={dialog} class="settings-dialog modal-box" classList={{ closing: props.closing }} inert={props.closing} aria-label={props.title}
     onClick={e => { if (e.target === dialog) props.dismiss() }}
     onCancel={e => { e.preventDefault(); props.dismiss() }}>
     <div>

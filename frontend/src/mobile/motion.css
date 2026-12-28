@@ -1,11 +1,10 @@
 /* Phone layout: movement, colored icon tiles, and floating sheets on bigger screens. */
 .phone-dock > .glide { background:var(--accent-dim); border-radius:var(--tile); }
 
-.phone .sheet .menu-line { min-height:58px; }
+.phone :is(.more,.sheet) .menu-line { min-height:58px; }
 .phone .menu-line.rose { --ink:#f1aba9; --tint:#3d292d; }
 .phone .sheet .overflow-item { min-height:58px; padding:0; gap:14px; border-radius:0; font:inherit; color:inherit; }
 .phone .sheet .overflow-item > svg { box-sizing:border-box; flex:none; width:38px; height:38px; margin:0 2px; padding:9px; border-radius:var(--tile); background:var(--bg-hover); color:var(--text-secondary); }
-.phone :is(.more,.chat-menu) .menu-line { min-height:50px; padding-block:5px; }
 .phone .chat-helpers .menu-line { padding-block:8px; }
 .phone .chat-helpers .menu-line small { font-size:13px; }
 .phone .menu-line.ai-row { padding:8px 4px; background:none; border-radius:0; gap:16px; }
@@ -41,7 +40,9 @@
 
   .phone[data-arrive=right] > :is(.conversation-head,.conversation-stack) { animation:from-right .4s var(--glide); }
   .phone[data-arrive=left] > .home-page { animation:from-left .4s var(--glide); }
-  .phone[data-arrive=rise] > .more { animation:rise-in .38s var(--glide); }
+  .phone[data-arrive=rise] > .more,
+  .phone[data-arrive=rise] > .home-page > :is(.library-rows,.scroll,.mailbox,.scroll-body) { animation:rise-in .38s var(--glide); }
+  .phone[data-arrive=rise] > .home-page > .library-head { animation:fade-in .3s ease; }
   .phone .conversation-stack > :not(.thread) { animation:rise-in .34s var(--glide); }
   .phone .conversation-stack > .thread:not(.under) { animation:fade-in .28s ease; }
   .phone-dock button[aria-current] svg { animation:settle .55s var(--spring); }

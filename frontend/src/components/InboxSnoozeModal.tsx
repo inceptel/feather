@@ -4,33 +4,36 @@ import { SettingsDialog } from './SettingsDialog'
 import { Icon, type IconName } from './Icon'
 
 const options: Array<[SnoozePreset, IconName, string, string]> = [
-  ['4h', 'coffee', 'In four hours', ''],
-  ['evening', 'moon', 'This evening', '6 pm'],
-  ['tomorrow', 'sun', 'Tomorrow', '8 am'],
-  ['weekend', 'beach', 'This weekend', 'Sat 9 am'],
-  ['week', 'calendar', 'Next week', 'Mon 8 am'],
-  ['month', 'month', 'In a month', '30 days'],
-  ['someday', 'cloud', 'Someday', ''],
+  ['4h', 'coffee', 'Later Today', '+4 hours'],
+  ['evening', 'moon', 'This Evening', '6:00 PM'],
+  ['tomorrow', 'sun', 'Tomorrow', '8:00 AM'],
+  ['weekend', 'beach', 'This Weekend', 'Sat 9:00 AM'],
+  ['week', 'calendar', 'Next Week', 'Mon 8:00 AM'],
+  ['month', 'month', 'In a Month', '+30 days'],
+  ['someday', 'cloud', 'Someday', 'No deadline'],
 ]
 
 export function InboxSnoozeModal(props: {
   title: string
+  closing: boolean
   onPick: (until: number) => void
   onClose: () => void
 }) {
   const [custom, setCustom] = createSignal(false)
   const [date, setDate] = createSignal('')
   const valid = () => Date.parse(date()) > Date.now()
-  return <SettingsDialog title="Snooze until" closeLabel="Cancel snooze" dismiss={props.onClose}>
+  return <SettingsDialog title="Snooze until" closeLabel="Cancel snooze" closing={props.closing} dismiss={props.onClose}>
     <p class="snooze-title">{props.title}</p>
     <div class="snooze-options">
       <For each={options}>{([preset, icon, name, time]) =>
         <button onClick={() => props.onPick(computeSnoozeUntil(preset))}>
-          <Icon name={icon} size={19}/>{name}<small>{time}</small>
+          <span class="snooze-icon"><Icon name={icon} size={22}/></span>
+          <strong>{name}</strong><small>{time}</small>
         </button>
       }</For>
       <button aria-expanded={custom()} onClick={() => setCustom(v => !v)}>
-        <Icon name="clock" size={19}/>Pick date
+        <span class="snooze-icon"><Icon name="clock" size={22}/></span>
+        <strong>Pick Date</strong><small>Custom time</small>
       </button>
     </div>
     <Show when={custom()}>
