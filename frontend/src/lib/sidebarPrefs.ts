@@ -1,5 +1,4 @@
 export const SIDEBAR_COLLAPSED_KEY = 'feather3-sidebar-collapsed'
-export const NAV_EXPANDED_KEY = 'feather3-nav-expanded'
 export const COLLAPSED_SECTIONS_KEY = 'feather3-collapsed-sections'
 
 export interface StorageLike {

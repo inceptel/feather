@@ -48,21 +48,23 @@
 .new-empty { margin: 0; padding: 12px; color: var(--text-muted); font-size: 13px; }
 
 /* Places */
-.nav-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
-.nav-row-more { padding-top: 8px; }
+.nav-menu { display: grid; grid-template-columns: repeat(5, 1fr) 1.3fr; gap: 2px; margin-inline: -7px; }
+@media (max-width: 349px) {
+  .nav-menu { grid-template-columns: repeat(3, 1fr); }
+}
 .nav-btn {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 5px 0 3px; border: 0; background: none;
-  color: var(--text-muted); font: 550 11.5px/1.25 var(--sans); text-decoration: none; cursor: pointer; border-radius: 12px;
+  color: var(--text-muted); font: 550 11px/1.25 var(--sans); text-decoration: none; cursor: pointer; border-radius: 12px;
 }
 .nav-btn:hover { color: var(--text); text-decoration: none; }
-.nav-icon { position: relative; display: grid; place-items: center; width: 46px; height: 46px; color: var(--text-secondary); isolation: isolate; transition: color .2s, scale .5s var(--spring); }
+.nav-icon { position: relative; display: grid; place-items: center; width: 40px; height: 40px; color: var(--text-secondary); isolation: isolate; transition: color .2s, scale .5s var(--spring); }
 .nav-icon::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius:var(--tile); background: var(--bg-elevated); transition: background-color .2s; }
 .nav-icon svg { stroke-width: 1.8; }
 .nav-btn:hover .nav-icon { color: var(--text); scale: 1.05; }
 .nav-btn:hover .nav-icon::before { background: var(--bg-hover); }
-.nav-btn[aria-current], .nav-btn.has-active { color: var(--accent); font-weight: 650; }
-.nav-btn[aria-current] .nav-icon, .nav-btn.has-active .nav-icon { color: var(--accent); }
-.nav-btn[aria-current] .nav-icon::before, .nav-btn.has-active .nav-icon::before { background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel)); }
+.nav-btn[aria-current] { color: var(--accent); font-weight: 650; }
+.nav-btn[aria-current] .nav-icon { color: var(--accent); }
+.nav-btn[aria-current] .nav-icon::before { background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel)); }
 .nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .nav-count { position: absolute; top: -5px; right: -7px; box-shadow: 0 0 0 2.5px var(--bg-panel); }
 
@@ -82,7 +84,6 @@
 .section-toggle:hover { color: var(--text-secondary); }
 .turn { transition: rotate .34s var(--glide); }
 .section-toggle[aria-expanded=false] .turn { rotate: -90deg; }
-.nav-btn[aria-expanded=true] .turn { rotate: 180deg; }
 .fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--glide); }
 .fold.open { grid-template-rows: 1fr; }
 .fold-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity .22s ease; }

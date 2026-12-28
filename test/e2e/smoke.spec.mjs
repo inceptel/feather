@@ -14,6 +14,16 @@ function loadPlaywright() {
   throw new Error('playwright module not found; install playwright or set NODE_PATH')
 }
 
+async function checkPlaces(page) {
+  const tiles = await page.locator('.sidebar .nav-btn').evaluateAll(buttons => buttons.map(button => ({
+    name: button.lastChild.textContent.trim(), y: button.offsetTop, w: button.offsetWidth, h: button.offsetHeight,
+    overflow: button.scrollWidth - button.clientWidth,
+  })))
+  assert.deepEqual(tiles.map(t => t.name), ['Inbox', 'Usage', 'Wiki', 'Files', 'Jobs', 'Terminal'])
+  assert.equal(new Set(tiles.map(t => t.y)).size, 1)
+  assert.ok(tiles.every(t => t.w >= 44 && t.h >= 44 && t.overflow <= 1), JSON.stringify(tiles))
+}
+
 function seedAgyConversation(homeDir, stateDir, projectsDir, sid, opts = {}) {
   const agyUuid = opts.agyUuid || '88888888-8888-4888-8888-888888888888'
   const title = opts.title || 'E2E Demo Chat'
@@ -238,8 +248,8 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await page.unroute(`**/api/sessions/${sid2}/messages*`)
     expectNetworkError = false
 
-    // Standalone Terminal route in Sidebar (inside collapsible More nav)
-    await page.locator('[data-testid="nav-more-toggle"]').click()
+    // All six places fit in the 300px sidebar. Terminal opens its own route.
+    await checkPlaces(page)
     await page.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).click()
     await page.waitForSelector('.terminal-host', { timeout: 10000 })
     assert.equal(page.url().endsWith('#shell'), true, 'clicking Terminal should navigate to #shell')
@@ -345,11 +355,10 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     await mpage.goto(`${base}/?layout=desktop#${sid}`, { waitUntil: 'domcontentloaded' })
     await mpage.waitForSelector('.composer-input', { timeout: 10000 })
 
-    // Open mobile sidebar, expand More nav, and verify Terminal nav item is present
+    // Full layout also shows all six places directly in the phone drawer.
     await mpage.locator('button[aria-label="Menu"]').click()
     await mpage.waitForSelector('.sidebar.open', { timeout: 5000 })
-    await mpage.locator('[data-testid="nav-more-toggle"]').click()
-    assert.ok((await mpage.locator('.sidebar .nav-btn', { hasText: 'Terminal' }).count()) >= 1)
+    await checkPlaces(mpage)
 
     assert.deepEqual(mobileErrors, [], `mobile console/page errors: ${mobileErrors.join('; ')}`)
     await mobile.close()
