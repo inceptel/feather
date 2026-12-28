@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setup } from './mobileFixture.mjs'
+import { edges, shortScreen } from './shortScreen.mjs'
 
 test('Pinned chats precede one activity list. Opening keeps an unnamed chat visible. Search includes hidden chats.',async t=>{
   const { page, open, touch, a, b } = await setup(t,'chromium',false,'block')
@@ -104,7 +105,9 @@ for (const engine of ['webkit','chromium']) {
     const files=page.locator('.tab-child strong')
     const before=await files.allTextContents()
     assert.equal(before.length,52)
+    await shortScreen(page)
     await touch('Close all')
+    assert.equal((await edges(page,'.phone-toast'))[1],844 - 82 - 34)
     await touch('Undo')
     await touch('Chat actions')
     await touch('All 52 open files')

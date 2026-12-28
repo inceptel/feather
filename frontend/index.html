@@ -22,6 +22,15 @@
         var editing = field && (field.tagName === 'TEXTAREA' || field.tagName === 'INPUT' || field.isContentEditable);
         var keyboard = !!(editing && vv && vv.scale <= 1.01 && page.clientHeight - vv.height > 150);
         page.classList.toggle('keyboard', keyboard);
+        // After a layout switch even -webkit-fill-available can lose the status
+        // bar. Only a full-width Home Screen app can use those pixels.
+        if (navigator.standalone) {
+          var gap = screen.height - page.clientHeight;
+          var inset = parseFloat(getComputedStyle(page).getPropertyValue('--safe-top'));
+          if (!keyboard && page.clientWidth === screen.width && gap > 0 && gap <= inset) {
+            page.style.setProperty('--installed-height', screen.height + 'px');
+          } else page.style.removeProperty('--installed-height');
+        }
         if (keyboard) {
           page.style.setProperty('--visual-height', vv.height + 'px');
           page.style.setProperty('--visual-top', vv.offsetTop + 'px');

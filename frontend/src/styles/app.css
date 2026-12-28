@@ -1,4 +1,5 @@
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg-base: #0b0f14;
   --bg-panel: #101620;
   --bg-elevated: #17202e;
@@ -31,7 +32,12 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; height: -webkit-fill-available; width: 100%; margin: 0; overflow: hidden; position: fixed; overscroll-behavior: none; touch-action: manipulation; background: var(--bg-base); color: var(--text); font-family: var(--sans); font-size: 14px; }
+html, body { height: 100%; height: -webkit-fill-available; min-height: var(--installed-height, 0px); width: 100%; margin: 0; overflow: hidden; position: fixed; overscroll-behavior: none; touch-action: manipulation; background: var(--bg-base); color: var(--text); font-family: var(--sans); font-size: 14px; }
+/* Installed iOS can give fixed elements a shorter viewport than the page.
+   Anchor them to the CSS-sized body. Native modal dialogs and their backdrops
+   live in the top layer, so move their bottom edge to that same height. */
+html:not(.keyboard) body { contain: layout; container-type: size; }
+html:not(.keyboard) dialog[open], html:not(.keyboard) dialog::backdrop { bottom: calc(100% - 100cqh); }
 #root { position: absolute; inset: 0; overflow: hidden; }
 .keyboard #root { top: var(--visual-top); bottom: auto; height: var(--visual-height); }
 a { color: var(--info); text-decoration: none; }
@@ -44,7 +50,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .sidebar {
   width: 300px; flex-shrink: 0; background: var(--bg-panel); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; height: 100%; z-index: 40;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
   transition: width .34s var(--glide), opacity .24s ease, visibility 0s linear 0s;
   overflow: hidden;
 }
@@ -70,7 +76,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .topbar {
   min-height: 52px; padding: 6px 12px; display: flex; align-items: center; gap: 8px;
   background: var(--bg-panel); border-bottom: 1px solid var(--border); flex-shrink: 0;
-  padding-top: max(6px, env(safe-area-inset-top));
+  padding-top: max(6px, var(--safe-top));
 }
 .topbar-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar-title strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

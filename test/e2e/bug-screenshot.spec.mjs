@@ -55,7 +55,7 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
     assert.equal(badRes.status, 400)
 
     browser = await chromium.launch({ headless: true })
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const mobile = await browser.newContext({ viewport: { width: 390, height: 785 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     const page = await mobile.newPage()
     page.setDefaultTimeout(10000)
     const errors = []
@@ -63,12 +63,12 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
 
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'standalone',{value:true})
-      Object.defineProperty(window,'innerHeight',{value:785})
       Object.defineProperties(window.visualViewport,{height:{value:785}, offsetTop:{value:59}})
     })
     const button = name => page.getByRole('button',{name,exact:true})
     for (const hash of ['', '#inbox', '#'+sid]) {
       await page.goto(base+'/'+hash, { waitUntil: 'domcontentloaded' })
+      await page.addStyleTag({content:'html, body { height:844px !important; } .phone { --bottom:34px; }'})
       assert.equal(await button('Screenshot bug report').count(),0)
       const snoozed = page.getByRole('tab',{name:/Snoozed/})
       if (hash==='#inbox') await snoozed.tap()
@@ -81,6 +81,7 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
       assert.equal(metrics.overflow,false)
       await report.tap()
       await page.locator('.bug-shot-img').waitFor()
+      assert.equal(await page.locator('.modal-backdrop').evaluate(el=>el.getBoundingClientRect().bottom),844)
       assert.equal(new URL(page.url()).hash, hash || '#chats')
       if (hash==='#inbox') assert.equal(await snoozed.getAttribute('aria-selected'),'true')
       assert.equal(await page.locator('dialog[open]').count(),0)
@@ -142,6 +143,8 @@ test('Playwright E2E: reporting a bug captures the phone screen under the menu a
 
     // Toast appears with Open chat & Inbox buttons
     await page.waitForSelector('.bug-toast', { timeout: 5000 })
+    assert.equal(await page.locator('.bug-toast').evaluate(el=>el.getBoundingClientRect().bottom),844 - 72)
+    await page.setViewportSize({width:390,height:844})
 
     // Verify uploaded screenshot exists and is served in Inbox view
     const inboxRes = await (await fetch(`${base}/api/inbox`)).json()

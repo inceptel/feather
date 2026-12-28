@@ -110,6 +110,6 @@
 }
 
 @media (max-width: 600px) {
-  .topbar { gap: 6px; padding: 6px 8px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .topbar { gap: 6px; padding: 6px 8px; padding-top: max(6px, var(--safe-top)); }
   .bug-toast-text { max-width: 140px; }
 }

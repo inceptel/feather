@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { setup } from './mobileFixture.mjs'
+import { edges, shortScreen } from './shortScreen.mjs'
 
 async function viewer(t, engine, desktop = false) {
   const ui = await setup(t, engine, desktop)
@@ -55,6 +56,11 @@ for (const engine of ['webkit','chromium']) {
     const history = await page.evaluate(()=>window.history.length)
     await touch('Full screen')
     await covers(page,'.pdf-scroll')
+    if (engine==='webkit') {
+      const restore = await shortScreen(page)
+      assert.deepEqual(await edges(page,'.pdf-scroll'), [0,844])
+      await restore()
+    }
     if (engine==='chromium') await page.waitForFunction(()=>document.fullscreenElement?.classList.contains('reader'))
     else assert.ok(!await page.evaluate(()=>!!document.fullscreenElement))
     assert.ok(!await button('Close tab').isVisible())
@@ -105,6 +111,9 @@ for (const engine of ['webkit','chromium']) {
     const original = await video.elementHandle()
     await touch('Full screen')
     await covers(page,'.reader video')
+    const restore = await shortScreen(page)
+    assert.deepEqual(await edges(page,'.reader video'), [0,844])
+    await restore()
     await page.setViewportSize({width:900,height:410})
     await covers(page,'.reader video')
     assert.equal(await video.evaluate(el=>getComputedStyle(el).objectFit),'contain')
