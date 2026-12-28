@@ -8,7 +8,6 @@ export function installWorkspaceRoutes(app, {
   config,
   inbox,
   inboxActions,
-  autoSwipe,
   inboxVoice,
   inboxVoiceProviders,
   inboxCopilot,
@@ -65,11 +64,7 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/inbox/suggestions', wrap(req => inboxCopilot.saveSuggestions(req.body?.suggestions || req.body)))
   app.get('/api/inbox/copilot/feedback', wrap(req => ({ feedback: inboxCopilot.readRecentFeedback(Number(req.query.limit) || 30) })))
   app.post('/api/inbox/copilot/feedback', wrap(req => inboxCopilot.recordFeedback(req.body || {})))
-  app.get('/api/inbox/autoswipe', wrap(() => ({ rules: autoSwipe.listRules() })))
-  app.post('/api/inbox/autoswipe', wrap(req => autoSwipe.addRule(req.body || {})))
-  app.delete('/api/inbox/autoswipe/:id', wrap(req => autoSwipe.deleteRule(req.params.id)))
   app.post('/api/inbox/session/:id/clear', wrap(req => inbox.clearForSession(req.params.id)))
-  app.post('/api/inbox/:id/list', wrap(req => autoSwipe.moveCardToList(req.params.id, req.body?.bucket)))
   app.post('/api/inbox/:id/reply', wrap(req => inbox.reply(req.params.id, req.body?.text, { keepOpen: Boolean(req.body?.keepOpen) })))
   app.post('/api/inbox/:id/mark', wrap(req => inbox.mark(req.params.id, req.body || {})))
 

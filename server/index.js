@@ -135,7 +135,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     },
   })
 
-  const inboxStack = createInboxStack({ config, llm, chats, chatsState, brief, streamHub, env, webPush })
+  const inboxStack = createInboxStack({ config, llm, chats, chatsState, streamHub, env, webPush })
   inbox = inboxStack.inbox
   const { phoneAlerts } = inboxStack
 

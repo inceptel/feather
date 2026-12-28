@@ -318,7 +318,7 @@ test('inboxTriage filters tabs, snooze presets, stale counts, and clean previews
   assert.equal(resolveSwipeAction(90), 'archive')
   assert.equal(resolveSwipeAction(190), 'dismiss')
   assert.equal(resolveSwipeAction(-90), 'snooze')
-  assert.equal(resolveSwipeAction(-190), 'list')
+  assert.equal(resolveSwipeAction(-190), 'snooze')
   assert.ok(computeSnoozeUntil('tomorrow', now) > now)
   assert.ok(computeSnoozeUntil('week', now) > computeSnoozeUntil('tomorrow', now))
 })

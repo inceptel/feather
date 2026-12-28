@@ -2,7 +2,7 @@ import type { InboxCard } from '../api'
 
 export type InboxFilter = 'all' | 'action' | 'updates' | 'email' | 'chat' | 'snoozed' | 'done'
 export type SnoozePreset = '4h' | 'evening' | 'tomorrow' | 'weekend' | 'week' | 'month' | 'someday'
-export type SwipeAction = 'none' | 'archive' | 'dismiss' | 'snooze' | 'list'
+export type SwipeAction = 'none' | 'archive' | 'dismiss' | 'snooze'
 
 export const SOMEDAY_MS = 4_102_444_800_000
 export const SWIPE_SHORT_PX = 72
@@ -11,7 +11,6 @@ export const SWIPE_LONG_PX = 168
 export function resolveSwipeAction(dx: number, archived = false): SwipeAction {
   if (dx >= SWIPE_LONG_PX) return archived ? 'archive' : 'dismiss'
   if (dx >= SWIPE_SHORT_PX) return 'archive'
-  if (dx <= -SWIPE_LONG_PX) return 'list'
   if (dx <= -SWIPE_SHORT_PX) return 'snooze'
   return 'none'
 }

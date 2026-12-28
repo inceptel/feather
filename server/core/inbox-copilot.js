@@ -5,9 +5,8 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { httpError } from '../config.js'
 
-const VALID_ACTIONS = new Set(['archive', 'snooze', 'reply', 'list', 'huh'])
+const VALID_ACTIONS = new Set(['archive', 'snooze', 'reply', 'huh'])
 const VALID_SNOOZE = new Set(['4h', 'evening', 'tomorrow', 'weekend', 'week', 'month', 'someday'])
-const VALID_BUCKETS = new Set(['read', 'buy', 'watch'])
 
 export function normalizeSuggestion(raw, { forCardUpdatedAt = 0, now = Date.now() } = {}) {
   if (!raw || typeof raw !== 'object') return null
@@ -19,27 +18,20 @@ export function normalizeSuggestion(raw, { forCardUpdatedAt = 0, now = Date.now(
   const snoozePreset = action === 'snooze' && VALID_SNOOZE.has(String(raw.snoozePreset || ''))
     ? String(raw.snoozePreset)
     : (action === 'snooze' ? 'weekend' : null)
-  const listBucket = action === 'list' && VALID_BUCKETS.has(String(raw.listBucket || ''))
-    ? String(raw.listBucket)
-    : (action === 'list' ? 'read' : null)
   const confNum = Number(raw.confidence)
   const confidence = Number.isFinite(confNum) ? Math.max(0, Math.min(1, Math.round(confNum * 100) / 100)) : 0.75
-  const defaultLabel = action === 'archive'
-    ? 'Archive'
-    : action === 'snooze'
-      ? `Snooze → ${snoozePreset}`
-      : action === 'list'
-        ? `Save to ${listBucket?.toUpperCase()}`
-        : action === 'huh'
-          ? 'Send “huh”'
-          : 'Send draft reply'
+  const defaultLabel = {
+    archive: 'Archive',
+    snooze: `Snooze → ${snoozePreset}`,
+    huh: 'Send “huh”',
+    reply: 'Send draft reply',
+  }[action]
   return {
     action,
     label: label || defaultLabel,
     reason,
     draft: draft || null,
     snoozePreset,
-    listBucket,
     confidence,
     model: String(raw.model || 'gemini-agy').slice(0, 40),
     forCardUpdatedAt: Number(raw.forCardUpdatedAt) || forCardUpdatedAt || 0,

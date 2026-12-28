@@ -157,10 +157,15 @@ test('HTTP inbox bulk and session clear endpoints work end to end', async () => 
   const wikiDir = path.join(dir, 'wiki')
   fs.mkdirSync(wikiDir, { recursive: true })
   fs.writeFileSync(path.join(wikiDir, 'Home.md'), '# Wiki')
+  const stateDir = path.join(dir, 'state')
+  fs.mkdirSync(stateDir)
+  const legacyFile = path.join(stateDir, 'inbox-autoswipe.json')
+  const legacyRules = JSON.stringify({ rules: [{ id: 'one', match: 'Approve PR', action: 'archive' }] })
+  fs.writeFileSync(legacyFile, legacyRules)
   const instance = createFeatherServer({
     PORT: '0',
     HOME: dir,
-    FEATHER_STATE_DIR: path.join(dir, 'state'),
+    FEATHER_STATE_DIR: stateDir,
     FEATHER_PROJECTS_DIR: path.join(dir, 'projects'),
     FEATHER_WIKI_DIR: wikiDir,
   })
@@ -176,6 +181,8 @@ test('HTTP inbox bulk and session clear endpoints work end to end', async () => 
       body: JSON.stringify({ title: 'Approve PR', summary: 'Needs signoff', kind: 'needs_you', source: 'email' }),
     })
 
+    assert.equal((await fetch(`${base}/api/inbox/autoswipe`)).status, 404)
+    assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyRules)
     const initial = await fetch(`${base}/api/inbox`).then(r => r.json())
     assert.equal(initial.actionCount, 1)
     assert.equal(initial.counts.updates, 1)

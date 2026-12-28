@@ -7,7 +7,6 @@ import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService } from '../server/core/inbox.js'
 import { createInboxActions, renderInboxPwaHtml, retractOmpUserTurn } from '../server/core/inbox-actions.js'
-import { createAutoSwipeService, SOMEDAY_MS } from '../server/core/inbox-autoswipe.js'
 import { createInboxVoiceService } from '../server/core/inbox-voice.js'
 
 function tmpDir() {
@@ -175,61 +174,11 @@ test('renderInboxPwaHtml rewrites manifest and daylight iOS PWA meta tags', () =
   }
 })
 
-test('autoSwipe rules apply to existing + incoming cards and moveCardToList files to Brief', async () => {
-  const dir = tmpDir()
-  try {
-    const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
-    const briefItems = []
-    const brief = { add: (item) => { briefItems.push(item); return { id: 'b-' + briefItems.length, ...item } } }
-    let autoSwipe
-    const inbox = createInboxService({
-      file: path.join(dir, 'inbox.json'),
-      llm: createLlmClient({ gateways: [] }),
-      chatsState,
-      sendToChat: async () => ({ ok: true }),
-      createChat: async () => ({ id: 'new-1' }),
-      onIncomingCard: (c) => autoSwipe ? autoSwipe.applyOnIncoming(c) : c,
-    })
-    autoSwipe = createAutoSwipeService({ file: path.join(dir, 'autoswipe.json'), brief, inbox })
-
-    const c1 = await inbox.addDigest({ title: 'Rachio Rain Skip', chatTitle: 'Rachio', summary: 'Skipping watering', kind: 'needs_you', source: 'email' })
-    const c2 = await inbox.addDigest({ title: 'Tax Alpha Insider', chatTitle: 'Tax Alpha Insider', summary: 'Wash sale note', kind: 'needs_you', source: 'email' })
-
-    // Move c2 to Brief -> Read list & archive from Inbox
-    const moved = autoSwipe.moveCardToList(c2.id, 'read')
-    assert.equal(moved.bucket, 'read')
-    assert.equal(moved.card.archived, true)
-    assert.equal(briefItems.length, 1)
-    assert.equal(briefItems[0].bucket, 'read')
-
-    // Add Auto-Swipe rule for Rachio -> archive existing c1 and future incoming Rachio cards
-    const added = autoSwipe.addRule({ match: 'Rachio', action: 'archive', applyExisting: true })
-    assert.equal(added.appliedCount, 1)
-    assert.equal(inbox.list().length, 0)
-
-    const c3 = await inbox.addDigest({ title: 'Rachio schedule', chatTitle: 'Rachio', summary: 'Watering tomorrow', kind: 'needs_you', source: 'email' })
-    assert.equal(c3.archived, true)
-
-    // Add Auto-Swipe Someday rule
-    autoSwipe.addRule({ match: 'SomedayVendor', action: 'snooze_someday', applyExisting: false })
-    const c4 = await inbox.addDigest({ title: 'SomedayVendor ping', chatTitle: 'SomedayVendor', summary: 'FYI', kind: 'needs_you', source: 'email' })
-    assert.equal(c4.snoozedUntil, SOMEDAY_MS)
-
-    // Delete rule cleanly
-    const del = autoSwipe.deleteRule(added.rule.id)
-    assert.equal(del.ok, true)
-    assert.equal(autoSwipe.listRules().length, 1)
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
-})
-
 test('inboxVoice computes Auto-Tabs and executes multi-tool voice commands with undoIds', async () => {
   const dir = tmpDir()
   try {
     const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
     chatsState.write({ s1: { agent: 'omp', title: 'HOA Dues' } })
-    const brief = { add: (it) => ({ id: 'b1', ...it }) }
     const sent = []
     const chats = {
       listSessions: () => [{ id: 's1', agent: 'omp', title: 'HOA Dues' }],
@@ -243,14 +192,13 @@ test('inboxVoice computes Auto-Tabs and executes multi-tool voice commands with 
       sendToChat: chats.sendToChat,
       createChat: chats.createChat,
     })
-    const autoSwipe = createAutoSwipeService({ file: path.join(dir, 'autoswipe.json'), brief, inbox })
     const inboxActions = createInboxActions({ inbox, chats, chatsState, llm: createLlmClient({ gateways: [] }), ompSessionsDir: path.join(dir, 'omp') })
 
     const cTwilio = await inbox.addDigest({ title: 'Twilio reset', chatTitle: 'Twilio', summary: 'Password reset requested', kind: 'needs_you', source: 'email' })
     const cHoa = await inbox.addDigest({ title: 'HOA 2027 dues', chatTitle: 'Broadwater HOA', summary: 'Confirm $637.20', kind: 'needs_you', source: 'chat', sessionId: 's1' })
     const cDelta = await inbox.addDigest({ title: 'Delta flight credit', chatTitle: 'Delta Air Lines', summary: 'Case 23657110', kind: 'needs_you', source: 'email' })
 
-    const voice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm: createLlmClient({ gateways: [] }) })
+    const voice = createInboxVoiceService({ inbox, inboxActions, llm: createLlmClient({ gateways: [] }) })
 
     // Fallback Auto-Tabs groups into clean topics
     const tabsRes = await voice.getAutoTabs()
@@ -278,7 +226,7 @@ test('inboxVoice computes Auto-Tabs and executes multi-tool voice commands with 
         return { text: JSON.stringify({ spokenReply: 'Opened HOA.', actions: [{ tool: 'open_card', cardId: cHoa.id }] }) }
       },
     }
-    const visionVoice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm: mockVisionLlm })
+    const visionVoice = createInboxVoiceService({ inbox, inboxActions, llm: mockVisionLlm })
     const vRes = await visionVoice.executeVoiceCommand({
       text: 'open the HOA one on screen',
       activeTab: 'Home & HOA',

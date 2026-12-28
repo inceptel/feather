@@ -1,8 +1,7 @@
 import { httpError } from '../config.js'
-import { SOMEDAY_MS } from './inbox-autoswipe.js'
 
 function computePresetUntil(preset, now = Date.now()) {
-  if (preset === 'someday') return SOMEDAY_MS
+  if (preset === 'someday') return 4_102_444_800_000 // 2100-01-01 UTC
   if (preset === '4h') return now + 4 * 3600_000
   const d = new Date(now)
   if (preset === 'evening') { if (d.getHours() >= 18) d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d.getTime() }
@@ -113,7 +112,7 @@ function fallbackVoicePlan(text, cards, tabs, selectedCardId) {
   return { spokenReply: 'Routed your message.', actions: [{ tool: 'route_message', text: clean }] }
 }
 
-export function createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm, providers = null, nowFn = () => Date.now() }) {
+export function createInboxVoiceService({ inbox, inboxActions, llm, providers = null, nowFn = () => Date.now() }) {
   let tabsCache = { fingerprint: '', tabs: [], source: 'fallback', at: 0 }
 
   async function getAutoTabs({ force = false } = {}) {
@@ -243,10 +242,8 @@ Allowed tools in "actions":
 - {"tool":"switch_tab","tabId":"all|<tab id>"} — switch the visible Inbox topic tab
 - {"tool":"archive_cards","cardIds":["id",...]} — archive/clear/dismiss matching cards
 - {"tool":"snooze_cards","cardIds":["id",...],"preset":"4h|evening|tomorrow|weekend|week|month|someday"}
-- {"tool":"move_to_list","cardIds":["id",...],"bucket":"read|buy|watch"} — save to Brief list & archive
 - {"tool":"reply_card","cardId":"id","text":"concise message to send"} — reply to a specific inbox thread/chat
 - {"tool":"huh_cards","cardIds":["id",...]} — send low-effort HUH check-in to specific chats (or omit cardIds to HUH all open chats)
-- {"tool":"add_autoswipe","match":"sender/title keyword","action":"archive|snooze_tomorrow|snooze_weekend|snooze_someday|list_read|list_buy|list_watch"}
 - {"tool":"open_card","cardId":"id"} — focus/open a thread on screen
 - {"tool":"route_message","text":"user request"} — new question/task not targeting an existing inbox card`
 
@@ -281,14 +278,6 @@ Allowed tools in "actions":
           undoIds.push(...ids)
           executed.push({ tool, count: ids.length, label: `Snoozed ${ids.length} → ${act.preset || 'tomorrow'}` })
         }
-      } else if (tool === 'move_to_list') {
-        const ids = (Array.isArray(act.cardIds) ? act.cardIds : []).filter(id => byId.has(id))
-        const bucket = ['read', 'buy', 'watch'].includes(act.bucket) ? act.bucket : 'read'
-        for (const id of ids) {
-          autoSwipe.moveCardToList(id, bucket)
-          undoIds.push(id)
-        }
-        if (ids.length) executed.push({ tool, count: ids.length, label: `Moved ${ids.length} → ${bucket.toUpperCase()}` })
       } else if (tool === 'reply_card' && act.cardId && byId.has(act.cardId) && act.text) {
         const rep = await inbox.reply(act.cardId, String(act.text), { keepOpen: true })
         openCardId = act.cardId
@@ -297,9 +286,6 @@ Allowed tools in "actions":
         const ids = Array.isArray(act.cardIds) && act.cardIds.length ? act.cardIds.filter(id => byId.has(id)) : null
         const res = await inboxActions.huhAll(ids ? { ids } : { limit: 20 })
         executed.push({ tool, count: res.count, label: `Sent HUH to ${res.count} chat${res.count === 1 ? '' : 's'}` })
-      } else if (tool === 'add_autoswipe' && act.match && act.action) {
-        const res = autoSwipe.addRule({ match: String(act.match), action: act.action, applyExisting: true })
-        executed.push({ tool, count: res.appliedCount, label: `Auto-Swipe "${act.match}" (${res.appliedCount} swept)` })
       } else if (tool === 'open_card' && act.cardId && byId.has(act.cardId)) {
         openCardId = act.cardId
         executed.push({ tool, cardId: act.cardId, label: `Opened ${byId.get(act.cardId).chatTitle}` })

@@ -23,6 +23,7 @@ function normalizeCard(card) {
   return {
     ...card,
     source: inferCardSource(card),
+    ...(card.suggestion?.action === 'list' ? { suggestion: null } : {}),
     snoozedUntil: typeof card.snoozedUntil === 'number' && Number.isFinite(card.snoozedUntil) ? card.snoozedUntil : null,
   }
 }
@@ -34,7 +35,6 @@ export function createInboxService({
   sendToChat,
   createChat,
   onUpdate = () => {},
-  onIncomingCard = null,
   staleUpdateMs = DEFAULT_STALE_UPDATE_MS,
   nowFn = () => Date.now(),
 }) {
@@ -157,7 +157,7 @@ export function createInboxService({
         })
         cards[idx] = saved
       } else {
-        let fresh = normalizeCard({
+        saved = normalizeCard({
           id: normalizedInput.id || randomUUID(),
           createdAt: now,
           updatedAt: now,
@@ -166,8 +166,6 @@ export function createInboxService({
           snoozedUntil: null,
           ...normalizedInput,
         })
-        if (onIncomingCard) fresh = normalizeCard(onIncomingCard(fresh) || fresh)
-        saved = fresh
         cards.unshift(saved)
       }
       return { cards: cards.slice(0, MAX_CARDS) }

@@ -7,7 +7,6 @@ import { createJsonState, isRecord } from '../server/state.js'
 import { createLlmClient } from '../server/core/llm.js'
 import { createInboxService } from '../server/core/inbox.js'
 import { createInboxActions } from '../server/core/inbox-actions.js'
-import { createAutoSwipeService } from '../server/core/inbox-autoswipe.js'
 import { createInboxVoiceService } from '../server/core/inbox-voice.js'
 import { createInboxVoiceProviders } from '../server/core/inbox-voice-providers.js'
 import { createInboxCopilotService, normalizeSuggestion } from '../server/core/inbox-copilot.js'
@@ -17,7 +16,6 @@ test('InboxVoice Walkie-Talkie executes switch_tab and keyword archive in one sh
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-voice-ptt-'))
   try {
     const chatsState = createJsonState({ file: path.join(dir, 'chats.json'), defaultValue: {}, validate: isRecord })
-    const brief = { add: (it) => ({ id: 'b1', ...it }) }
     const chats = {
       listSessions: () => [],
       sendToChat: async () => ({ ok: true }),
@@ -30,12 +28,11 @@ test('InboxVoice Walkie-Talkie executes switch_tab and keyword archive in one sh
       sendToChat: chats.sendToChat,
       createChat: chats.createChat,
     })
-    const autoSwipe = createAutoSwipeService({ file: path.join(dir, 'autoswipe.json'), brief, inbox })
     const inboxActions = createInboxActions({ inbox, chats, chatsState, llm: createLlmClient({ gateways: [] }), ompSessionsDir: path.join(dir, 'omp') })
     const cMeta = await inbox.addDigest({ title: 'Meta security login', chatTitle: 'Meta', summary: 'New login alert', kind: 'needs_you', source: 'email' })
     await inbox.addDigest({ title: 'Broadwater HOA', chatTitle: 'HOA', summary: 'Annual meeting', kind: 'needs_you', source: 'email' })
 
-    const voice = createInboxVoiceService({ inbox, inboxActions, autoSwipe, llm: createLlmClient({ gateways: [] }) })
+    const voice = createInboxVoiceService({ inbox, inboxActions, llm: createLlmClient({ gateways: [] }) })
 
     // Tab navigation switches Auto-Tab cleanly instead of routing text into a chat
     const sw = await voice.executeVoiceCommand({ text: 'show Home and HOA' })
@@ -176,6 +173,9 @@ test('InboxCopilot validates and saves suggestions without mutating card state a
     assert.equal(fb.length, 1)
     assert.equal(fb[0].accepted, true)
     assert.equal(normalizeSuggestion({ action: 'bogus' }), null)
+    assert.equal(normalizeSuggestion({ action: 'list' }), null)
+    inbox.upsertCard({ id: 'old', headline: 'Map', suggestion: { action: 'list' } })
+    assert.equal(inbox.list().find(c => c.id === 'old').suggestion, null)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

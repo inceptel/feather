@@ -18,7 +18,6 @@ export function InboxSwipeRow(props: {
   onArchive: (card: InboxCard) => void
   onDismiss: (card: InboxCard) => void
   onSnooze: (card: InboxCard) => void
-  onList: (card: InboxCard) => void
   onApplySuggestion?: (card: InboxCard) => void
 }) {
   const [dx, setDx] = createSignal(0)
@@ -69,7 +68,6 @@ export function InboxSwipeRow(props: {
     if (act === 'archive') props.onArchive(props.card)
     else if (act === 'dismiss') props.onDismiss(props.card)
     else if (act === 'snooze') props.onSnooze(props.card)
-    else if (act === 'list') props.onList(props.card)
   }
 
   const ack = () => hasArchiveAck(props.card)
@@ -78,7 +76,6 @@ export function InboxSwipeRow(props: {
     if (a === 'archive') return 'tone-archive'
     if (a === 'dismiss') return 'tone-dismiss'
     if (a === 'snooze') return 'tone-snooze'
-    if (a === 'list') return 'tone-list'
     return dx() > 0 ? 'tone-hint-right' : dx() < 0 ? 'tone-hint-left' : ''
   }
 
@@ -88,18 +85,12 @@ export function InboxSwipeRow(props: {
     return props.card.archived ? <><Icon name="undo" size={18}/>Restore</> : <><Icon name="check" size={18}/>Archive</>
   }
 
-  const rightCue = () => {
-    const a = action()
-    if (a === 'list') return <><Icon name="list" size={18}/>Lists</>
-    return <><Icon name="alarm" size={18}/>Snooze</>
-  }
-
   return (
     <div class="imsg-swipe-shell" data-testid="inbox-card" data-card-id={props.card.id}>
       <Show when={swiping() || dx() !== 0}>
         <div class={`imsg-swipe-bg ${bgTone()}`}>
           <span class={`imsg-swipe-cue ${dx() > 0 ? 'show' : ''}`}>{leftCue()}</span>
-          <span class={`imsg-swipe-cue ${dx() < 0 ? 'show' : ''}`}>{rightCue()}</span>
+          <span class={`imsg-swipe-cue ${dx() < 0 ? 'show' : ''}`}><Icon name="alarm" size={18}/>Snooze</span>
         </div>
       </Show>
 
@@ -156,7 +147,6 @@ export function InboxSwipeRow(props: {
         </div>
         <div class="imsg-row-hover-acts" onClick={e => e.stopPropagation()}>
           <Show when={!props.card.archived}>
-            <button type="button" class="imsg-mini-act" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onList(props.card)}><Icon name="list" size={16}/></button>
             <button type="button" class="imsg-mini-act" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onSnooze(props.card)}><Icon name="alarm" size={16}/></button>
           </Show>
           <button

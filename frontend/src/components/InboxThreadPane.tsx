@@ -46,7 +46,6 @@ export function InboxThreadPane(props: {
   onFullscreen: (card: InboxCard, att?: InboxAttachment | null) => void
   onArchive: (card: InboxCard) => Promise<void>
   onRequestSnooze: (card: InboxCard) => void
-  onRequestList: (card: InboxCard) => void
   onApplySuggestion?: (card: InboxCard) => Promise<void>
   onDismissSuggestion?: (card: InboxCard) => Promise<void>
   onReload: () => Promise<void>
@@ -262,7 +261,6 @@ export function InboxThreadPane(props: {
           <button type="button" class="imsg-btn imsg-desk-only imsg-square" title="Fullscreen" aria-label="Fullscreen" onClick={() => props.onFullscreen(props.card)}><Icon name="expand" size={16}/></button>
         </Show>
         <Show when={!props.card.archived}>
-          <button type="button" class="imsg-btn imsg-desk-only imsg-square" title="Move to List (l)" aria-label="Move to List" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={16}/></button>
           <button type="button" class="imsg-btn" title="Snooze (s)" aria-label="Snooze" onClick={() => props.onRequestSnooze(props.card)}><Icon name="alarm" size={16}/></button>
         </Show>
         <button
@@ -301,10 +299,6 @@ export function InboxThreadPane(props: {
             <Show when={props.card.sessionId}>
               <button type="button" class="imsg-chip-btn" onClick={() => props.onOpenChat(props.card.sessionId!)}>Open chat<Icon name="open" size={14}/></button>
             </Show>
-            <Show when={!props.card.archived}>
-              <button type="button" class="imsg-chip-btn" onClick={() => props.onRequestList(props.card)}><Icon name="list" size={14}/>Lists</button>
-            </Show>
-            <button type="button" class="imsg-chip-btn" onClick={() => void sendReplyText('huh')}>Send “huh”</button>
             <Show when={hasArchiveAck(props.card) && !props.card.archived}>
               <button type="button" class="imsg-chip-btn ack" onClick={() => void props.onArchive(props.card)}><Icon name="check" size={14}/>Archive thread</button>
             </Show>

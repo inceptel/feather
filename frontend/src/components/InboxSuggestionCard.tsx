@@ -42,8 +42,8 @@ export function InboxSuggestionCard(props: {
                 disabled={props.busy}
                 onClick={() => void props.onApply?.(props.card)}
               >
-                <Icon name={sug.action === 'archive' ? 'check' : sug.action === 'snooze' ? 'alarm' : sug.action === 'list' ? 'list' : 'zap'} size={15}/>
-                {sug.action === 'archive' ? 'Archive' : sug.action === 'snooze' ? `Snooze (${sug.snoozePreset || 'weekend'})` : sug.action === 'list' ? `Save to ${(sug.listBucket || 'read').toUpperCase()}` : 'Send “huh”'}
+                <Icon name={sug.action === 'archive' ? 'check' : sug.action === 'snooze' ? 'alarm' : 'zap'} size={15}/>
+                {sug.action === 'archive' ? 'Archive' : sug.action === 'snooze' ? `Snooze (${sug.snoozePreset || 'weekend'})` : 'Send “huh”'}
               </button>
             }
           >

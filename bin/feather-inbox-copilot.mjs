@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Gemini (agy) Inbox Triage Co-Pilot worker.
 // Iterates open Feather Inbox cards, checks PREFS.md + MEMORY.md + session history via Feather API,
-// and attaches ready-to-approve suggested moves (archive / snooze / reply draft / list) onto each card.
+// and attaches ready-to-approve suggested moves (archive / snooze / reply draft / huh) onto each card.
 // NEVER replies, sends messages, or archives cards on its own.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -97,30 +97,29 @@ async function runBatch(batch, prefsText, memText, feedbackList) {
     updatedAt: c.updatedAt,
   }))
 
-  const prompt = `You are Allan's personal Inbox Triage Co-Pilot (running on Gemini). Allan is overwhelmed by inbox clutter and needs you to do the heavy thinking for EVERY card below and prepare the single best 1-tap suggested move.
+  const prompt = `Suggest one action for each Inbox card. The user approves every action.
 
 STRICT SAFETY RULES:
 - READ-ONLY! NEVER call POST/DELETE/PUT on Feather, NEVER send messages to chats, NEVER archive or modify any card.
-- You MAY use curl (GET only) to inspect any chat's recent messages or search ALL of Allan's session history when context helps:
+- You MAY use curl (GET only) to inspect any chat's recent messages or search the session history when context helps:
   - Read a card's chat transcript: curl -sS "${BASE_URL}/api/sessions/<sessionId>/messages?limit=10"
   - Search ALL session history (SQLite FTS5): curl -sS "${BASE_URL}/api/sessions?q=<url-encoded-query>&limit=6"
 - Be smart & fast: only inspect transcripts / search history for cards where context genuinely matters (skip researching obvious automated alerts/receipts/duplicates).
 
-ALLAN'S PREFERENCES (/home/user/wiki/PREFS.md):
+USER PREFERENCES
 ${prefsText || '(none)'}
 
 RECENT MEMORY SUMMARY:
 ${memText || '(none)'}
 
-RECENT CO-PILOT FEEDBACK (what Allan accepted/dismissed before):
+RECENT FEEDBACK
 ${feedbackList.length ? JSON.stringify(feedbackList) : '(none yet)'}
 
 HOW TO DECIDE FOR EACH CARD:
-1. "archive" (confidence 0.88–0.99): already resolved chats, automated notifications (Rachio, Twilio, security/login/password pings, receipts, marketing, promos), OR duplicate emails/cards covering the exact same thread (keep only the single newest card active, mark duplicates "Archive · duplicate").
-2. "snooze" (snoozePreset: "weekend"|"week"|"tomorrow"|"someday"): nagging low-energy admin chores Allan doesn't want to deal with right now (e.g. HOA bank signers while waiting on other things, non-urgent paperwork, things waiting on someone else).
-3. "list" (listBucket: "read"|"buy"|"watch"): articles, newsletters, products/gear finds, movies/books/podcasts per PREFS.md.
-4. "reply": real human waiting on a reply OR an active AI chat genuinely waiting on Allan's next prompt/decision. Write the EXACT best ready-to-send "draft" in Allan's voice (lowercase, brief, direct, natural — or the crisp next prompt for that AI agent!).
-5. "huh": only if an open chat looks stale/unclear and a low-effort check-in makes sense.
+1. "archive" for resolved chats, notifications that need no action, or duplicate cards about the same thread. Keep the newest duplicate active.
+2. "snooze" for non-urgent tasks or items waiting on someone else.
+3. "reply" when a person or chat is waiting for a response. Draft the next message in the user's own style.
+4. "huh" for an open chat that looks stale and needs a quick check-in.
 
 CARDS TO PREP (${batch.length}):
 ${JSON.stringify(cardLines, null, 2)}
@@ -130,12 +129,11 @@ Return ONLY a valid JSON array (no prose before or after, no markdown commentary
 [
   {
     "cardId": "exact cardId",
-    "action": "archive" | "snooze" | "reply" | "list" | "huh",
+    "action": "archive" | "snooze" | "reply" | "huh",
     "label": "Short 2-5 word button label, e.g. 'Archive · already done' or 'Snooze → Weekend' or 'Reply: confirm zoom'",
     "reason": "1 crisp sentence explaining why (mention session history findings if you checked!)",
-    "draft": "only when action is reply: exact ready-to-send prompt/reply in Allan's voice",
+    "draft": "only when action is reply: exact ready-to-send prompt/reply in the user's voice",
     "snoozePreset": "weekend|week|tomorrow|someday (only when action is snooze)",
-    "listBucket": "read|buy|watch (only when action is list)",
     "confidence": 0.95
   }
 ]`

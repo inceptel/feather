@@ -45,12 +45,11 @@ export interface InboxCard {
 }
 
 export interface InboxSuggestion {
-  action: 'archive' | 'snooze' | 'reply' | 'list' | 'huh'
+  action: 'archive' | 'snooze' | 'reply' | 'huh'
   label: string
   reason: string
   draft?: string | null
   snoozePreset?: '4h' | 'evening' | 'tomorrow' | 'weekend' | 'week' | 'month' | 'someday' | null
-  listBucket?: 'read' | 'buy' | 'watch' | null
   confidence: number
   model?: string
   forCardUpdatedAt?: number
@@ -72,17 +71,6 @@ export interface InboxRouteCandidate {
   title: string
   agent: string
   score: number
-}
-
-export type AutoSwipeAction = 'archive' | 'snooze_tomorrow' | 'snooze_weekend' | 'snooze_someday' | 'list_read' | 'list_buy' | 'list_watch'
-
-export interface AutoSwipeRule {
-  id: string
-  match: string
-  action: AutoSwipeAction
-  createdAt: number
-  updatedAt: number
-  hits?: number
 }
 
 export interface InboxAutoTab {
@@ -149,7 +137,7 @@ export const fetchInbox = (archived = false) =>
   req<{ cards: InboxCard[]; unread: number; actionCount?: number; counts?: InboxCounts }>(`/api/inbox${archived ? '?archived=1' : ''}`)
 export const replyInbox = (id: string, text: string, keepOpen = false) =>
   post<{ ok: boolean; sessionId: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/reply`, { text, keepOpen })
-export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean; snoozedUntil?: number | null }) =>
+export const markInbox = (id: string, patch: { unread?: boolean; archived?: boolean; snoozedUntil?: number | null; suggestion?: null }) =>
   post<InboxCard>(`/api/inbox/${encodeURIComponent(id)}/mark`, patch)
 export const bulkMarkInbox = (body: { ids?: string[]; scope?: 'updates' | 'older_than' | 'source' | 'all_active'; olderThanHours?: number; source?: string; patch?: { unread?: boolean; archived?: boolean; snoozedUntil?: number | null } }) =>
   post<{ ok: boolean; count: number; ids: string[]; unread: number; actionCount: number; counts: InboxCounts }>('/api/inbox/bulk', body)
@@ -159,13 +147,6 @@ export const routeInboxMessage = (text: string, preferredAgent = 'omp') =>
   post<InboxRouteResult>('/api/inbox/route', { text, preferredAgent })
 export const rerouteInboxTurn = (body: { fromSessionId: string; toSessionId?: string | null; text: string; spawnNew?: boolean }) =>
   post<{ ok: boolean; fromSessionId: string; toSessionId: string; targetTitle: string; targetAgent: string; rerouteSupported: boolean }>('/api/inbox/reroute', body)
-export const moveInboxToList = (id: string, bucket: 'read' | 'buy' | 'watch') =>
-  post<{ ok: boolean; bucket: string; card: InboxCard }>(`/api/inbox/${encodeURIComponent(id)}/list`, { bucket })
-export const fetchAutoSwipeRules = () => req<{ rules: AutoSwipeRule[] }>('/api/inbox/autoswipe')
-export const addAutoSwipeRule = (body: { match: string; action: AutoSwipeAction; applyExisting?: boolean }) =>
-  post<{ rule: AutoSwipeRule; appliedCount: number; rules: AutoSwipeRule[] }>('/api/inbox/autoswipe', body)
-export const deleteAutoSwipeRule = (id: string) =>
-  req<{ ok: boolean; rules: AutoSwipeRule[] }>(`/api/inbox/autoswipe/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const fetchInboxTabs = (refresh = false) =>
   req<{ tabs: InboxAutoTab[]; source: string; count: number }>(`/api/inbox/tabs${refresh ? '?refresh=1' : ''}`)
 export const fetchInboxVoiceProviders = () =>
