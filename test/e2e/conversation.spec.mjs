@@ -4,6 +4,26 @@ import { setup } from './conversationFixture.mjs'
 import { readNote } from '../../frontend/src/replies/format.ts'
 
 for (const engine of ['webkit','chromium']) {
+  test(engine + ' · one opt-in spelling check handles phone slips and can be undone', async t => {
+    const { page, open, a, button, compose, helpers } = await setup(t, engine)
+    a.say('We can test the map.')
+    await page.route('**/api/health', route => route.fulfill({ json:{capabilities:{typing:true}} }))
+    await page.route('**/api/typing/check', route => route.fulfill({
+      json:{edits:[['is. Joy', 'is not'], ['send', 'spend'], ['wevcan', 'we can']]},
+    }))
+    await open(a.id)
+    const close = await helpers()
+    await page.getByRole('switch', {name:/Live AI/}).check()
+    await close()
+    await compose.tap()
+    const typed = 'It is. Joy always easy. I think wevcan send it. '
+    await page.keyboard.insertText(typed)
+    await button('Undo AI correction').waitFor()
+    assert.equal(await compose.inputValue(), 'It is not always easy. I think we can send it. ')
+    await button('Undo AI correction').tap()
+    assert.equal(await compose.inputValue(), typed)
+  })
+
   test(engine + ' · thumbs up, reply, retry after a lost receipt and sidecars across chats', async t => {
     const { page,a,b,open,button,compose,helpers } = await setup(t,engine)
     const sent=[]

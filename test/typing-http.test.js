@@ -87,6 +87,18 @@ test('the route filters suggestions, throttles repeats, reuses the process and s
   assert.deepEqual(counts(),[1,1])
 })
 
+test('autocorrect keeps supported phone slips and rejects changes to commands', async t => {
+  const { post, advance } = await fixture(t, {create: () => ({
+    correct: async () => [['is. Joy', 'is not'], ['wevcan', 'we can'], ['send', 'spend'], ['not', 'now']],
+    closed: () => false, stop() {},
+  })})
+  const first = await post({ ...draft, draft:'It is. Joy always easy. I think wevcan finish.' })
+  assert.deepEqual(await first.json(), { edits: [['is. Joy', 'is not'], ['wevcan', 'we can']] })
+  advance()
+  const second = await post({ ...draft, draft:'It is. Joy approved. Do not send.' })
+  assert.deepEqual(await second.json(), { edits: [] })
+})
+
 test('concurrent checks cannot start a second worker',async t=>{
   let ready,finish
   const waiting=new Promise(resolve=>{ready=resolve})

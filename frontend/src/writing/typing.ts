@@ -112,7 +112,7 @@ export function typing(
       if (version!==revision || ac.signal.aborted || session!==sid() || !usable() || el()!==field ||
           !field.value.startsWith(prefix) || scope()?.reply!==context.reply) return
       setPaused(false)
-      const changes=checkedEdits(part,result.edits,false).map(c=>({...c,start:start+c.start})).filter(c=>
+      const changes=checkedEdits(part,result.edits).map(c=>({...c,start:start+c.start})).filter(c=>
         c.start>=floor && !protectedSpans.some(r=>r.start<c.start+c.from.length && c.start<r.end))
       if(!changes.length) return
       // An accepted edit protects only the words it touched. More context

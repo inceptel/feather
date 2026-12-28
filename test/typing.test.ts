@@ -45,6 +45,7 @@ test('filters model edits without losing ordinary typos, wrong words or broken w
     assert.deepEqual(changes,[{from,to,start:text.indexOf(from)}],text)
   }
   for(const [text,from,to] of [
+    ['it is. Joy approved','is. Joy','is not'], ['we will not deploy','not','now'],
     ['I will not delete the file','not','now'],['Yes go ahead','Yes','Yet'],
     ['Let me publish it here','publish','polish'],['A note on Friday','Friday','Sunday'],
     ['We keep saying teh and teh','teh','the'],['I like this','like','want'],

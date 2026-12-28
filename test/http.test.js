@@ -63,6 +63,13 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     const fileRes = await fetch(`${base}/api/file?path=${encodeURIComponent(pageFile)}`)
     assert.equal(fileRes.status, 200)
 
+    const missing = path.join(projectsDir, 'demo', 'missing.mp4')
+    for (const url of ['/api/page' + missing, '/api/file?path=' + encodeURIComponent(missing)]) {
+      const response = await fetch(base + url)
+      assert.equal(response.status, 404)
+      assert.deepEqual(await response.json(), { error: 'not found' })
+    }
+
     // Idempotent upload
     const up1 = await fetch(`${base}/api/upload`, {
       method: 'POST',

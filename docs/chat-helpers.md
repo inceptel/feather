@@ -41,6 +41,8 @@ The operator must configure `FEATHER_TYPING_MODEL` with a model ID supported by 
 
 When enabled, Feather sends unfinished prose (up to 250 characters), the chat title (90), up to three recent snippets (130 each) and a reply excerpt (220) to `/api/typing/check` and on to Codex. The prose filter can miss sensitive content. Leave correction off for confidential chats. Review edits before sending.
 
+The same keyboard checks run on the server and in the composer. They can separate words when a thumb hits a nearby letter instead of the space bar. They reject changes to commands, dates and existing negatives. A narrow rule can recover a missed “not” after a stray period in a phrase such as “it is not always easy.” Review changes and use **Undo** if a guess was wrong.
+
 The server uses a local Codex app-server process with ephemeral read-only threads, one request at a time. It checks for ordinary Codex usage and pauses at 85% used in either reported window, or when it cannot verify allowance. This leaves a usage reserve, with no monetary spending guarantee. The process stops after three idle minutes.
 
 ## Reproduce the checks
