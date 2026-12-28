@@ -19,7 +19,6 @@ import { createSidecarStack } from './core/sidecar-setup.js'
 import { createInboxStack } from './core/inbox-setup.js'
 import { installPhoneAlertRoutes } from './core/phone-alerts.js'
 import { createWikiService } from './core/wiki.js'
-import { createMemoryService } from './core/memory.js'
 import { createSearchIndex } from './core/search.js'
 import { createScheduler } from './core/scheduler.js'
 import { createUsageService } from './core/usage.js'
@@ -53,7 +52,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
   const searchIndex = createSearchIndex({ dbPath: config.files.searchDb })
   const wiki = createWikiService({ wikiDir: config.wikiDir })
 
-  let chats, autopilot, inbox, links, scheduler, memory, sidecar, sidecarDeliveries
+  let chats, autopilot, inbox, links, scheduler, sidecar, sidecarDeliveries
   let searchDirty = true
   let searchSyncPromise = null
   let searchDebounce = null
@@ -108,20 +107,8 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
   chats = createChatService({
     config, chatsState, receiptsState, streamHub, searchIndex, linksService: links,
     listSidecarGroups: () => sidecar?.listGroups() || [],
-    readUserPrefs: () => prefs.readForPrompt(),
-    readMemorySummary: () => memory?.readSummary() || '',
-  })
-
-  memory = createMemoryService({
-    file: config.files.memory,
-    wikiDir: config.wikiDir,
-    llm,
-    listRecentSessions: () => chats.listSessions({ limit: 20 }).filter(s => !chatsState.read()[s.id]?.isSidecarPeer),
-    getMessages: (id, limit, before) => chats.getMessages(id, limit, before),
-    onConsolidated: () => {
-      // Background housekeeping: auto-commit wiki changes silently without spamming Inbox.
-      void wiki.commitIfDirty().catch(() => {})
-    },
+    readUserPrefs: prefs.readForPrompt,
+    readMemorySummary: prefs.readSummary,
   })
 
   autopilot = createAutopilot({
@@ -311,7 +298,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
 
   installPhoneAlertRoutes(app, { config, wrap, phoneAlerts })
   installWorkspaceRoutes(app, {
-    wrap, config, ...inboxStack, sidecar, wiki, memory, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs,
+    wrap, config, ...inboxStack, sidecar, wiki, scheduler, autopilot, chats, chatsState, usage, quickLinksState, pinsState, prefs,
   })
 
   installFileRoutes(app, { config })
@@ -350,10 +337,6 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
       void wiki.commitIfDirty().catch(e => console.warn('[wiki] commit failed:', e.message))
     }, 5 * 60_000)
     tReap.unref?.(); timers.push(tReap)
-    const tMem = setInterval(() => {
-      void memory.consolidate().catch(e => console.warn('[memory] consolidate failed:', e.message))
-    }, 30 * 60_000)
-    tMem.unref?.(); timers.push(tMem)
   }
 
   function close() {
@@ -373,7 +356,7 @@ export function createFeatherServer(env = process.env, { webPush } = {}) {
     server.close()
   }
 
-  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, memory, scheduler, llm, searchIndex, prefs } }
+  return { app, server, config, startBackgroundLoops, close, services: { chats, inbox, phoneAlerts, links, autopilot, sidecar, wiki, scheduler, llm, searchIndex, prefs } }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -8,7 +8,6 @@ import { createJsonState, isRecord } from '../server/state.js'
 import { createAutopilot } from '../server/core/autopilot.js'
 import { createScheduler } from '../server/core/scheduler.js'
 import { createFeatherServer } from '../server/index.js'
-import { createMemoryService, redactMemorySecrets } from '../server/core/memory.js'
 import { isAgyReadyInTranscript } from '../server/harnesses/agy.js'
 import { deliverToTmux, killTmux, launchInTmux, sendTerminalKeys, tmuxCapture, tmuxCaptureText, tmuxIsActive } from '../server/tmux.js'
 
@@ -178,63 +177,6 @@ test('tmuxCaptureText returns scrolled-off history with wrapped lines joined', a
     assert.doesNotMatch(text, /[ \t]+$/m)
   } finally {
     killTmux(sid)
-  }
-})
-
-test('OMP-style 2-stage memory redacts secrets, extracts decisions, and consolidates MEMORY.md + memory_summary.md', async () => {
-  assert.equal(redactMemorySecrets('key=sk-1234567890abcdefghijklmno Bearer secretTokenValue123456'), 'key=[REDACTED] Bearer [REDACTED]')
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feather-v3-mem-'))
-  try {
-    const wikiDir = path.join(root, 'wiki')
-    let calls = 0
-    const fakeLlm = {
-      async complete({ system }) {
-        calls++
-        if (system.includes('Stage-1')) {
-          return {
-            gateway: 'mock',
-            text: JSON.stringify({
-              rollout_summary: 'Decided to keep tmux + JSONL and skip Settings UI.',
-              raw_memory: 'Never add a Settings UI; keep Proxy Quick Links.',
-              decisions: [{ kind: 'product', statement: 'No Settings UI in Feather v3', friction: 'normal' }],
-            }),
-          }
-        }
-        return {
-          gateway: 'mock',
-          text: JSON.stringify({
-            memory_md: '# Memory\n\n## Product Decisions\n- No Settings UI in Feather v3\n- Keep tmux + JSONL + Proxy Quick Links',
-            memory_summary: '- No Settings UI; configure via env vars.\n- Keep tmux + JSONL + Proxy Quick Links.',
-          }),
-        }
-      },
-    }
-    const fixedAt = '2026-11-29T12:00:00.000Z'
-    const mem = createMemoryService({
-      file: path.join(root, 'memory-state.json'),
-      wikiDir,
-      llm: fakeLlm,
-      listRecentSessions: () => [{ id: 'sess-1', title: 'Feather v3 design', cwd: '/home/user/projects/feather-v3', updatedAt: fixedAt }],
-      getMessages: () => ({
-        messages: [
-          { role: 'user', content: [{ type: 'text', text: 'Keep tmux and JSONL, definitely no settings UI, and keep feather proxy quick links.' }] },
-          { role: 'assistant', content: [{ type: 'text', text: 'Got it — keeping tmux + JSONL + proxy quick links and cutting Settings UI.' }] },
-        ],
-      }),
-    })
-    const res = await mem.consolidate()
-    assert.equal(res.ok, true)
-    assert.equal(res.extractedCount, 1)
-    assert.equal(res.consolidated, true)
-    assert.equal(calls, 2)
-    assert.match(mem.readMemory(), /No Settings UI in Feather v3/)
-    assert.match(mem.readSummary(), /Proxy Quick Links/)
-    // Second consolidate with no new updates skips Stage 1 & Stage 2 (0 LLM calls!)
-    const res2 = await mem.consolidate()
-    assert.equal(res2.consolidated, false)
-    assert.equal(calls, 2)
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
   }
 })
 

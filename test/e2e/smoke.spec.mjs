@@ -327,9 +327,9 @@ test('Playwright E2E: desktop + mobile rendering, AGY tool cards, collapsible no
     // The Wiki editor is also where scratch notes and preferences are edited.
     const wiki = path.join(root, 'wiki')
     fs.mkdirSync(wiki, { recursive: true })
-    for (const name of ['Home.md', 'SCRATCHPAD.md', 'PREFS.md']) fs.writeFileSync(path.join(wiki, name), '# ' + name)
+    for (const name of ['Home.md', 'SCRATCHPAD.md', 'PREFS.md', 'memory_summary.md']) fs.writeFileSync(path.join(wiki, name), '# ' + name)
     await mpage.goto(`${base}/?layout=desktop#wiki`, { waitUntil: 'domcontentloaded' })
-    for (const name of ['SCRATCHPAD.md', 'PREFS.md']) {
+    for (const name of ['SCRATCHPAD.md', 'PREFS.md', 'memory_summary.md']) {
       await mpage.locator('select.search-input').selectOption(name)
       await mpage.locator('.markdown h1', { hasText: name }).waitFor()
       await mpage.getByRole('button', { name: 'Edit', exact: true }).click()

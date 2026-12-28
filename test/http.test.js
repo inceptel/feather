@@ -122,6 +122,9 @@ test('HTTP integration: Express 5 routes, static SPA, page proxy, uploads, wiki,
     const wikiPage = await fetch(`${base}/api/wiki/page?page=Home.md`).then(r => r.json())
     assert.match(wikiPage.content, /Feather v3 rocks/)
 
+    assert.equal((await fetch(`${base}/api/memory`)).status, 404)
+    assert.equal((await fetch(`${base}/api/memory/consolidate`, { method: 'POST' })).status, 404)
+
     // Unified Inbox digest + mark
     const digest = await fetch(`${base}/api/inbox/digest`, {
       method: 'POST',

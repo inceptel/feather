@@ -1,4 +1,4 @@
-// Route group for Wiki, Memory, Scheduler, Sidecar, Inbox, Costs, Quick Links, Pins, and Bug Reports.
+// Route group for Wiki, Scheduler, Sidecar, Inbox, Costs, Quick Links, Pins, and Bug Reports.
 import { createBugService } from './core/bugs.js'
 import { activeTmuxSessions } from './tmux.js'
 
@@ -9,7 +9,6 @@ export function installWorkspaceRoutes(app, {
   inbox,
   sidecar,
   wiki,
-  memory,
   scheduler,
   autopilot,
   chats,
@@ -65,15 +64,13 @@ export function installWorkspaceRoutes(app, {
   app.post('/api/sidecar/:id/peers/:role/delete', wrap(req => sidecar.removePeer(req.params.id, req.params.role)))
   app.post('/api/sidecar/:id/delete', wrap(req => sidecar.deleteGroup(req.params.id)))
 
-  // Wiki & Memory
+  // Wiki
   app.get('/api/wiki', wrap(() => ({ pages: wiki.listPages() })))
   app.get('/api/wiki/page', wrap(req => wiki.readPage(req.query.page)))
   app.post('/api/wiki/page', wrap(req => wiki.writePage(req.body?.page, req.body?.content)))
   app.delete('/api/wiki/page', wrap(req => wiki.deletePage(req.query.page || req.body?.page)))
   app.get('/api/wiki/search', wrap(async req => ({ results: await wiki.search(String(req.query.q || '')) })))
   app.get('/api/wiki/history', wrap(async req => ({ commits: await wiki.history(req.query.page ? String(req.query.page) : null) })))
-  app.get('/api/memory', wrap(() => memory.status()))
-  app.post('/api/memory/consolidate', wrap(req => memory.consolidate({ force: Boolean(req.body?.force) })))
 
   // Scheduler & Autopilot controls
   app.get('/api/scheduler', wrap(() => ({ rules: scheduler.listRules(), runs: scheduler.recentRuns(40) })))

@@ -85,8 +85,8 @@ killasgroup=true
 ## Shared Harness Prompts & Preferences
 
 All 4 harnesses (`agy`, `claude`, `codex`, `omp`) receive the same Feather runtime prompt from `server/prompts.js`:
-- **Human preferences:** edit `~/wiki/PREFS.md` (injected into every new chat; never overwritten by auto-memory).
-- **Auto-memory summary:** `~/wiki/memory_summary.md` (consolidated from `~/wiki/MEMORY.md` by `server/core/memory.js`).
+- Edit `~/wiki/PREFS.md` to set preferences for new chats.
+- If present, `~/wiki/memory_summary.md` supplies up to 2,400 characters of additional context after preferences. You can edit both pages in Wiki. Feather does not generate or update summaries.
 - **Per-chat Front Page:** drop `FRONT.md` or `front.html` into a chat's workspace folder, or run `feather-cli link "Label" /abs/path --front`.
 
 ## Running Tests
